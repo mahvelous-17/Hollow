@@ -1,0 +1,9 @@
+# macOS / Windows junk
+.DS_Store
+Thumbs.db
+
+# Obsidian per-person state (each of you keeps your own layout)
+vault/.obsidian/workspace.json
+vault/.obsidian/workspace-mobile.json
+vault/.obsidian/cache
+vault/.trash/
