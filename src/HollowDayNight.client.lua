@@ -62,3 +62,14 @@ task.spawn(function()
 		task.wait(0.1)
 	end
 end)
+
+-- LED message boards (HollowSignKit.ledStrip): the text runs in from the right and out to the left
+task.spawn(function()
+	while true do
+		local x = 1 - ((os.clock() * 0.15) % 5)
+		for _, t in ipairs(CS:GetTagged("HollowLED")) do
+			t.Position = UDim2.new(x, 0, t.Position.Y.Scale, 0)
+		end
+		task.wait(1 / 30)
+	end
+end)

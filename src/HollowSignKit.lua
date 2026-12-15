@@ -60,6 +60,30 @@ K.TENANTS = {
 local function pick(t, rng) return t[rng:NextInteger(1, #t)] end
 K.pick = pick
 
+-- ground-floor shops: category, name, romaji, food (food shops can get a wooden board)
+K.SHOPS = {
+	{ "ラーメン", "黒鐘", "RAMEN KUROGANE", true }, { "居酒屋", "灯", "IZAKAYA AKARI", true }, { "焼鳥", "とり八", "YAKITORI TORIHACHI", true },
+	{ "喫茶", "ほろう", "COFFEE HOROU", true }, { "薬局", "よぎり", "YOGIRI PHARMACY", false }, { "古書", "夜鳴堂", "USED BOOKS", false },
+	{ "定食", "まる屋", "TEISHOKU MARUYA", true }, { "そば", "更月", "SOBA SARATSUKI", true }, { "中華", "福来", "CHINESE FUKURAI", true },
+	{ "餃子", "一番星", "GYOZA ICHIBANBOSHI", true }, { "丼", "どん丸", "DONMARU", true }, { "鮨", "まる", "SUSHI MARU", true },
+	{ "立ち飲み", "かね", "STANDING BAR KANE", true }, { "たばこ", "山岸商店", "TOBACCO", false }, { "酒", "丸八酒店", "LIQUOR", false },
+	{ "ベーカリー", "こむぎ", "BAKERY KOMUGI", true }, { "花", "花よし", "FLOWERS", false }, { "クリーニング", "夜明", "CLEANING", false },
+	{ "不動産", "夜霧", "YOGIRI ESTATE", false }, { "メガネ", "ヨギリ", "OPTICIAN", false }, { "カレー", "夜霧", "CURRY YOGIRI", true },
+	{ "うどん", "讃や", "UDON SANYA", true }, { "もつ焼", "ぼん", "MOTSUYAKI BON", true }, { "質", "丸八", "PAWN MARUHACHI", false },
+	{ "金物", "大槻", "HARDWARE", false }, { "和菓子", "月見堂", "WAGASHI", true }, { "整体", "ほぐし", "BODY CARE", false },
+}
+function K.shop(rng, used)
+	local s = pick(K.SHOPS, rng)
+	if used then
+		for _ = 1, 8 do if not used[s] then break end s = pick(K.SHOPS, rng) end
+		used[s] = true
+	end
+	return {
+		cat = s[1], name = s[2], en = s[3], food = s[4], phone = K.phone(rng),
+		color = pick(K.COLORS, rng), style = pick({ "white", "solid", "solid", "dark", "band" }, rng),
+	}
+end
+
 function K.phone(rng)
 	return ("03-0%d%d%d-%d%d%d%d"):format(rng:NextInteger(1, 9), rng:NextInteger(0, 9), rng:NextInteger(0, 9),
 		rng:NextInteger(0, 9), rng:NextInteger(0, 9), rng:NextInteger(0, 9), rng:NextInteger(0, 9))
@@ -111,8 +135,10 @@ local function vcyl(parent, name, h, dia, cf, color, mat)
 end
 K.vcyl = vcyl
 
-local function gui(p, face, ppsu, lit)
+local function gui(p, face, ppsu, lit, maxd)
 	local g = Instance.new("SurfaceGui")
+	-- MaxDistance frees the SurfaceGui budget for what is near the camera (see header)
+	g.MaxDistance = maxd or 300
 	g.Face = face
 	g.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
 	g.PixelsPerStud = ppsu or 24
@@ -193,13 +219,17 @@ end
 
 ------------------------------------------------------------------ face layouts
 -- A tenant entry: { cat, name, en, color, style, floor, phone }
-function K.tenant(rng, floor, word)
+function K.tenant(rng, floor, word, used)
 	local t = pick(K.TENANTS, rng)
+	if used then
+		for _ = 1, 8 do if not used[t] then break end t = pick(K.TENANTS, rng) end
+		used[t] = true
+	end
 	local cat, name, en = t[1], t[2], t[3]
 	if word then cat, name = "", word end
 	return {
 		cat = cat, name = name, en = en, floor = floor, phone = K.phone(rng),
-		color = pick(K.COLORS, rng), style = pick({ "white", "white", "solid", "dark", "split", "band" }, rng),
+		color = pick(K.COLORS, rng), style = pick({ "white", "solid", "solid", "dark", "split", "band" }, rng),
 	}
 end
 
@@ -250,8 +280,18 @@ function K.drawTenantVertical(f, t)
 		end
 		local nameTop = top + catH + 0.01
 		local nh = bottom - nameTop - 0.075
-		local tl = text(f, name, UDim2.fromScale(0.12, nameTop), UDim2.fromScale(0.76, nh), ink,
-			{ lh = 0.88, stroke = strokeC, st = 3 })
+		local tl
+		if t.px and not t.name:find("[\128-\255]") then
+			-- Latin names run sideways on a vertical sign, as on real blades
+			local pw, ph = t.px.X, t.px.Y
+			tl = text(f, t.name, UDim2.fromScale(0.5, nameTop + nh / 2), UDim2.fromOffset(ph * nh, pw * 0.7), ink,
+				{ stroke = strokeC or ink, st = strokeC and 3 or 1 })
+			tl.AnchorPoint = Vector2.new(0.5, 0.5)
+			tl.Rotation = 90
+		else
+			tl = text(f, name, UDim2.fromScale(0.12, nameTop), UDim2.fromScale(0.76, nh), ink,
+				{ lh = 0.88, stroke = strokeC or ink, st = strokeC and 3 or 1.2 })
+		end
 		if st == "dark" then
 			local g = Instance.new("UIStroke"); g.Color = ink; g.Transparency = 0.55; g.Thickness = 4; g.Parent = tl
 		end
@@ -302,6 +342,28 @@ function K.drawHorizontal(f, t, o)
 	if st == "white" then frame(f, UDim2.fromScale(0, 0.93), UDim2.fromScale(1, 0.07), c) end
 end
 
+-- square-ish box sign: small category on top, big name, romaji and phone below
+function K.drawSquare(f, t)
+	local c, st = t.color, t.style
+	local light = luminance(c) > 0.62
+	local bg, ink, sub, strokeC
+	if st == "solid" or st == "band" then bg, ink, sub = c, light and INK or WHITE, light and INK or WHITE; strokeC = (not light) and c:Lerp(DARK, 0.5) or nil
+	elseif st == "dark" then bg, ink, sub = rgb(18, 18, 22), (c == K.COLORS[9]) and WHITE or c:Lerp(WHITE, 0.1), rgb(205, 205, 210)
+	else bg, ink, sub = WHITE, (c == K.COLORS[3]) and rgb(190, 120, 0) or c, rgb(70, 70, 76) end
+	f.BackgroundColor3 = bg
+	f.BackgroundTransparency = 0
+	if st ~= "dark" then lightbox(f, false) end
+	local inner = frame(f, UDim2.fromScale(0.04, 0.05), UDim2.fromScale(0.92, 0.9), nil)
+	border(inner, (st == "white" or st == "split") and c or sub, 2)
+	if t.cat ~= "" then
+		local band = frame(f, UDim2.fromScale(0.04, 0.05), UDim2.fromScale(0.92, 0.2), (st == "white" or st == "split") and c or nil)
+		text(band, t.cat, UDim2.fromScale(0.05, 0.1), UDim2.fromScale(0.9, 0.8), (st == "white" or st == "split") and (light and INK or WHITE) or sub)
+	end
+	text(f, t.name, UDim2.fromScale(0.08, 0.28), UDim2.fromScale(0.84, 0.42), ink, { stroke = strokeC or ink, st = strokeC and 3 or 1.2 })
+	text(f, t.en, UDim2.fromScale(0.1, 0.72), UDim2.fromScale(0.8, 0.1), sub, { weight = Enum.FontWeight.Bold })
+	text(f, (t.floor and (t.floor .. "  ") or "") .. "☎ " .. t.phone, UDim2.fromScale(0.1, 0.83), UDim2.fromScale(0.8, 0.08), sub, { weight = Enum.FontWeight.Medium })
+end
+
 ------------------------------------------------------------------ 1. stacked tenant blade (袖看板)
 -- cf: wall surface, bottom of the sign, LookVector out of the wall.
 -- o: H (height), D (projection), T (thickness), tenants (list, top to bottom), rng
@@ -313,11 +375,20 @@ function K.tenantBlade(parent, cf, o)
 	local zc = -(gap + D / 2)          -- centre of the box along the projection
 	local tenants = o.tenants
 	local n = #tenants
+	local ppsu = (H > 30) and 10 or 14
+	-- neighbours never share a colour or a style
+	for i = 2, n do
+		local guard = 0
+		while (tenants[i].color == tenants[i - 1].color or tenants[i].style == tenants[i - 1].style) and guard < 12 do
+			tenants[i].color = pick(K.COLORS, rng); tenants[i].style = pick({ "white", "solid", "solid", "dark", "split", "band" }, rng)
+			guard += 1
+		end
+	end
+	for _, t in ipairs(tenants) do t.px = Vector2.new(D * ppsu, H / n * ppsu) end
 	-- body: one box, both broad faces carry every panel in one SurfaceGui
 	local body = part(m, "Body", Vector3.new(T, H, D), cf * CFrame.new(0, H / 2, zc), WHITE:Lerp(DARK, 0.1))
-	local ppsu = (H > 30) and 14 or 20
 	for _, face in ipairs({ Enum.NormalId.Left, Enum.NormalId.Right }) do
-		local g = gui(body, face, ppsu, true)
+		local g = gui(body, face, ppsu, true, 450)
 		local bgf = frame(g, UDim2.fromScale(0, 0), UDim2.fromScale(1, 1), rgb(60, 60, 64))
 		for i, t in ipairs(tenants) do
 			local y0 = (i - 1) / n
@@ -333,7 +404,7 @@ function K.tenantBlade(parent, cf, o)
 	part(m, "BackStile", Vector3.new(T + 0.16, H, 0.16), cf * CFrame.new(0, H / 2, zc + D / 2 + 0.08), ALU, M.Metal)
 	for i = 1, n - 1 do
 		local y = H - i * H / n
-		part(m, "Divider", Vector3.new(T + 0.1, 0.12, D), cf * CFrame.new(0, y, zc), ALU, M.Metal)
+		part(m, "Divider", Vector3.new(T + 0.1, 0.12, D - 0.04), cf * CFrame.new(0, y, zc), ALU, M.Metal)
 	end
 	-- outer edge face lights with the top tenant's colour (common on real stacked signs)
 	local edge = part(m, "EdgeLight", Vector3.new(T - 0.25, H - 0.4, 0.05), cf * CFrame.new(0, H / 2, zc - D / 2 - 0.185), tenants[1].color:Lerp(WHITE, 0.25), M.Neon)
@@ -342,8 +413,8 @@ function K.tenantBlade(parent, cf, o)
 	local nb = math.max(2, math.floor(H / 6) + 1)
 	for i = 0, nb - 1 do
 		local y = 0.6 + (H - 1.2) * i / (nb - 1)
-		part(m, "Arm", Vector3.new(0.22, 0.22, gap + 0.3), cf * CFrame.new(0, y, -(gap + 0.3) / 2), STEEL, M.Metal)
-		part(m, "WallPlate", Vector3.new(0.8, 0.55, 0.08), cf * CFrame.new(0, y, -0.04), STEEL, M.Metal)
+		part(m, "Arm", Vector3.new(0.22, 0.22, gap + 0.22), cf * CFrame.new(0, y, -0.08 - (gap + 0.22) / 2), STEEL, M.Metal)
+		part(m, "WallPlate", Vector3.new(0.8, 0.55, 0.13), cf * CFrame.new(0, y, -0.055), STEEL, M.Metal)
 		for _, bx in ipairs({ -0.28, 0.28 }) do
 			cyl(m, "Bolt", 0.08, 0.1, cf * CFrame.new(bx, y, -0.12) * CFrame.Angles(0, math.pi / 2, 0), ALU, M.Metal)
 		end
@@ -378,9 +449,9 @@ function K.fascia(parent, cf, w, h, t, style, rng)
 	if style == "lightbox" then
 		part(m, "Box", Vector3.new(w, h, 0.5), cf * CFrame.new(0, 0, -0.25), ALU, M.Metal)
 		local face = part(m, "Face", Vector3.new(w - 0.3, h - 0.3, 0.06), cf * CFrame.new(0, 0, -0.53), WHITE)
-		local g = gui(face, Enum.NormalId.Front, math.clamp(math.floor(480 / w), 12, 28), true)
+		local g = gui(face, Enum.NormalId.Front, math.clamp(math.floor(360 / w), 10, 24), true, 260)
 		local f = frame(g, UDim2.fromScale(0, 0), UDim2.fromScale(1, 1), WHITE)
-		K.drawHorizontal(f, t, { aspect = (w - 0.3) / (h - 0.3) })
+		if w / h < 2.2 then K.drawSquare(f, t) else K.drawHorizontal(f, t, { aspect = (w - 0.3) / (h - 0.3) }) end
 		-- top & bottom mounting rails and a drip edge
 		part(m, "RailTop", Vector3.new(w + 0.2, 0.14, 0.62), cf * CFrame.new(0, h / 2 + 0.07, -0.31), STEEL, M.Metal)
 		part(m, "RailBot", Vector3.new(w + 0.2, 0.14, 0.62), cf * CFrame.new(0, -h / 2 - 0.07, -0.31), STEEL, M.Metal)
@@ -396,11 +467,11 @@ function K.fascia(parent, cf, w, h, t, style, rng)
 		local layers = { { 0.06, lc:Lerp(DARK, 0.65), false }, { 0.12, lc:Lerp(DARK, 0.45), false }, { 0.2, lc, true } }
 		for i, L in ipairs(layers) do
 			local lp = part(m, "Letters" .. i, Vector3.new(w - 0.6, h * 0.72, 0.02), cf * CFrame.new(0.02 * (3 - i), -0.02 * (3 - i) + h * 0.06, -0.26 - L[1]), back, M.SmoothPlastic, { Transparency = 1, CanQuery = false })
-			local g = gui(lp, Enum.NormalId.Front, math.clamp(math.floor(420 / w), 10, 24), L[3])
+			local g = gui(lp, Enum.NormalId.Front, math.clamp(math.floor(300 / w), 8, 20), L[3], 220)
 			text(g, main, UDim2.fromScale(0, 0), UDim2.fromScale(1, 1), L[2], { weight = Enum.FontWeight.Heavy })
 		end
 		local sp = part(m, "SubLine", Vector3.new(w * 0.6, h * 0.16, 0.02), cf * CFrame.new(0, -h * 0.38, -0.27), back, M.SmoothPlastic, { Transparency = 1, CanQuery = false })
-		local g2 = gui(sp, Enum.NormalId.Front, 20, false)
+		local g2 = gui(sp, Enum.NormalId.Front, 16, false, 90)
 		text(g2, t.en, UDim2.fromScale(0, 0), UDim2.fromScale(1, 1), (luminance(back) > 0.5) and rgb(80, 80, 86) or rgb(200, 200, 204), { weight = Enum.FontWeight.Bold })
 		-- gooseneck lamps washing the letters
 		for _, x in ipairs({ -w * 0.3, w * 0.3 }) do
@@ -412,15 +483,16 @@ function K.fascia(parent, cf, w, h, t, style, rng)
 		end
 		m:SetAttribute("SignType", "letters")
 	else -- wood: traditional board, framed, dark brush-weight lettering
-		local woodC = ({ rgb(196, 160, 112), rgb(160, 118, 72), rgb(90, 60, 38) })[rng:NextInteger(1, 3)]
+		local woodC = ({ rgb(206, 172, 122), rgb(186, 146, 96), rgb(70, 46, 30) })[rng:NextInteger(1, 3)]
 		local inkC = (luminance(woodC) > 0.45) and rgb(24, 20, 18) or rgb(240, 230, 210)
 		local board = part(m, "Board", Vector3.new(w, h, 0.3), cf * CFrame.new(0, 0, -0.15), woodC, M.Wood)
 		for _, s in ipairs({ { 0, h / 2 + 0.1, w + 0.3, 0.2 }, { 0, -h / 2 - 0.1, w + 0.3, 0.2 }, { -w / 2 - 0.08, 0, 0.16, h }, { w / 2 + 0.08, 0, 0.16, h } }) do
 			part(m, "Frame", Vector3.new(s[3], s[4], 0.42), cf * CFrame.new(s[1], s[2], -0.21), rgb(48, 32, 22), M.Wood)
 		end
-		local g = gui(board, Enum.NormalId.Front, math.clamp(math.floor(420 / w), 10, 24), false)
+		local g = gui(board, Enum.NormalId.Front, math.clamp(math.floor(300 / w), 8, 20), false, 220)
+		g.LightInfluence = 0.35 -- lamp-lit board stays readable at night
 		local main = t.name
-		text(g, main, UDim2.fromScale(0.18, 0.06), UDim2.fromScale(0.64, 0.88), inkC, { font = FONT_SERIF, weight = Enum.FontWeight.Black })
+		text(g, main, UDim2.fromScale(0.18, 0.06), UDim2.fromScale(0.64, 0.88), inkC, { font = FONT_SERIF, weight = Enum.FontWeight.Heavy })
 		if t.cat ~= "" then
 			local cv = K.vert(t.cat)
 			text(g, cv, UDim2.fromScale(0.04, 0.08), UDim2.fromScale(0.1, 0.84), rgb(180, 30, 30), { font = FONT_SERIF, weight = Enum.FontWeight.Bold })
@@ -450,19 +522,14 @@ function K.standSign(parent, cf, t, rng, wallDist)
 	part(m, "Plinth", Vector3.new(W + 0.2, 0.3, Dp + 0.2), cf * CFrame.new(0, base - 0.15, 0), rgb(34, 34, 38), M.Metal, { CanCollide = true })
 	for _, p in ipairs({ { -1, -1 }, { 1, -1 }, { -1, 1 }, { 1, 1 } }) do
 		cyl(m, "Caster", 0.12, 0.28, cf * CFrame.new(p[1] * (W / 2 - 0.05), 0.14, p[2] * (Dp / 2 - 0.05)), rgb(20, 20, 20), M.Rubber)
-		part(m, "CasterFork", Vector3.new(0.16, 0.2, 0.08), cf * CFrame.new(p[1] * (W / 2 - 0.05), 0.24, p[2] * (Dp / 2 - 0.05)), STEEL, M.Metal)
+		part(m, "CasterFork", Vector3.new(0.16, 0.16, 0.08), cf * CFrame.new(p[1] * (W / 2 - 0.05), 0.27, p[2] * (Dp / 2 - 0.05)), STEEL, M.Metal)
 	end
-	local body = part(m, "Body", Vector3.new(W, Hb, Dp), cf * CFrame.new(0, base + Hb / 2, 0), WHITE, M.SmoothPlastic, { CanCollide = true })
+	local body = part(m, "Body", Vector3.new(W, Hb, Dp), cf * CFrame.new(0, base + Hb / 2, 0), t.color, M.SmoothPlastic, { CanCollide = true })
 	for _, face in ipairs({ Enum.NormalId.Front, Enum.NormalId.Back }) do
-		local g = gui(body, face, 30, true)
+		local g = gui(body, face, 26, true, 120)
 		local f = frame(g, UDim2.fromScale(0, 0), UDim2.fromScale(1, 1), WHITE)
 		local tt = table.clone(t); tt.floor = t.floor; tt.style = (t.style == "split") and "white" or t.style
 		K.drawTenantVertical(f, tt)
-	end
-	for _, face in ipairs({ Enum.NormalId.Left, Enum.NormalId.Right }) do
-		local g = gui(body, face, 24, true)
-		local f = frame(g, UDim2.fromScale(0, 0), UDim2.fromScale(1, 1), t.color)
-		text(f, "営\n業\n中", UDim2.fromScale(0.15, 0.2), UDim2.fromScale(0.7, 0.6), (luminance(t.color) > 0.62) and INK or WHITE)
 	end
 	for _, x in ipairs({ -1, 1 }) do for _, z in ipairs({ -1, 1 }) do
 		part(m, "Corner", Vector3.new(0.1, Hb + 0.05, 0.1), cf * CFrame.new(x * (W / 2 + 0.03), base + Hb / 2, z * (Dp / 2 + 0.03)), ALU, M.Metal)
@@ -497,11 +564,12 @@ function K.aFrame(parent, cf, rng)
 	for _, s in ipairs({ -1, 1 }) do
 		local bcf = cf * CFrame.new(0, 0, s * 0.3) * CFrame.Angles(s * -ang, 0, 0) * CFrame.new(0, H / 2, 0)
 		if s == 1 then bcf = bcf * CFrame.Angles(0, math.pi, 0) end
-		local board = part(m, "Board", Vector3.new(W, H, 0.08), bcf, rgb(30, 34, 30), M.Slate, { CanCollide = true })
-		for _, e in ipairs({ { 0, H / 2, W + 0.12, 0.12 }, { 0, -H / 2, W + 0.12, 0.12 }, { -W / 2, 0, 0.12, H }, { W / 2, 0, 0.12, H } }) do
+		local Wb = (s == 1) and (W - 0.05) or W -- back leaf slightly narrower: the side edges never share a plane
+		local board = part(m, "Board", Vector3.new(Wb, H, 0.08), bcf, rgb(30, 34, 30), M.Slate, { CanCollide = true })
+		for _, e in ipairs({ { 0, H / 2, Wb + 0.12, 0.12 }, { 0, -H / 2, Wb + 0.12, 0.12 }, { -Wb / 2, 0, 0.12, H - 0.12 }, { Wb / 2, 0, 0.12, H - 0.12 } }) do
 			part(m, "Frame", Vector3.new(e[3], e[4], 0.14), bcf * CFrame.new(e[1], e[2], 0), rgb(120, 84, 50), M.Wood)
 		end
-		local g = gui(board, Enum.NormalId.Front, 40, false)
+		local g = gui(board, Enum.NormalId.Front, 36, false, 90)
 		local colors = { rgb(255, 255, 240), rgb(255, 220, 90), rgb(255, 150, 180), rgb(150, 220, 255) }
 		text(g, menu[1], UDim2.fromScale(0.08, 0.05), UDim2.fromScale(0.84, 0.18), colors[2], { font = FONT_ROUND, weight = Enum.FontWeight.Bold })
 		for i = 2, #menu do
@@ -529,7 +597,7 @@ function K.nobori(parent, cf, t, rng)
 	local light = luminance(t.color) > 0.62
 	local ink = light and rgb(200, 20, 30) or WHITE
 	for _, face in ipairs({ Enum.NormalId.Front, Enum.NormalId.Back }) do
-		local g = gui(flag, face, 24, false)
+		local g = gui(flag, face, 22, false, 150)
 		local f = frame(g, UDim2.fromScale(0, 0), UDim2.fromScale(1, 1), t.color)
 		frame(f, UDim2.fromScale(0, 0), UDim2.fromScale(1, 0.09), light and rgb(200, 20, 30) or WHITE)
 		frame(f, UDim2.fromScale(0, 0.91), UDim2.fromScale(1, 0.09), light and rgb(200, 20, 30) or WHITE)
@@ -555,7 +623,7 @@ function K.ledStrip(parent, cf, w, rng)
 	local m = Instance.new("Model"); m.Name = "LEDStrip"
 	part(m, "Housing", Vector3.new(w + 0.2, 0.9, 0.35), cf * CFrame.new(0, 0, -0.175), rgb(28, 28, 30), M.Metal)
 	local face = part(m, "Face", Vector3.new(w, 0.7, 0.04), cf * CFrame.new(0, 0, -0.37), rgb(8, 8, 8))
-	local g = gui(face, Enum.NormalId.Front, 30, true)
+	local g = gui(face, Enum.NormalId.Front, 26, true, 150)
 	g.Brightness = 2
 	local f = frame(g, UDim2.fromScale(0, 0), UDim2.fromScale(1, 1), rgb(6, 6, 6))
 	local line = pick(LED_LINES, rng)
@@ -596,7 +664,7 @@ function K.rooftop(parent, cf, bw, bh, rng)
 			local dx, dy = x2 - x, bh
 			local len = math.sqrt(dx * dx + dy * dy)
 			local cxm = (x + x2) / 2
-			part(m, "Brace", Vector3.new(len, 0.16, 0.16), cf * CFrame.new(cxm, lift + bh / 2, zb + 0.05) * CFrame.Angles(0, 0, math.atan2(dy, dx) * ((i % 2 == 0) and 1 or -1)), STEEL, M.Metal)
+			part(m, "Brace", Vector3.new(len, 0.16, 0.16), cf * CFrame.new(cxm, lift + bh / 2, zb + 0.05 + (i % 2) * 0.025) * CFrame.Angles(0, 0, math.atan2(dy, dx) * ((i % 2 == 0) and 1 or -1)), STEEL, M.Metal)
 		end
 	end
 	for _, y in ipairs({ lift + 0.2, lift + bh / 2, lift + bh - 0.2 }) do
@@ -604,7 +672,7 @@ function K.rooftop(parent, cf, bw, bh, rng)
 	end
 	-- face
 	local face = part(m, "Face", Vector3.new(bw, bh, 0.25), cf * CFrame.new(0, lift + bh / 2, zb - 0.45), WHITE)
-	local g = gui(face, Enum.NormalId.Front, math.clamp(math.floor(600 / bw), 8, 20), true)
+	local g = gui(face, Enum.NormalId.Front, math.clamp(math.floor(400 / bw), 6, 16), true, 0)
 	local f = frame(g, UDim2.fromScale(0, 0), UDim2.fromScale(1, 1), ad[4])
 	lightbox(f, false)
 	frame(f, UDim2.fromScale(0, 0.82), UDim2.fromScale(1, 0.18), WHITE)
@@ -641,7 +709,7 @@ end
 function K.windowLettering(parent, cf, w, h, t)
 	local m = Instance.new("Model"); m.Name = "WindowLettering"
 	local holder = part(m, "Sheet", Vector3.new(w, h, 0.02), cf * CFrame.new(0, 0, -0.03), WHITE, M.SmoothPlastic, { Transparency = 1, CanQuery = false })
-	local g = gui(holder, Enum.NormalId.Front, math.clamp(math.floor(300 / w), 8, 20), false)
+	local g = gui(holder, Enum.NormalId.Front, math.clamp(math.floor(240 / w), 6, 16), false, 160)
 	local c = (luminance(t.color) < 0.25) and WHITE or t.color:Lerp(WHITE, 0.15)
 	local main = t.name
 	if t.cat ~= "" then main = t.cat .. " " .. t.name end

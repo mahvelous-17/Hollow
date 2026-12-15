@@ -12,6 +12,7 @@ Research vault on **how CD Projekt Red built Night City's buildings**, translate
 
 ## Start here
 - [[24 Hollow - street and path design brief]] — how to lay out streets so exploring feels good (pass 3).
+- [[25 Tokyo sign kit - how Hollow's signs are built]] — real Tokyo sign types, how the kit builds them, and the SurfaceGui budget rule.
 - [[17 Hollow - prioritized building changes]] — the short action list, based on the current screenshots.
 - [[15 Roblox budgets cheat sheet]] — numbers you'll need while modeling.
 
