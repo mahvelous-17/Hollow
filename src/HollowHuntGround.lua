@@ -100,12 +100,12 @@ local function blockWall(parent, a, b, h, name, col)
 	-- block courses read as lines every 1.4 studs on both faces
 	for k = 1, math.floor(h / 1.4) do
 		for sx = -1, 1, 2 do
-			P(m, "Course", Vector3.new(0.04, 0.06, L), cf * CFrame.new(sx * 0.41, k * 1.4, 0), Color3.fromRGB(110, 108, 104))
+			P(m, "Course", Vector3.new(0.04, 0.06, L - 0.02), cf * CFrame.new(sx * 0.41, k * 1.4, 0), Color3.fromRGB(110, 108, 104))
 		end
 	end
 	-- a stain band at the foot
 	for sx = -1, 1, 2 do
-		P(m, "Grime", Vector3.new(0.04, 0.9, L), cf * CFrame.new(sx * 0.42, 0.45, 0), Color3.fromRGB(96, 92, 84), Enum.Material.Concrete, { CanCollide = false, CanQuery = false })
+		P(m, "Grime", Vector3.new(0.04, 0.9, L - 0.02), cf * CFrame.new(sx * 0.42, 0.45, 0), Color3.fromRGB(96, 92, 84), Enum.Material.Concrete, { CanCollide = false, CanQuery = false })
 	end
 	return m, w
 end
@@ -331,20 +331,24 @@ function G.build(force)
 	local ASPH = Color3.fromRGB(62, 62, 64)
 	P(yard, "Asphalt", Vector3.new(89.8, 0.5, 34.8), CFrame.new(115.1, Y0 - 0.25, -1274.6), ASPH, Enum.Material.Asphalt)
 	P(yard, "AsphaltEast", Vector3.new(58.5, 0.5, 22), CFrame.new(130.75, Y0 - 0.25, -1303), ASPH, Enum.Material.Asphalt)
-	P(yard, "AsphaltPassage", Vector3.new(4.5, 0.5, 8), CFrame.new(72.45, Y0 - 0.25, -1296), ASPH, Enum.Material.Asphalt)
+	P(yard, "AsphaltPassage", Vector3.new(4.4, 0.5, 8), CFrame.new(72.5, Y0 - 0.25, -1296), ASPH, Enum.Material.Asphalt)
 	P(yard, "Gravel", Vector3.new(88, 0.06, 3), CFrame.new(115, Y0 + 0.02, -1258.8), Color3.fromRGB(96, 92, 86), Enum.Material.Pebble)
 	P(yard, "Gravel", Vector3.new(3, 0.06, 54), CFrame.new(158.4, Y0 + 0.02, -1287), Color3.fromRGB(96, 92, 86), Enum.Material.Pebble)
 	-- patched asphalt and cracks
 	local rng = Random.new(7)
 	for _ = 1, 14 do
 		local x, z = rng:NextNumber(73, 156), rng:NextNumber(-1290, -1260)
-		P(yard, "Patch", Vector3.new(rng:NextNumber(3, 9), 0.04, rng:NextNumber(2, 6)), CFrame.new(x, Y0 + 0.015, z) * CFrame.Angles(0, rng:NextNumber(0, 3), 0), Color3.fromRGB(48, 48, 50), Enum.Material.Asphalt)
+		local size, yaw = Vector3.new(rng:NextNumber(3, 9), 0.04, rng:NextNumber(2, 6)), rng:NextNumber(0, 3)
+		-- no patches under the containers (their walls stand on the same plane)
+		if not (x > 99 and x < 155 and z > -1281 and z < -1263) then
+			P(yard, "Patch", size, CFrame.new(x, Y0 + 0.015, z) * CFrame.Angles(0, yaw, 0), Color3.fromRGB(48, 48, 50), Enum.Material.Asphalt)
+		end
 	end
 	for _ = 1, 18 do
 		local x, z = rng:NextNumber(73, 156), rng:NextNumber(-1310, -1260)
 		P(yard, "Crack", Vector3.new(0.12, 0.03, rng:NextNumber(2, 6)), CFrame.new(x, Y0 + 0.02, z) * CFrame.Angles(0, rng:NextNumber(0, 3), 0), Color3.fromRGB(30, 30, 30))
 	end
-	for _, p in ipairs({ { 92, -1281, 5, 3 }, { 127, -1265.5, 7, 3 }, { 104, -1290, 4, 2.6 }, { 140, -1288, 6, 3 }, { 82, -1281, 4, 2.4 }, { 132, -1306, 5, 2.8 } }) do
+	for _, p in ipairs({ { 92, -1281, 5, 3 }, { 126, -1265.5, 6, 3 }, { 104, -1290, 4, 2.6 }, { 140, -1288, 6, 3 }, { 82, -1281, 4, 2.4 }, { 132, -1306, 5, 2.8 } }) do
 		puddle(yard, Vector3.new(p[1], Y0, p[2]), p[3], p[4])
 	end
 
@@ -537,8 +541,8 @@ function G.build(force)
 	end
 	P(stair, "Rail", Vector3.new(10.1, 0.2, 0.2), CFrame.new(153.05, TOP + 3, -1266.9), Color3.fromRGB(200, 170, 40), Enum.Material.Metal)
 	P(stair, "Rail", Vector3.new(0.2, 0.2, 9.6), CFrame.new(158.0, TOP + 3, -1262.2), Color3.fromRGB(200, 170, 40), Enum.Material.Metal)
-	P(stair, "Kick", Vector3.new(10.1, 3, 0.1), CFrame.new(153.05, TOP + 1.5, -1266.95), STEEL, Enum.Material.Metal, { Transparency = 0.6 })
-	P(stair, "Kick", Vector3.new(0.1, 3, 9.6), CFrame.new(158.05, TOP + 1.5, -1262.2), STEEL, Enum.Material.Metal, { Transparency = 0.6 })
+	P(stair, "Kick", Vector3.new(10.06, 3, 0.1), CFrame.new(153.05, TOP + 1.5, -1266.9), STEEL, Enum.Material.Metal, { Transparency = 0.6 })
+	P(stair, "Kick", Vector3.new(0.1, 3, 9.56), CFrame.new(158.0, TOP + 1.5, -1262.2), STEEL, Enum.Material.Metal, { Transparency = 0.6 })
 	local sigPost = P(stair, "SignalPost", Vector3.new(0.3, 4.2, 0.3), CFrame.new(157.3, TOP + 2.1, -1258), STEEL, Enum.Material.Metal)
 	_ = sigPost
 	local sig = P(stair, "SignalLamp", Vector3.new(0.6, 0.6, 0.6), CFrame.new(157.3, TOP + 4.4, -1258), Color3.fromRGB(255, 40, 30), Enum.Material.Neon, { Shape = Enum.PartType.Ball })

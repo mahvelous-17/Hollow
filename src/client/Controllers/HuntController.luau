@@ -415,10 +415,14 @@ local function promptUi(prompt: ProximityPrompt, inputType: Enum.ProximityPrompt
 	new("UICorner", { CornerRadius = UDim.new(0, 6) }, key)
 	new("UIStroke", { Color = RED, Thickness = 1.5 }, key)
 	local fill = new("Frame", { Size = UDim2.new(0, 0, 0, 3), Position = UDim2.new(0, 0, 1, -3), BackgroundColor3 = RED, BorderSizePixel = 0 }, key)
-	new("TextLabel", {
+	local label = new("TextLabel", {
 		Size = UDim2.new(1, -48, 1, 0), Position = UDim2.fromOffset(48, 0), BackgroundTransparency = 1, Text = string.upper(prompt.ActionText),
 		Font = Enum.Font.GothamBold, TextSize = 17, TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = PAPER, TextStrokeTransparency = 0.5,
 	}, bb)
+	-- "Hide" turns into "Leave" while the prompt is still shown
+	local c0 = prompt:GetPropertyChangedSignal("ActionText"):Connect(function()
+		label.Text = string.upper(prompt.ActionText)
+	end)
 	local btn = new("TextButton", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "" }, bb)
 	btn.InputBegan:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
@@ -440,6 +444,7 @@ local function promptUi(prompt: ProximityPrompt, inputType: Enum.ProximityPrompt
 		fill.Size = UDim2.new(0, 0, 0, 3)
 	end)
 	bb.Destroying:Connect(function()
+		c0:Disconnect()
 		c1:Disconnect()
 		c2:Disconnect()
 	end)
