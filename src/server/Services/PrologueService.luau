@@ -124,7 +124,7 @@ local function setupFridge()
 	end
 	-- the door, its handle and the note swing together about the hinge edge (opposite the handle)
 	local swingParts: { BasePart } = {}
-	for _, n in ipairs({ "Door", "Handle", "Note" }) do
+	for _, n in ipairs({ "Door", "Handle", "Note", "DoorMesh" }) do
 		local p = fridge:FindFirstChild(n)
 		if p and p:IsA("BasePart") then
 			table.insert(swingParts, p)
