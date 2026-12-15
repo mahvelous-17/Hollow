@@ -13,6 +13,7 @@
 -- Design note: vault/Design/First hunt and the Butcher.md
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local Config = require(ReplicatedStorage:WaitForChild("Hollow"):WaitForChild("Hunt"):WaitForChild("HuntConfig"))
 local Deps = require(script.Deps)
@@ -203,20 +204,9 @@ function Session:larder()
 	p.Parent = spot
 	self.larderPrompt = p
 	table.insert(self.conns, p.Triggered:Connect(function(player: Player)
-		if player ~= self.player or self.stage ~= S.Larder then
-			return
+		if player == self.player then
+			self:eatScraps()
 		end
-		p:Destroy()
-		self.larderPrompt = nil
-		task.spawn(function()
-			Move.lock(self.player, "Hunt", { move = true, jump = true, sprint = true, dodge = true })
-			self:fire("Feed", { scraps = true })
-			State.add(self.player, "Hunger", Config.Feed.ScrapsHunger)
-			task.wait(2.6)
-			if self:alive() then
-				self:reveal("Spared")
-			end
-		end)
 	end))
 	local path = {}
 	local i = 1
@@ -230,6 +220,23 @@ function Session:larder()
 	end
 	table.insert(path, spot.Position)
 	self:setStage(S.Larder, { objective = Config.Objectives.Larder, scent = path, target = spot })
+end
+
+function Session:eatScraps()
+	if self.stage ~= S.Larder or not self.larderPrompt then
+		return
+	end
+	self.larderPrompt:Destroy()
+	self.larderPrompt = nil
+	task.spawn(function()
+		Move.lock(self.player, "Hunt", { move = true, jump = true, sprint = true, dodge = true })
+		self:fire("Feed", { scraps = true })
+		State.add(self.player, "Hunger", Config.Feed.ScrapsHunger)
+		task.wait(2.6)
+		if self:alive() then
+			self:reveal("Spared")
+		end
+	end)
 end
 
 function Session:reveal(kind: string)
@@ -547,6 +554,36 @@ local function watch(player: Player)
 	player:GetAttributeChangedSignal("PrologueStage"):Connect(check)
 	player:GetAttributeChangedSignal("HuntDebugStart"):Connect(check)
 	check()
+	-- Studio-only QA hook: a server script sets HuntDebugAction to step the hunt without input.
+	-- (Player attributes set by a client never replicate to the server, so this can't be abused.)
+	if RunService:IsStudio() then
+		player:GetAttributeChangedSignal("HuntDebugAction"):Connect(function()
+			local action = player:GetAttribute("HuntDebugAction")
+			local s = sessions[player]
+			if not s or type(action) ~= "string" then
+				return
+			end
+			player:SetAttribute("HuntDebugAction", nil)
+			task.spawn(function()
+				if action == "approach" and s.stage == S.Scent then
+					s:encounter()
+				elseif action == "feed" or action == "spare" then
+					s:choose(action)
+				elseif action == "scraps" then
+					s:eatScraps()
+				elseif action == "strike" and s.victim then
+					s.victim.hum:TakeDamage(10)
+				elseif action == "barrier" then
+					for _, b in ipairs(s.ground.barriers) do
+						if not b.dropped then
+							s.ground:dropBarrier(b)
+							break
+						end
+					end
+				end
+			end)
+		end)
+	end
 end
 
 -- lifecycle (called by ServerScriptService.Hollow.Main after every init)

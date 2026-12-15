@@ -52,7 +52,18 @@ Build: `require(game.ServerStorage.HollowHuntGround:Clone()).build(true)`, then 
 - `src/HollowHuntGround.lua`: the ground builder.
 
 ## Testing
-On the server during Play: `game.Players:GetPlayers()[1]:SetAttribute("HuntDebugStart", true)`. Clear `HuntOutcome` to run it again.
+On the server during Play, `local p = game.Players:GetPlayers()[1]`, then:
+- `p:SetAttribute("HuntDebugStart", true)` starts a hunt (clear `HuntOutcome` first to run it again).
+- In Studio only, `p:SetAttribute("HuntDebugAction", x)` steps it without input. `x` is `approach`, `feed`, `spare`, `scraps`, `strike` (hurts Mabuchi like a combat hit) or `barrier` (drops the next barrier).
+
+Playtest on 15 Dec 2026, in short runs:
+- Strike before choosing: feed branch, Hunger to 0, Morality -20, Suspicion +12, Butcher walks in from the alley, chase starts.
+- Spare: Morality +20, Mabuchi walks home, scent to the larder, scraps Hunger -40, Butcher drops from the deck and lands in the yard.
+- Chase: he closes 30 studs in about 2 s on open ground, hits, wipes, hits again, caught scene, respawn by the apartment, `ButcherEncounter = Caught`.
+- Escape: reaching the platform ends the chase in under a second, `ButcherEncounter = Escaped`, the train is dispatched with no errors.
+- No console warnings. 0 Z-fighting pairs involving the yard.
+
+Screenshots: still to add. Studio's viewport wasn't rendering during this session, so captures timed out.
 
 ## Next
 - Real animations for the Butcher (swing, wipe, weigh) once the rig is final.

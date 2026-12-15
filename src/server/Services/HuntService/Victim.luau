@@ -185,7 +185,6 @@ function Victim:walkHome(points: { Vector3 })
 	end)
 end
 
--- fed on: he slumps where he sat; a dark pool under him
 -- invisible ForceField: CombatService skips any model that holds one
 function Victim:shield()
 	if not self.model:FindFirstChildOfClass("ForceField") then
@@ -195,6 +194,7 @@ function Victim:shield()
 	end
 end
 
+-- fed on: he slumps where he sat; a dark pool under him
 function Victim:die()
 	if self.prompt then
 		self.prompt:Destroy()
