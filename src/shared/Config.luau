@@ -14,7 +14,8 @@ Config.Movement = {
 	SprintDrain = 14, -- per second while sprinting and moving
 	StaminaRegen = 28, -- per second
 	RegenDelay = 0.9, -- seconds after the last use
-	SprintMinToStart = 12, -- need this much to start sprinting again after running dry
+	ExhaustedRegenDelay = 1.6, -- longer pause when you ran yourself dry
+	SprintMinToStart = 35, -- need this much to sprint again after running dry
 
 	DodgeCost = 22,
 	DodgeCooldown = 0.5,
@@ -25,8 +26,8 @@ Config.Movement = {
 }
 
 Config.Camera = {
-	ShoulderOffset = Vector3.new(1.6, 0.6, 0), -- over the right shoulder
-	CombatShoulderOffset = Vector3.new(2.1, 0.8, 0),
+	ShoulderOffset = Vector3.new(2.3, 0.9, 0), -- over the right shoulder
+	CombatShoulderOffset = Vector3.new(2.7, 1.0, 0),
 	OffsetLerp = 10, -- higher = snappier
 	Fov = 70,
 	SprintFov = 80,

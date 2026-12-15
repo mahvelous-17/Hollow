@@ -211,7 +211,7 @@ function Movement.start()
 					Net.event("Movement", "SprintDenied"):FireClient(player)
 				end
 				PlayerState.set(player, "Stamina", stamina)
-			elseif stamina < maxS and now - s.lastUse >= M.RegenDelay then
+			elseif stamina < maxS and now - s.lastUse >= (if s.exhausted then M.ExhaustedRegenDelay else M.RegenDelay) then
 				PlayerState.set(player, "Stamina", stamina + M.StaminaRegen * dt)
 			end
 			if s.exhausted and PlayerState.get(player, "Stamina") >= M.SprintMinToStart then

@@ -36,6 +36,7 @@ local baseJump = 7.2
 
 local sprintHeld = false
 local sprintToggle = false -- touch uses a toggle
+local needRepress = false -- after running dry, let go of sprint and press again
 local sprinting = false -- what we told the server
 local speed = M.WalkSpeed
 local lastDodge = -math.huge
@@ -61,7 +62,7 @@ local function setSprinting(on: boolean)
 end
 
 local function wantsSprint(): boolean
-	if not (sprintHeld or sprintToggle) or not hum then
+	if not (sprintHeld or sprintToggle) or needRepress or not hum then
 		return false
 	end
 	if attr("LockSprint") or attr("Exhausted") or stamina() <= 0 then
@@ -158,7 +159,8 @@ local function dodge()
 	lv.RelativeTo = Enum.ActuatorRelativeTo.World
 	lv.ForceLimitMode = Enum.ForceLimitMode.PerAxis
 	lv.MaxAxesForce = Vector3.new(1, 0, 1) * 1e6
-	local peak = M.DodgeDistance / M.DodgeDuration * 1.6
+	-- velocity eases out as (1-k)^1.6, which averages 1/2.6 of the peak: scale so we cover DodgeDistance
+	local peak = M.DodgeDistance / M.DodgeDuration * 2.6
 	lv.VectorVelocity = dir * peak
 	lv.Parent = root
 	if inAir then
@@ -268,6 +270,7 @@ function CharacterController.start()
 	Net.event("Movement", "SprintDenied").OnClientEvent:Connect(function()
 		sprinting = false
 		sprintToggle = false
+		needRepress = sprintHeld
 	end)
 	Net.event("Movement", "DodgeDenied").OnClientEvent:Connect(function()
 		-- server refused (cooldown/stamina mismatch): nothing to roll back, the dash is short
@@ -280,6 +283,9 @@ function CharacterController.start()
 			end
 		else
 			sprintHeld = state == Enum.UserInputState.Begin
+			if sprintHeld then
+				needRepress = false
+			end
 		end
 		return Enum.ContextActionResult.Pass
 	end, true, table.unpack(Config.Keys.Sprint))

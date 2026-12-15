@@ -123,7 +123,7 @@ function HUDController.init()
 	gui.Parent = player:WaitForChild("PlayerGui")
 
 	makeBar("Stamina", UDim2.new(0.5, 0, 1, -54), UDim2.fromOffset(220, 4), STAMINA, nil)
-	makeBar("Hunger", UDim2.new(0, 120, 1, -28), UDim2.fromOffset(120, 3), HUNGER, "HUNGER")
+	makeBar("Hunger", UDim2.new(0, 168, 1, -34), UDim2.fromOffset(120, 3), HUNGER, "HUNGER")
 end
 
 function HUDController.start()
