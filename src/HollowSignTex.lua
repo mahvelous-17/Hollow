@@ -8,21 +8,37 @@
 --
 -- Usage (edit mode):
 --   local T = require(game.ServerStorage.HollowSignTex:Clone())
---   T.IDS = { blade_a = "rbxassetid://...", ... }
 --   T.all(workspace, 4242)
 -- Each changed face gets attribute "Sign3" so running again skips it (pass force=true to redo).
 
 local CS = game:GetService("CollectionService")
-local DATA = require(script.Parent.HollowSignTexData:Clone())
+local DATA = require(game:GetService("ServerStorage").HollowSignTexData:Clone())
 
 local T = {}
-T.IDS = {}
+T.IDS = {
+	blade_a = "rbxassetid://114168197938434",
+	blade_b = "rbxassetid://103264789355820",
+	blade_c = "rbxassetid://135814888954455",
+	fascia_a = "rbxassetid://111803116684436",
+	fascia_b = "rbxassetid://104162688509087",
+	fascia_c = "rbxassetid://134854215372704",
+	fascia_d = "rbxassetid://79375950000996",
+	fascia_e = "rbxassetid://137962153877453",
+	stand_a = "rbxassetid://121454502451027",
+	nobori_a = "rbxassetid://72738192555443",
+	wallbox_a = "rbxassetid://83806349966082",
+	billboard_a = "rbxassetid://108503318836326",
+	billboard_b = "rbxassetid://136619417180210",
+	billboard_c = "rbxassetid://95228449539137",
+	billboard_d = "rbxassetid://103319697532072",
+}
+-- uploaded 2026-12-15 to the creator's account (Image assets)
 
 local function rngPick(list, rng, used)
 	for _ = 1, 12 do
 		local i = rng:NextInteger(1, #list)
 		if not used or not used[i] then
-			if used then used[i] = true end
+			if used then used[i] = true; used.n = (used.n or 0) + 1 end
 			return list[i], i
 		end
 	end
@@ -144,7 +160,7 @@ function T.blades(root, rng, force)
 					picks[i] = e
 				end
 				for _, face in ipairs({ Enum.NormalId.Left, Enum.NormalId.Right }) do
-					local g = surface(body, face, true, 450, 16)
+					local g = surface(body, face, true, 450, math.clamp(math.floor(256 / body.Size.Z), 16, 64))
 					for i = 1, #edges - 1 do
 						-- GUI y runs top-down; edges run bottom-up
 						local top = (H / 2 - edges[i + 1]) / H
@@ -168,11 +184,11 @@ function T.fascias(root, rng, force)
 	local n = 0
 	local usedLit, usedWood = {}, {}
 	local function pickLit()
-		if #usedLit >= #lit then usedLit = {} end
+		if (usedLit.n or 0) >= #lit then usedLit = {} end
 		return (rngPick(lit, rng, usedLit))
 	end
 	local function pickWood()
-		if #usedWood >= #wood then usedWood = {} end
+		if (usedWood.n or 0) >= #wood then usedWood = {} end
 		return (rngPick(wood, rng, usedWood))
 	end
 	for _, d in ipairs(root:GetDescendants()) do
@@ -269,7 +285,7 @@ function T.heroes(root, rng, force)
 			local faces = {}
 			for _, g in ipairs(p:GetChildren()) do if g:IsA("SurfaceGui") then table.insert(faces, g.Face) end end
 			if #faces == 0 then faces = { Enum.NormalId.Left, Enum.NormalId.Right } end
-			if #used >= #list then used = {} end
+			if (used.n or 0) >= #list then used = {} end
 			local e = rngPick(list, rng, used)
 			for _, fc in ipairs(faces) do whole(p, fc, e, true, 450) end
 			n += 1

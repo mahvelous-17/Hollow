@@ -62,7 +62,7 @@ def tenant_panel(t, rng, W=256, H=256, floor="3F"):
         place(im, c, (pad, int(H * 0.12), W - pad, int(H * 0.42)), squeeze_min=0.6)
         c = text_img("空室あり 事務所・店舗可", "goth_bold", 40, (30, 30, 30, 255))
         place(im, c, (pad, int(H * 0.47), W - pad, int(H * 0.60)), squeeze_min=0.6)
-        c = text_img("TEL 03-3364-7720", "oswald", 70, fg, weight=700)
+        c = text_img("お問合せは管理会社まで", "goth_black", 70, fg)
         place(im, c, (pad, int(H * 0.64), W - pad, int(H * 0.82)), squeeze_min=0.6)
         c = text_img("(株)東和不動産 管理部", "goth_bold", 30, (60, 60, 60, 255))
         place(im, c, (pad, int(H * 0.84), W - pad, int(H * 0.93)), squeeze_min=0.6)
@@ -88,8 +88,8 @@ def tenant_panel(t, rng, W=256, H=256, floor="3F"):
                      ncol if style != "white" else (60, 60, 60, 255))
         place(im, s, (pad, int(H * 0.79), W - pad, int(H * 0.89)), squeeze_min=0.55)
         # tiny phone line
-        ph = "TEL 03-%04d-%04d" % (rng.integers(3000, 6999), rng.integers(1000, 9999))
-        p = text_img(ph, "oswald", 26, (fg[0], fg[1], fg[2], 170) if style != "white" else (90, 90, 90, 255), weight=400)
+        ph = ["OPEN 18:00 - LAST", "OPEN 11:00 - 23:00", "年中無休", "定休日 日曜・祝日", "OPEN 20:00 - 5:00", "初めての方歓迎", "完全予約制", "ENTRANCE ↑"][int(rng.integers(0, 8))]
+        p = text_img(ph, "goth_bold", 26, (fg[0], fg[1], fg[2], 170) if style != "white" else (90, 90, 90, 255), weight=400)
         place(im, p, (pad, int(H * 0.905), W - pad, int(H * 0.965)), squeeze_min=0.7)
         if style == "dark":
             d = ImageDraw.Draw(im)
@@ -183,7 +183,7 @@ def fascia(s, rng, W=1024, H=160):
     if style in ("red", "blue", "navy", "green"): spc = bg
     sp = text_img(small, "goth_bold", 40, spc)
     place(im, sp, (pad, H - int(H * 0.19), W - pad, H - int(H * 0.06)), align="r", squeeze_min=0.6)
-    ph = text_img("TEL 03-%04d-%04d" % (rng.integers(3000, 6999), rng.integers(1000, 9999)), "oswald", 50, scol, weight=500)
+    ph = text_img(["OPEN 11:00 - 23:00", "年中無休 営業中", "OPEN 10:00 - 22:00", "SINCE 1987", "創業昭和四十年", "OPEN 17:00 - 24:00"][int(rng.integers(0, 6))], "goth_black", 50, scol)
     place(im, ph, (right - sb, int(H * 0.50), right, int(H * 0.74)), align="r", squeeze_min=0.7)
     if style == "wood":
         im = frame(im, rng, (60, 45, 30), px=7, screws=False, dark=True)
@@ -409,7 +409,7 @@ def billboard(kind, rng, W=1024, H=512):
         place(im, text_img("THE TOWER", "bebas", 90, (255, 255, 255, 255)), (40, 30, 520, 110), align="l")
         place(im, text_img("新築分譲マンション", "mincho", 80, (255, 255, 255, 255)), (40, 120, 520, 200), align="l", squeeze_min=0.6)
         place(im, text_img("好評分譲中", "mincho", 120, (255, 230, 170, 255), 3, (30, 30, 60, 255)), (40, 210, 520, 330), align="l", squeeze_min=0.6)
-        place(im, text_img("モデルルーム公開中 0120-38-1192", "goth_black", 60, (255, 255, 255, 255)), (40, 350, 640, 410), align="l", squeeze_min=0.5)
+        place(im, text_img("モデルルーム公開中 予約受付中", "goth_black", 60, (255, 255, 255, 255)), (40, 350, 640, 410), align="l", squeeze_min=0.5)
         place(im, text_img("※掲載の完成予想図は計画段階の図面を基に描き起こしたもので実際とは異なります。", "goth_bold", 26, (240, 240, 240, 255)), (40, H - 40, 680, H - 16), align="l", squeeze_min=0.4)
     elif kind == "loan":
         im = Image.new("RGBA", (W, H), (255, 255, 255, 255))
@@ -424,8 +424,8 @@ def billboard(kind, rng, W=1024, H=512):
         place(im, text_img("あなたの暮らしに、ちょうどいい。", "goth_black", 60, (30, 30, 30, 255)), (30, 18, W - 30, 92), squeeze_min=0.5)
         place(im, text_img("フクロウ", "dela", 160, (20, 20, 20, 255)), (330, 130, W - 40, 290), align="l", squeeze_min=0.6)
         place(im, text_img("ご融資 最短30分", "goth_black", 100, (230, 30, 30, 255)), (330, 290, W - 40, 390), align="l", squeeze_min=0.5)
-        place(im, text_img("0120-29-6262", "oswald", 90, (245, 180, 0, 255), weight=700), (30, H - 100, 560, H - 40), align="l")
-        place(im, text_img("貸付条件 実質年率3.0%〜18.0% 返済方式 残高スライド元利定額 関東財務局長(5)第01290号 日本貸金業協会会員", "goth_bold", 24, (220, 220, 220, 255)), (30, H - 34, W - 30, H - 10), align="l", squeeze_min=0.3)
+        place(im, text_img("まずはお気軽にご相談を", "goth_black", 70, (245, 180, 0, 255)), (30, H - 100, 560, H - 40), align="l")
+        place(im, text_img("ご利用は計画的に。お借入れの際は契約内容をよくご確認ください。", "goth_bold", 24, (220, 220, 220, 255)), (30, H - 34, W - 30, H - 10), align="l", squeeze_min=0.3)
     elif kind == "drink":
         im = gradient(W, H, (0, 120, 210), (190, 235, 255))
         d = ImageDraw.Draw(im)
@@ -471,7 +471,7 @@ def billboard(kind, rng, W=1024, H=512):
         place(im, text_img("美しさに、近道を。", "mincho", 90, (150, 20, 70, 255)), (40, 40, 620, 140), align="l", squeeze_min=0.5)
         place(im, text_img("東京ビューティクリニック", "goth_black", 100, (200, 20, 90, 255)), (40, 160, 640, 260), align="l", squeeze_min=0.5)
         place(im, text_img("医療脱毛 全身5回 49,800円", "goth_black", 80, (40, 40, 40, 255)), (40, 280, 640, 360), align="l", squeeze_min=0.5)
-        place(im, text_img("0120-555-418", "oswald", 70, (200, 20, 90, 255), weight=600), (40, 380, 340, 440), align="l", squeeze_min=0.5)
+        place(im, text_img("無料カウンセリング", "goth_black", 70, (200, 20, 90, 255)), (40, 380, 340, 440), align="l", squeeze_min=0.5)
         place(im, text_img("新宿・渋谷・池袋", "goth_black", 60, (200, 20, 90, 255)), (360, 385, 640, 435), align="l", squeeze_min=0.5)
         place(im, text_img("※自由診療 リスク・副作用：赤み、腫れ等が生じる場合があります。", "goth_bold", 26, (90, 40, 60, 255)), (40, H - 40, 680, H - 16), align="l", squeeze_min=0.4)
     else:  # game
