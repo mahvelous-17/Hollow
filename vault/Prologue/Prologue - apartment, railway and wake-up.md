@@ -87,3 +87,10 @@ All in the polished `_HeroLab` street (Studio), under `Workspace._HeroLab.Prolog
 
 ![[prologue-room-302-camera.jpg]]
 *Third-person camera inside unit 302 with the interior zoom cap.*
+
+## Scale-up and mesh furniture (Dec 15, evening)
+- Aaron found the 1:1 building far too small and the furniture too basic.
+- The building is now built at 1:1 and then scaled by **1.40** about its front-bottom-centre, moved to x 38.7 (`HollowApartment.SCALE / PLACE / finish`). Storeys are now ~12.6 studs, unit 302 is ~18.5 x 30 studs with a ~11-stud ceiling, and the roof is at ~66 studs, closer to the 80-stud towers.
+- 1.40 is the limit of the lot: railway parapet at z -1256.6 behind, the zakkyo's rear stair at x 18.5 to the west, the hunt area at x 68 to the east. **The bar tower that stood on x 16..28 is parked in `ServerStorage._Parked`** (Aaron approved). Light ranges scale with the building. Z-fight 0, no overlaps with railway, hunt area or neighbours.
+- Unit 302 furniture is now AI-generated meshes (original, no logos) kept in `ReplicatedStorage.HollowProps.Interior`: Bed, LowTable, TVSet, Kitchen, Washer, Rack, Fridge (body/door/microwave), Cushion, WallAC. `src/HollowApartmentProps.lua` swaps them in before scaling; templates are stored axis-aligned with their front on -Z. The fridge keeps its block parts as invisible hit boxes so the prompt and the swing still work; `DoorMesh` swings with them.
+- Interior camera cap for unit 302 is now 10 studs.

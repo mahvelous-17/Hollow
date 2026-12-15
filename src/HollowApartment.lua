@@ -43,6 +43,13 @@ local ROOF = 38
 local W2 = 14                    -- half width
 local ZF, ZB = 4.5, 27           -- front wall outer face, rear wall outer face
 local ZBAL = 30.5                -- balcony edge
+-- The building is laid out in the numbers above, then grown as a whole: the player found the
+-- 1:1 version far too small next to the 80-stud towers and in third person. 1.40 is the most the
+-- lot allows (railway parapet behind at z -1256.6, zakkyo rear stair west at x 18.5, hunt area east
+-- at x 68). The bar tower that stood on x 16..28 is parked in ServerStorage._Parked.
+A.SCALE = 1.40
+A.PLACE = CFrame.new(38.7, 0.8, -1300)   -- final front-bottom-centre after scaling
+A.APRON = { x0 = 18.6, x1 = 67.5, z0 = -1300, z1 = -1257 }
 
 function A.build(opts)
 	opts = opts or {}
@@ -414,11 +421,35 @@ function A.build(opts)
 	-- unit 302's floor-to-ceiling volume: the camera pulls in close while the player is inside
 	local tight = marker("Interior302", CFrame.new(6.875, (FL[3] + FL[4] - 1) / 2, 15.75), Vector3.new(13.25, FL[4] - 1 - FL[3], 21.5))
 	game:GetService("CollectionService"):AddTag(tight, "HollowTightInterior")
-	tight:SetAttribute("MaxZoom", 7)
+	tight:SetAttribute("MaxZoom", 10) -- in scaled studs
 
 	model.Parent = root
+	-- detailed furniture (meshes) goes in at 1:1, then the whole building grows
+	local props = game:GetService("ServerStorage"):FindFirstChild("HollowApartmentProps")
+	if props then
+		require(props).upgrade()
+	end
+	A.finish(model, O)
 	model:SetAttribute("Built", true)
 	return model
+end
+
+-- scale about O, move to PLACE, scale light ranges with it, refit the lot apron
+function A.finish(model, O)
+	if model:GetAttribute("Scaled") then return end
+	model.WorldPivot = O
+	model:ScaleTo(A.SCALE)
+	model:PivotTo(A.PLACE)
+	for _, l in ipairs(model:GetDescendants()) do
+		if l:IsA("Light") then l.Range = math.min(60, l.Range * A.SCALE) end
+	end
+	local apron = model:FindFirstChild("LotApron", true)
+	if apron then
+		local a = A.APRON
+		apron.Size = Vector3.new(a.x1 - a.x0, apron.Size.Y, a.z1 - a.z0)
+		apron.CFrame = CFrame.new((a.x0 + a.x1) / 2, apron.Position.Y, (a.z0 + a.z1) / 2)
+	end
+	model:SetAttribute("Scaled", A.SCALE)
 end
 
 -- Unit 302: 1K, interior x 0.25..13.5, z 5..26.5, floor at FL[3]

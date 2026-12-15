@@ -66,8 +66,8 @@ function A.upgrade()
 	local lib = ReplicatedStorage:FindFirstChild("HollowProps")
 	lib = lib and lib:FindFirstChild("Interior")
 	assert(lib, "ReplicatedStorage.HollowProps.Interior missing")
-	-- the building pivots on O; read it back from the model so this works at any scale
-	local O = CFrame.new(48, 0.8, -1300)
+	-- O is the front-bottom-centre: the 1:1 build origin, or the final pivot once HollowApartment.finish ran
+	local O = apt:GetAttribute("Scaled") and apt.WorldPivot or CFrame.new(48, 0.8, -1300)
 	local scale = apt:GetScale()
 	local folder = Instance.new("Folder")
 	folder.Name = "MeshFurniture"
