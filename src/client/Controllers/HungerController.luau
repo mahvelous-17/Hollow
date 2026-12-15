@@ -24,6 +24,8 @@ local growl: Sound
 local lastHunger = 0
 local nextGrowl = 0
 local suppressUntil = 0
+local growlToken = 0
+local GROWL_LENGTH = 3.2
 
 local function makeSound(id: string, vol: number, looped: boolean): Sound
 	local s = Instance.new("Sound")
@@ -46,6 +48,14 @@ function HungerController.growl(volume: number?)
 	growl.PlaybackSpeed = 0.92 + math.random() * 0.16
 	growl.TimePosition = 0
 	growl:Play()
+	-- the source clip is a long take of several growls; play one
+	growlToken += 1
+	local mine = growlToken
+	task.delay(GROWL_LENGTH, function()
+		if growlToken == mine then
+			growl:Stop()
+		end
+	end)
 	flash()
 end
 
