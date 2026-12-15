@@ -16,23 +16,23 @@ local DATA = require(game:GetService("ServerStorage").HollowSignTexData:Clone())
 
 local T = {}
 T.IDS = {
-	blade_a = "rbxassetid://114168197938434",
-	blade_b = "rbxassetid://103264789355820",
-	blade_c = "rbxassetid://135814888954455",
-	fascia_a = "rbxassetid://111803116684436",
-	fascia_b = "rbxassetid://104162688509087",
-	fascia_c = "rbxassetid://134854215372704",
-	fascia_d = "rbxassetid://79375950000996",
-	fascia_e = "rbxassetid://137962153877453",
-	stand_a = "rbxassetid://121454502451027",
-	nobori_a = "rbxassetid://72738192555443",
-	wallbox_a = "rbxassetid://83806349966082",
-	billboard_a = "rbxassetid://108503318836326",
-	billboard_b = "rbxassetid://136619417180210",
-	billboard_c = "rbxassetid://95228449539137",
-	billboard_d = "rbxassetid://103319697532072",
+	blade_a = "rbxassetid://88914323215019",
+	blade_b = "rbxassetid://126355933949653",
+	blade_c = "rbxassetid://88016193932125",
+	fascia_a = "rbxassetid://87686188332868",
+	fascia_b = "rbxassetid://112053946426485",
+	fascia_c = "rbxassetid://123401257591453",
+	fascia_d = "rbxassetid://80410655049684",
+	fascia_e = "rbxassetid://135862699917098",
+	stand_a = "rbxassetid://125080212059962",
+	nobori_a = "rbxassetid://109464285066521",
+	wallbox_a = "rbxassetid://111063178222933",
+	billboard_a = "rbxassetid://130694080370191",
+	billboard_b = "rbxassetid://139217364044292",
+	billboard_c = "rbxassetid://71844928983846",
+	billboard_d = "rbxassetid://129949008633932",
 }
--- uploaded 2026-12-15 to the creator's account (Image assets)
+-- v2 sheets uploaded 2026-12-15 (no phone or licence numbers; all passed moderation)
 
 local function rngPick(list, rng, used)
 	for _ = 1, 12 do
