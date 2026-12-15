@@ -352,7 +352,7 @@ function Session:caught(pulled: boolean)
 	if self.butcher then
 		self.butcher:destroy()
 	end
-	local back = self.ground:marker("CaughtRespawn")
+	local back = Ground.apartmentMarker("FrontStep") or self.ground:marker("CaughtRespawn")
 	if hrp and back then
 		hrp.CFrame = back.CFrame + Vector3.new(0, 3, 0)
 	end

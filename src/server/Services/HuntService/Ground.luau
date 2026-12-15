@@ -86,8 +86,30 @@ function Ground:marker(name: string): BasePart?
 	return self.markers and self.markers:FindFirstChild(name) :: BasePart?
 end
 
+-- a marker of the apartment thread's prologue building (Apartment.Markers), if it is there
+function Ground.apartmentMarker(name: string): BasePart?
+	local lab = workspace:FindFirstChild(Config.GroundPath[1])
+	if not lab then
+		return nil
+	end
+	for _, d in ipairs(lab:GetDescendants()) do
+		if d.Name == "Apartment" and d:FindFirstChild("Markers") then
+			local m = (d :: any).Markers:FindFirstChild(name)
+			if m and m:IsA("BasePart") then
+				return m
+			end
+		end
+	end
+	return nil
+end
+
 function Ground:scentPath(): { Vector3 }
 	local pts = {}
+	-- the trail starts at the apartment's front step, wherever that building ends up
+	local step = Ground.apartmentMarker("FrontStep")
+	if step then
+		table.insert(pts, step.Position)
+	end
 	local i = 1
 	while true do
 		local m = self:marker("Scent" .. i)
