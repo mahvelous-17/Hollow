@@ -23,6 +23,7 @@ local player = Players.LocalPlayer
 local Camera: any = nil
 local Trains: any = nil
 local Hunger: any = nil
+local Hud: any = nil
 
 local gui: ScreenGui
 local black: Frame
@@ -131,6 +132,39 @@ local function setCharacterHidden(hidden: boolean)
 	end
 end
 
+-- cutscene UI: hide every other ScreenGui (HUD, combat bar, ...) and bring back only what we hid
+local hiddenGuis: { ScreenGui } = {}
+local guiWatch: RBXScriptConnection? = nil
+local function hideOtherUI(hide: boolean)
+	local pg = player:WaitForChild("PlayerGui")
+	if Hud and Hud.setVisible then
+		pcall(Hud.setVisible, not hide)
+	end
+	if hide then
+		local function consider(g: Instance)
+			if g:IsA("ScreenGui") and g ~= gui and g.Enabled then
+				g.Enabled = false
+				table.insert(hiddenGuis, g)
+			end
+		end
+		for _, g in ipairs(pg:GetChildren()) do
+			consider(g)
+		end
+		guiWatch = pg.ChildAdded:Connect(consider)
+	else
+		if guiWatch then
+			guiWatch:Disconnect()
+			guiWatch = nil
+		end
+		for _, g in ipairs(hiddenGuis) do
+			if g.Parent then
+				g.Enabled = true
+			end
+		end
+		table.clear(hiddenGuis)
+	end
+end
+
 local function playWakeUp()
 	if playing then
 		return
@@ -153,6 +187,7 @@ local function playWakeUp()
 	end
 	cam.CameraType = Enum.CameraType.Scriptable
 	setCharacterHidden(true)
+	hideOtherUI(true)
 	black.BackgroundTransparency = 0
 	clockLabel.Text = "02:45"
 
@@ -231,6 +266,7 @@ local function playWakeUp()
 	task.wait(0.6)
 	conn:Disconnect()
 	setCharacterHidden(false)
+	hideOtherUI(false)
 	cam.CameraType = Enum.CameraType.Custom
 	if Camera and Camera.setScripted then
 		Camera.setScripted(false)
@@ -298,6 +334,7 @@ function IntroController.init()
 	Camera = try("CameraController")
 	Trains = try("TrainController")
 	Hunger = try("HungerController")
+	Hud = try("HUDController")
 end
 
 function IntroController.start()

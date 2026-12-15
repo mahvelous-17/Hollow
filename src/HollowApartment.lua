@@ -411,6 +411,10 @@ function A.build(opts)
 	-- leaving this box after the wake-up = "Outside" (covers building + stair, not the sidewalk)
 	marker("ApartmentZone", CFrame.new(3, 20, 15.5), Vector3.new(40, 42, 32))
 	marker("FrontStep", CFrame.new(17, 0.5, -3))
+	-- unit 302's floor-to-ceiling volume: the camera pulls in close while the player is inside
+	local tight = marker("Interior302", CFrame.new(6.875, (FL[3] + FL[4] - 1) / 2, 15.75), Vector3.new(13.25, FL[4] - 1 - FL[3], 21.5))
+	game:GetService("CollectionService"):AddTag(tight, "HollowTightInterior")
+	tight:SetAttribute("MaxZoom", 7)
 
 	model.Parent = root
 	model:SetAttribute("Built", true)

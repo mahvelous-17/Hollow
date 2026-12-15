@@ -58,7 +58,7 @@ All in the polished `_HeroLab` street (Studio), under `Workspace._HeroLab.Prolog
 
 ## Files
 - Builders (Studio command bar): `src/HollowApartment.lua`, `src/HollowRailway.lua` (ServerStorage).
-- Runtime: `src/server/Services/{PrologueService,HungerService,TrainService,DoorService}.luau`, `src/client/Controllers/{IntroController,TrainController,HungerController,AtmosphereController}.luau`, `src/shared/Prologue/{Rail,Settings,Sounds}.luau`.
+- Runtime: `src/server/Services/{PrologueService,HungerService,TrainService,DoorService}.luau`, `src/client/Controllers/{IntroController,TrainController,HungerController,AtmosphereController,InteriorCameraController}.luau`, `src/shared/Prologue/{Rail,Settings,Sounds}.luau`.
 
 ## Screenshots (Studio, Dec 2026)
 ![[prologue-apartment-street.jpg]]
@@ -82,4 +82,8 @@ All in the polished `_HeroLab` street (Studio), under `Workspace._HeroLab.Prolog
 ## Playtest notes (Dec 15)
 - Verified: wake-up plays and hands control back, fridge opens and the beat runs, hunger 72 -> 78 (fridge +3, drain), stage reaches "Outside", prologue fog on (density 0.46), all 11 sound ids load.
 - Growl clip is a 24 s take of several growls; HungerController plays 3.2 s of it.
-- Open: the combat ability bar shows during the wake-up cutscene (owned by the combat HUD). In the small room the default third-person camera presses against the ceiling; a closer zoom indoors would help.
+- Fixed: the wake-up hides every other ScreenGui (HUD, combat bar, hunger FX) through `HUDController.setVisible` plus a generic hide/restore, and brings back only what it hid.
+- Fixed: tight interiors. Any part tagged `HollowTightInterior` caps the camera zoom (attribute `MaxZoom`, default 7) while the player stands in it; unit 302 has one (`Markers.Interior302`). Leaving restores the zoom range. `InteriorCameraController` only touches `CameraMaxZoomDistance`.
+
+![[prologue-room-302-camera.jpg]]
+*Third-person camera inside unit 302 with the interior zoom cap.*
