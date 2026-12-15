@@ -1,0 +1,505 @@
+--!strict
+--[[
+	Procedural pose layer for combat (client only).
+
+	Why procedural: keyframed Animation assets must be uploaded and owned by the
+	experience. These poses work in any place with no uploads, stack on top of the
+	walk/idle animation, and support hitstop (freeze) natively. When real animation
+	assets are made later, swap Poses.play for AnimationTrack:Play in one place.
+
+	Every frame (PreSimulation, after the Animator wrote its pose) we multiply an
+	offset onto each R15 Motor6D.Transform. Rigs without an Animator (some NPCs)
+	are handled by remembering the base we wrote over.
+
+	Joint values are { rx, ry, rz } in degrees, optional { .., px, py, pz } studs.
+	Axis notes (R15, joint space): Shoulder +X raises the arm forward, Shoulder +Z
+	raises the right arm outward (use -Z for the left), Waist +Y twists left,
+	Waist +X leans back.
+]]
+
+local RunService = game:GetService("RunService")
+
+export type Key = { t: number, ease: string?, joints: { [string]: { number } } }
+
+type Track = {
+	keys: { { t: number, ease: string, cf: { [string]: CFrame } } },
+	duration: number,
+	start: number,
+	frozenFor: number,
+	freezeUntil: number,
+	speed: number,
+}
+
+type Rig = {
+	model: Model,
+	motors: { [string]: Motor6D },
+	track: Track?,
+	written: { [Motor6D]: CFrame },
+	base: { [Motor6D]: CFrame },
+}
+
+local Poses = {}
+
+local R = math.rad
+
+local function cfOf(j: { number }): CFrame
+	local rot = CFrame.Angles(R(j[1] or 0), R(j[2] or 0), R(j[3] or 0))
+	if j[4] or j[5] or j[6] then
+		return CFrame.new(j[4] or 0, j[5] or 0, j[6] or 0) * rot
+	end
+	return rot
+end
+
+local EASE: { [string]: (number) -> number } = {
+	linear = function(a)
+		return a
+	end,
+	out = function(a)
+		return 1 - (1 - a) ^ 3
+	end,
+	inout = function(a)
+		return if a < 0.5 then 4 * a ^ 3 else 1 - (-2 * a + 2) ^ 3 / 2
+	end,
+	back = function(a)
+		local c1, c3 = 1.70158, 2.70158
+		return 1 + c3 * (a - 1) ^ 3 + c1 * (a - 1) ^ 2
+	end,
+}
+
+-- Mirror a key list left <-> right (swap joint names, flip Y and Z rotation, X position).
+local function mirrorKeys(keys: { Key }): { Key }
+	local out = {}
+	for i, k in keys do
+		local joints = {}
+		for name, j in k.joints do
+			local other = name
+			if string.find(name, "Right") then
+				other = string.gsub(name, "Right", "Left")
+			elseif string.find(name, "Left") then
+				other = string.gsub(name, "Left", "Right")
+			end
+			joints[other] = { j[1] or 0, -(j[2] or 0), -(j[3] or 0), -(j[4] or 0), j[5] or 0, j[6] or 0 }
+		end
+		out[i] = { t = k.t, ease = k.ease, joints = joints }
+	end
+	return out
+end
+
+-- ----------------------------------------------------------------- pose data
+local lash1: { Key } = {
+	{ t = 0, joints = {} },
+	{
+		t = 0.12,
+		ease = "inout",
+		joints = {
+			Root = { 0, -12, 0, 0, -0.25, 0 },
+			Waist = { 6, -38, 0 },
+			Neck = { 0, 26, 0 },
+			RightShoulder = { 25, -20, 80 },
+			RightElbow = { 30, 0, 0 },
+			LeftShoulder = { 35, 0, -18 },
+			LeftElbow = { 45, 0, 0 },
+			RightHip = { 18, 0, 0 },
+			RightKnee = { -24, 0, 0 },
+			LeftHip = { -8, 0, 0 },
+		},
+	},
+	{
+		t = 0.21,
+		ease = "out",
+		joints = {
+			Root = { 0, 10, 0, 0, -0.35, 0 },
+			Waist = { -8, 34, 0 },
+			Neck = { 0, -22, 0 },
+			RightShoulder = { 85, 45, 20 },
+			RightElbow = { 8, 0, 0 },
+			LeftShoulder = { -15, 0, -30 },
+			LeftElbow = { 50, 0, 0 },
+			RightHip = { 10, 0, 0 },
+			RightKnee = { -18, 0, 0 },
+			LeftHip = { 6, 0, 0 },
+			LeftKnee = { -14, 0, 0 },
+		},
+	},
+	{
+		t = 0.30,
+		ease = "linear",
+		joints = {
+			Root = { 0, 8, 0, 0, -0.3, 0 },
+			Waist = { -6, 28, 0 },
+			Neck = { 0, -18, 0 },
+			RightShoulder = { 70, 40, 18 },
+			RightElbow = { 14, 0, 0 },
+			LeftShoulder = { -10, 0, -25 },
+			LeftElbow = { 45, 0, 0 },
+		},
+	},
+	{ t = 0.46, ease = "inout", joints = {} },
+}
+
+local lash3: { Key } = {
+	{ t = 0, joints = {} },
+	{
+		t = 0.13,
+		ease = "inout",
+		joints = {
+			Root = { 0, 0, 0, 0, -0.1, 0.15 },
+			Waist = { 18, 0, 0 },
+			Neck = { -12, 0, 0 },
+			RightShoulder = { 140, 0, 35 },
+			RightElbow = { 30, 0, 0 },
+			LeftShoulder = { 140, 0, -35 },
+			LeftElbow = { 30, 0, 0 },
+		},
+	},
+	{
+		t = 0.22,
+		ease = "out",
+		joints = {
+			Root = { -6, 0, 0, 0, -0.45, -0.2 },
+			Waist = { -24, 0, 0 },
+			Neck = { 14, 0, 0 },
+			RightShoulder = { 40, 25, -35 },
+			RightElbow = { 12, 0, 0 },
+			LeftShoulder = { 40, -25, 35 },
+			LeftElbow = { 12, 0, 0 },
+			RightHip = { 22, 0, 0 },
+			RightKnee = { -30, 0, 0 },
+			LeftHip = { -10, 0, 0 },
+		},
+	},
+	{
+		t = 0.32,
+		ease = "linear",
+		joints = {
+			Root = { -5, 0, 0, 0, -0.4, -0.15 },
+			Waist = { -20, 0, 0 },
+			Neck = { 12, 0, 0 },
+			RightShoulder = { 35, 20, -30 },
+			LeftShoulder = { 35, -20, 30 },
+			RightHip = { 18, 0, 0 },
+			RightKnee = { -26, 0, 0 },
+		},
+	},
+	{ t = 0.50, ease = "inout", joints = {} },
+}
+
+local lash4: { Key } = {
+	{ t = 0, joints = {} },
+	{
+		t = 0.26,
+		ease = "inout",
+		joints = {
+			Root = { 8, 0, 0, 0, -0.55, 0.3 },
+			Waist = { 28, 0, 0 },
+			Neck = { -20, 0, 0 },
+			RightShoulder = { 165, 0, 28 },
+			RightElbow = { 10, 0, 0 },
+			LeftShoulder = { 165, 0, -28 },
+			LeftElbow = { 10, 0, 0 },
+			RightHip = { 30, 0, 0 },
+			RightKnee = { -48, 0, 0 },
+			LeftHip = { 30, 0, 0 },
+			LeftKnee = { -48, 0, 0 },
+		},
+	},
+	{
+		t = 0.30,
+		ease = "linear",
+		joints = {
+			Root = { 10, 0, 0, 0, -0.45, 0.35 },
+			Waist = { 32, 0, 0 },
+			Neck = { -24, 0, 0 },
+			RightShoulder = { 172, 0, 24 },
+			LeftShoulder = { 172, 0, -24 },
+			RightHip = { 26, 0, 0 },
+			RightKnee = { -40, 0, 0 },
+			LeftHip = { 26, 0, 0 },
+			LeftKnee = { -40, 0, 0 },
+		},
+	},
+	{
+		t = 0.38,
+		ease = "out",
+		joints = {
+			Root = { -14, 0, 0, 0, -1.05, -0.4 },
+			Waist = { -42, 0, 0 },
+			Neck = { 26, 0, 0 },
+			RightShoulder = { 30, 0, 18 },
+			RightElbow = { 6, 0, 0 },
+			LeftShoulder = { 30, 0, -18 },
+			LeftElbow = { 6, 0, 0 },
+			RightHip = { 55, 0, 0 },
+			RightKnee = { -70, 0, 0 },
+			LeftHip = { -5, 0, 0 },
+			LeftKnee = { -55, 0, 0 },
+		},
+	},
+	{
+		t = 0.58,
+		ease = "linear",
+		joints = {
+			Root = { -12, 0, 0, 0, -0.95, -0.35 },
+			Waist = { -38, 0, 0 },
+			Neck = { 22, 0, 0 },
+			RightShoulder = { 28, 0, 20 },
+			LeftShoulder = { 28, 0, -20 },
+			RightHip = { 50, 0, 0 },
+			RightKnee = { -66, 0, 0 },
+			LeftHip = { -4, 0, 0 },
+			LeftKnee = { -50, 0, 0 },
+		},
+	},
+	{ t = 0.80, ease = "inout", joints = {} },
+}
+
+local skewer: { Key } = {
+	{ t = 0, joints = {} },
+	{
+		t = 0.18,
+		ease = "inout",
+		joints = {
+			Root = { 0, -14, 0, 0, -0.3, 0.25 },
+			Waist = { 10, -28, 0 },
+			Neck = { 0, 22, 0 },
+			RightShoulder = { -30, 0, 25 },
+			RightElbow = { 75, 0, 0 },
+			LeftShoulder = { 80, 0, -10 },
+			LeftElbow = { 15, 0, 0 },
+			RightHip = { -10, 0, 0 },
+			LeftHip = { 22, 0, 0 },
+			LeftKnee = { -30, 0, 0 },
+		},
+	},
+	{
+		t = 0.27,
+		ease = "out",
+		joints = {
+			Root = { -6, 12, 0, 0, -0.4, -0.35 },
+			Waist = { -18, 20, 0 },
+			Neck = { 10, -16, 0 },
+			RightShoulder = { 92, 0, 0 },
+			RightElbow = { 0, 0, 0 },
+			LeftShoulder = { -25, 0, -20 },
+			LeftElbow = { 40, 0, 0 },
+			RightHip = { 30, 0, 0 },
+			RightKnee = { -36, 0, 0 },
+			LeftHip = { -18, 0, 0 },
+		},
+	},
+	{
+		t = 0.40,
+		ease = "linear",
+		joints = {
+			Root = { -4, 10, 0, 0, -0.35, -0.3 },
+			Waist = { -12, 16, 0 },
+			RightShoulder = { 70, 0, 6 },
+			RightElbow = { 30, 0, 0 },
+			LeftShoulder = { -20, 0, -18 },
+			RightHip = { 24, 0, 0 },
+			RightKnee = { -30, 0, 0 },
+		},
+	},
+	{ t = 0.66, ease = "inout", joints = {} },
+}
+
+local flinch: { Key } = {
+	{ t = 0, joints = {} },
+	{
+		t = 0.05,
+		ease = "out",
+		joints = {
+			Root = { 6, 0, 0, 0, -0.1, 0.25 },
+			Waist = { 20, 10, 0 },
+			Neck = { 22, 0, 0 },
+			RightShoulder = { -10, 0, 30 },
+			LeftShoulder = { -10, 0, -30 },
+			RightElbow = { 40, 0, 0 },
+			LeftElbow = { 40, 0, 0 },
+		},
+	},
+	{ t = 0.38, ease = "inout", joints = {} },
+}
+
+local knockdown: { Key } = {
+	{ t = 0, joints = {} },
+	{
+		t = 0.06,
+		ease = "out",
+		joints = {
+			Root = { 18, 0, 0 },
+			Waist = { 34, 0, 0 },
+			Neck = { 30, 0, 0 },
+			RightShoulder = { -25, 0, 70 },
+			LeftShoulder = { -25, 0, -70 },
+			RightHip = { 40, 0, 0 },
+			LeftHip = { 25, 0, 0 },
+			RightKnee = { -30, 0, 0 },
+		},
+	},
+	{ t = 0.7, ease = "inout", joints = {} },
+}
+
+local DATA: { [string]: { Key } } = {
+	Lash1 = lash1,
+	Lash2 = mirrorKeys(lash1),
+	Lash3 = lash3,
+	Lash4 = lash4,
+	Skewer = skewer,
+	Flinch = flinch,
+	FlinchL = mirrorKeys(flinch),
+	Knockdown = knockdown,
+}
+
+-- Precompile to CFrames.
+local COMPILED: { [string]: { { t: number, ease: string, cf: { [string]: CFrame } } } } = {}
+for name, keys in DATA do
+	local list = {}
+	for i, k in keys do
+		local cf = {}
+		for joint, j in k.joints do
+			cf[joint] = cfOf(j)
+		end
+		list[i] = { t = k.t, ease = k.ease or "inout", cf = cf }
+	end
+	COMPILED[name] = list
+end
+
+-- ----------------------------------------------------------------- runtime
+local rigs: { [Model]: Rig } = {}
+local ID = CFrame.identity
+
+local function getRig(model: Model): Rig?
+	local rig = rigs[model]
+	if rig then
+		return rig
+	end
+	local motors: { [string]: Motor6D } = {}
+	for _, d in model:GetDescendants() do
+		if d:IsA("Motor6D") and not d:FindFirstAncestorWhichIsA("Accessory") then
+			motors[d.Name] = d
+		end
+	end
+	if not motors.Waist then
+		return nil -- R15 only
+	end
+	rig = { model = model, motors = motors, written = {}, base = {} }
+	rigs[model] = rig
+	model.Destroying:Once(function()
+		rigs[model] = nil
+	end)
+	return rig
+end
+
+local function now(): number
+	return os.clock()
+end
+
+local function sample(track: Track, t: number): { [string]: CFrame }
+	local keys = track.keys
+	local n = #keys
+	if t <= keys[1].t then
+		return keys[1].cf
+	end
+	if t >= keys[n].t then
+		return keys[n].cf
+	end
+	for i = 1, n - 1 do
+		local a, b = keys[i], keys[i + 1]
+		if t <= b.t then
+			local alpha = (t - a.t) / math.max(b.t - a.t, 1e-4)
+			alpha = (EASE[b.ease] or EASE.inout)(alpha)
+			local out = {}
+			for joint, cfB in b.cf do
+				out[joint] = (a.cf[joint] or ID):Lerp(cfB, alpha)
+			end
+			for joint, cfA in a.cf do
+				if not b.cf[joint] then
+					out[joint] = cfA:Lerp(ID, alpha)
+				end
+			end
+			return out
+		end
+	end
+	return keys[n].cf
+end
+
+--- Play a named pose on a character. Replaces whatever was playing.
+function Poses.play(model: Model, name: string, speed: number?)
+	local keys = COMPILED[name]
+	local rig = getRig(model)
+	if not keys or not rig then
+		return
+	end
+	rig.track = {
+		keys = keys,
+		duration = keys[#keys].t,
+		start = now(),
+		frozenFor = 0,
+		freezeUntil = 0,
+		speed = speed or 1,
+	}
+end
+
+--- Hitstop: hold the current frame for `duration` seconds.
+function Poses.freeze(model: Model, duration: number)
+	local rig = rigs[model]
+	local track = rig and rig.track
+	if not track then
+		return
+	end
+	local t = now()
+	if track.freezeUntil > t then
+		track.freezeUntil = math.max(track.freezeUntil, t + duration)
+	else
+		track.freezeUntil = t + duration
+	end
+end
+
+function Poses.stop(model: Model)
+	local rig = rigs[model]
+	if rig then
+		rig.track = nil
+	end
+end
+
+function Poses.has(name: string): boolean
+	return COMPILED[name] ~= nil
+end
+
+local lastStep = now()
+RunService.PreSimulation:Connect(function()
+	local t = now()
+	local dt = t - lastStep
+	lastStep = t
+	for model, rig in rigs do
+		local track = rig.track
+		if track then
+			if track.freezeUntil > t then
+				track.frozenFor += dt
+			end
+			local lt = (t - track.start - track.frozenFor) * track.speed
+			local offsets = if lt >= track.duration then nil else sample(track, lt)
+			if not offsets then
+				rig.track = nil
+			end
+			for name, motor in rig.motors do
+				local current = motor.Transform
+				local wrote = rig.written[motor]
+				local base = if wrote and current == wrote then (rig.base[motor] or current) else current
+				local off = offsets and offsets[name]
+				if off then
+					local out = base * off
+					motor.Transform = out
+					rig.written[motor] = out
+					rig.base[motor] = base
+				elseif wrote then
+					motor.Transform = base
+					rig.written[motor] = nil
+				end
+			end
+		end
+	end
+end)
+
+return Poses

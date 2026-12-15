@@ -1,0 +1,42 @@
+# Combat: Marrow Lash (ability 1 of 3)
+
+Hollow's first ghoul ability, built as the quality bar for the other two. Original design: two bone-and-sinew tendrils break out of the shoulder blades. No Tokyo Ghoul names, shapes or colours (no kagune types, no rinkaku look-alike), just "marrow".
+
+## Kit
+| Input | Move | What it does |
+| --- | --- | --- |
+| M1 / R2 / touch (tap or hold) | Lash 1, 2 | single tendril sweeps, right then left. 7 dmg, short stun, small push |
+| | Lash 3 | both tendrils cross-slash. 9 dmg |
+| | Lash 4 | overhead slam finisher. 15 dmg, launches and knocks down, ground shockwave + debris. 0.85 s reset after |
+| E / Y / touch | Skewer | both tendrils thrust 20 studs in a line and drag the first body back to 5 studs in front of you. 11 dmg, 1 s stun, 6 s cooldown. Gap closer and combo starter |
+
+A full chain is 38 damage. The test office worker has 120 HP: about two chains plus a Skewer.
+
+## How it works
+- **Server-authoritative.** The client only sends `Combat.Attack(kind, aimDir)`. The server checks rate (8/s), type, alive, stun, dodge, busy window, combo order and cooldown, picks Lash 1-4 by its own clock, and at the hit frame runs the box query from its own copy of the attacker's position. Walls block hits (line-of-sight ray). I-frames from the dodge and ForceFields skip the hit.
+- **Responsive.** The attacker's client plays the pose, tendrils, whoosh and even the impact on the frame of the press, using the same shared `Hitbox.query` (prediction). The server's `Combat.Hit` is what deals damage; if it finds a hit the client missed, the client plays it late.
+- **Feel.** 0.25 s input buffer, hold M1 to chain, soft aim assist (55° cone, 15 studs), step-in lunge, hitstop on both bodies (70-130 ms), camera shake and FOV kick scaled by weight, white-to-crimson hit flash, damage numbers, a slim target health bar.
+- **Animation.** Procedural pose layer (`Combat/Poses`) on top of the walk/idle, so no animation uploads are needed and hitstop is exact. Swap to AnimationTracks later in one place.
+- **Tendrils.** 13 segments per tendril on a Bezier from the shoulder blade, tip following Catmull-Rom paths in `MarrowLash` data. Anchored, non-colliding, non-queryable, moved with BulkMoveTo. Crimson outline Highlight so it reads at night and by day. Retract after 6 s without attacking.
+
+## Files
+- `src/shared/Combat/` -> `ReplicatedStorage.Hollow.Combat`: `MarrowLash` (all tuning), `Hitbox`, `Poses`, `Deps`
+- `src/server/Services/CombatService/` (+ `NpcTarget`)
+- `src/client/Controllers/CombatController/` (+ `Tendrils`, `Fx`, `Hud`)
+
+## Hooks for other systems
+- `CombatService.onHit(function(info) end)`: attacker, attackerPlayer, victim, victimPlayer, move, damage, killed. Use for morality, suspicion, hunt goals.
+- `CombatService.performMove(model, "Lash" | "Skewer", aimDir)`: drive an NPC (the Butcher) with the same moves.
+- `CombatService.stun(model, seconds)`, `CombatService.push(model, velocity, seconds, knockdown)`.
+- Character attributes set by the server: `Attacking`, `StunnedUntil`, `MarrowOut`.
+- Hunt targets: any Model with Humanoid + HumanoidRootPart can be hit. `NpcTarget` spawns office workers on parts tagged `HollowHuntTargetSpawn` (or named `HuntTargetSpawn` in `Workspace.HollowCombatTest`). They wander, flee from whoever hurt them, stagger, ragdoll on death and respawn.
+
+## Sounds
+Creator Store public audio (mostly Pro Sound Effects): whooshes 9120972321 / 9120972444 / 9120972323, body hit 71854224710325, flesh 9114484243 / 9114484128, slam boom 9125484367, emerge crunch 9113660936.
+
+## Next
+- Real animation assets once the rig and look are final.
+- Blocking / parry and a counter window so PvP has a defensive answer besides the dodge.
+- Abilities 2 and 3 reuse `CombatService` and `Hitbox` and only add a data module + renderer.
+
+![[combat_marrow_lash_strike.jpg]]
