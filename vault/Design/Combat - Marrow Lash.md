@@ -39,4 +39,12 @@ Creator Store public audio (mostly Pro Sound Effects): whooshes 9120972321 / 912
 - Blocking / parry and a counter window so PvP has a defensive answer besides the dodge.
 - Abilities 2 and 3 reuse `CombatService` and `Hitbox` and only add a data module + renderer.
 
-![[combat_marrow_lash_strike.jpg]]
+## Screenshots
+Skewer connecting: tendrils at full reach, the office worker flashing crimson with the cut streak, Skewer on its 6 s cooldown in the HUD.
+![[combat_marrow_lash_skewer_hit.jpg]]
+
+Right after the Lash 4 slam: road debris from the shockwave, all four combo pips lit, tendrils back at rest rising over the shoulders.
+![[combat_marrow_lash_finisher_debris.jpg]]
+
+Slam wind-up (edit-mode probe, both tendrils raised).
+![[combat_marrow_lash_slam_windup.jpg]]
