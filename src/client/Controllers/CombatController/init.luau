@@ -165,12 +165,23 @@ local function impactAt(attacker: Model, victim: Model, move: MarrowLash.Move, a
 	Poses.freeze(attacker, move.hitstop)
 	Tendrils.freeze(attacker, move.hitstop)
 	if mine then
+		if move.heavy then
+			Fx.speedLines(0.28)
+		end
 		Fx.shake(move.shake, 0.18 + move.hitstop)
 		Fx.punchFov(if move.heavy then 5 else 1.6, 0.2)
 	end
 end
 
 -- --------------------------------------------------------------- playback
+-- Anime slash arc per move: roll tilts the swing plane, mirror flips the sweep.
+local ARCS: { [string]: { roll: number, radius: number, mirror: boolean } } = {
+	Lash1 = { roll = 0.28, radius = 8.5, mirror = false },
+	Lash2 = { roll = -0.55, radius = 8.5, mirror = true },
+	Lash3 = { roll = 0.95, radius = 9, mirror = false },
+	Lash4 = { roll = math.pi / 2, radius = 10, mirror = true },
+}
+
 --- Visual timeline for any attacker. predicted=true for the local player's own moves.
 local function playMove(attacker: Model, moveId: string, aim: Vector3, predicted: boolean)
 	local move = MarrowLash.Moves[moveId]
@@ -194,6 +205,26 @@ local function playMove(attacker: Model, moveId: string, aim: Vector3, predicted
 			end
 		end)
 	end
+
+	local arc = ARCS[moveId]
+	task.delay(math.max(move.hitAt - 0.06, 0), function()
+		if not root or not root.Parent then
+			return
+		end
+		local origin = CFrame.lookAt(root.Position, root.Position + Vector3.new(aim.X, 0, aim.Z))
+		if arc then
+			Fx.slashArc(origin, arc.roll, arc.radius, arc.mirror)
+		elseif moveId == "Skewer" then
+			local at = origin * CFrame.new(0.6, 0.8, -4)
+			Fx.shockRing(at.Position, origin.LookVector, 1, 6, 0.16)
+			task.delay(0.04, function()
+				Fx.shockRing((at * CFrame.new(0, 0, -6)).Position, origin.LookVector, 0.8, 4.5, 0.14)
+			end)
+			if predicted then
+				Fx.speedLines(0.32)
+			end
+		end
+	end)
 
 	task.delay(move.hitAt, function()
 		if not attacker.Parent or not root then

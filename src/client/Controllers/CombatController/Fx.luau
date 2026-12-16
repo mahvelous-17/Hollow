@@ -18,6 +18,7 @@ local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local MarrowLash = require(ReplicatedStorage:WaitForChild("Hollow"):WaitForChild("Combat"):WaitForChild("MarrowLash"))
+local TexGen = require(script.Parent:WaitForChild("TexGen"))
 
 local Fx = {}
 
@@ -26,6 +27,9 @@ local TEX_SPARK = "rbxasset://textures/particles/sparkles_main.dds"
 local TEX_SMOKE = "rbxasset://textures/particles/smoke_main.dds"
 
 local SHAKE_DEGREES = 4
+-- Slash-cut sprite generated with ForgeGUI and published to the owner's Roblox
+-- account. Everything else anime-styled is generated in-game by TexGen.
+local SLASH_SPRITE = "rbxassetid://89994634195614"
 
 local fxFolder: Folder
 local cameraApi: any = nil -- foundation CameraController (shake, punchFov), if present
@@ -176,6 +180,206 @@ local function tween(inst: Instance, t: number, props: { [string]: any }, style:
 	return tw
 end
 
+
+-- --------------------------------------------------------------- anime sprites
+--- Flat sprite on an invisible plane; visible from both sides. Returns the part
+--- (resize it to scale the sprite) and its two image labels.
+local function planeSprite(cf: CFrame, size: number, tex: string, brightness: number): (Part?, { ImageLabel })
+	local content = TexGen.get(tex)
+	if not content then
+		return nil, {}
+	end
+	local p = Instance.new("Part")
+	p.Name = "Sprite_" .. tex
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.CastShadow = false
+	p.Transparency = 1
+	p.Size = Vector3.new(size, 0.05, size)
+	p.CFrame = cf
+	local imgs = {}
+	for _, face in { Enum.NormalId.Top, Enum.NormalId.Bottom } do
+		local sg = Instance.new("SurfaceGui")
+		sg.Face = face
+		sg.LightInfluence = 0
+		sg.Brightness = brightness
+		sg.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
+		sg.CanvasSize = Vector2.new(256, 256)
+		sg.MaxDistance = 200
+		sg.Parent = p
+		local img = Instance.new("ImageLabel")
+		img.BackgroundTransparency = 1
+		img.Size = UDim2.fromScale(1, 1)
+		img.ImageContent = content
+		img.Parent = sg
+		table.insert(imgs, img)
+	end
+	p.Parent = fxFolder
+	return p, imgs
+end
+
+local function billboard(pos: Vector3, size: number, onTop: boolean): (Attachment, BillboardGui)
+	local a = Instance.new("Attachment")
+	a.WorldPosition = pos
+	a.Parent = Workspace.Terrain
+	local bb = Instance.new("BillboardGui")
+	bb.Size = UDim2.fromScale(size, size)
+	bb.LightInfluence = 0
+	bb.Brightness = 2
+	bb.AlwaysOnTop = onTop
+	bb.MaxDistance = 200
+	bb.Parent = a
+	return a, bb
+end
+
+--- Anime slash arc that sweeps open along the swing, then fades.
+--- origin: attacker root CFrame facing the aim. roll tilts the swing plane.
+function Fx.slashArc(origin: CFrame, roll: number, radius: number, mirror: boolean)
+	local cf = origin * CFrame.new(0, 0.6, -radius * 0.3) * CFrame.Angles(0, 0, roll)
+	local p, imgs = planeSprite(cf, radius * 2, "arc", 2.4)
+	if not p then
+		return
+	end
+	for _, img in imgs do
+		local grad = Instance.new("UIGradient")
+		grad.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0),
+			NumberSequenceKeypoint.new(0.4, 0),
+			NumberSequenceKeypoint.new(0.6, 1),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		grad.Rotation = if mirror then 180 else 0
+		grad.Offset = Vector2.new(-1, 0)
+		grad.Parent = img
+		tween(grad, 0.08, { Offset = Vector2.new(1, 0) }, Enum.EasingStyle.Sine)
+	end
+	task.delay(0.1, function()
+		tween(p, 0.2, { Size = Vector3.new(radius * 2.2, 0.05, radius * 2.2) })
+		for _, img in imgs do
+			tween(img, 0.2, { ImageTransparency = 1 })
+		end
+	end)
+	Debris:AddItem(p, 0.35)
+end
+
+--- Star burst + cut sprite at the contact point (drawn over the victim for 2-3 frames).
+local function hitSprites(pos: Vector3, heavy: boolean)
+	local burst = TexGen.get("hitburst")
+	if burst then
+		local a, bb = billboard(pos, if heavy then 9 else 6, true)
+		local img = Instance.new("ImageLabel")
+		img.BackgroundTransparency = 1
+		img.AnchorPoint = Vector2.new(0.5, 0.5)
+		img.Position = UDim2.fromScale(0.5, 0.5)
+		img.Size = UDim2.fromScale(0.35, 0.35)
+		img.Rotation = math.random(0, 359)
+		img.ImageContent = burst
+		img.Parent = bb
+		tween(img, 0.06, { Size = UDim2.fromScale(1, 1), Rotation = img.Rotation + 25 }, Enum.EasingStyle.Back)
+		task.delay(0.09, function()
+			tween(img, 0.13, { ImageTransparency = 1, Size = UDim2.fromScale(1.15, 1.15) })
+		end)
+		Debris:AddItem(a, 0.3)
+	end
+	-- the ForgeGUI cut: snaps wide across the contact point
+	local a2, bb2 = billboard(pos, if heavy then 11 else 7.5, true)
+	local cut = Instance.new("ImageLabel")
+	cut.BackgroundTransparency = 1
+	cut.AnchorPoint = Vector2.new(0.5, 0.5)
+	cut.Position = UDim2.fromScale(0.5, 0.5)
+	cut.Size = UDim2.fromScale(0.15, 0.9)
+	cut.Rotation = math.random(-40, 40)
+	cut.Image = SLASH_SPRITE
+	cut.ImageColor3 = Color3.new(1, 1, 1)
+	cut.Parent = bb2
+	tween(cut, 0.05, { Size = UDim2.fromScale(1.1, 1) })
+	task.delay(0.08, function()
+		tween(cut, 0.14, { ImageTransparency = 1, Size = UDim2.fromScale(1.2, 0.4) })
+	end)
+	Debris:AddItem(a2, 0.3)
+end
+
+--- Expanding shock ring on a plane whose normal is `normal`.
+function Fx.shockRing(pos: Vector3, normal: Vector3, from: number, to: number, dur: number)
+	local cf = CFrame.lookAt(pos, pos + normal) * CFrame.Angles(-math.pi / 2, 0, 0)
+	local p, imgs = planeSprite(cf, from, "shockring", 2)
+	if not p then
+		return
+	end
+	tween(p, dur, { Size = Vector3.new(to, 0.05, to) }, Enum.EasingStyle.Quart)
+	for _, img in imgs do
+		tween(img, dur, { ImageTransparency = 1 }, Enum.EasingStyle.Quad)
+	end
+	Debris:AddItem(p, dur + 0.05)
+end
+
+--- Anime focus lines around the screen edge (local player only).
+local speedGui: ScreenGui? = nil
+local speedToken = 0
+function Fx.speedLines(duration: number)
+	local tex = TexGen.get("speedlines")
+	local lp = Players.LocalPlayer
+	local pg = lp and lp:FindFirstChildOfClass("PlayerGui")
+	if not tex or not pg then
+		return
+	end
+	local gui = speedGui
+	if not gui or not gui.Parent then
+		local g = Instance.new("ScreenGui")
+		g.Name = "HollowSpeedLines"
+		g.IgnoreGuiInset = true
+		g.ResetOnSpawn = false
+		g.DisplayOrder = -1
+		g.Parent = pg
+		for i = 1, 14 do
+			local img = Instance.new("ImageLabel")
+			img.Name = "Line" .. i
+			img.BackgroundTransparency = 1
+			img.AnchorPoint = Vector2.new(0.5, 0.5)
+			img.SizeConstraint = Enum.SizeConstraint.RelativeXX
+			img.Size = UDim2.fromScale(0.6, 0.16)
+			img.ImageContent = tex
+			img.Parent = g
+		end
+		speedGui = g
+		gui = g
+	end
+	local g = gui :: ScreenGui
+	speedToken += 1
+	local token = speedToken
+	g.Enabled = true
+	local t0 = os.clock()
+	task.spawn(function()
+		local frame = -1
+		while speedToken == token do
+			local age = os.clock() - t0
+			if age > duration then
+				break
+			end
+			local f = math.floor(age * 24) -- redraw on twos (24 fps feel)
+			if f ~= frame then
+				frame = f
+				local fade = math.clamp(age / duration, 0, 1) ^ 2
+				for i, img in g:GetChildren() do
+					if img:IsA("ImageLabel") then
+						local a = (i / 14) * math.pi * 2 + math.random() * 0.35
+						local r = 0.5 + math.random() * 0.08
+						img.Position = UDim2.fromScale(0.5 + math.cos(a) * r * 0.62, 0.5 + math.sin(a) * r * 0.62)
+						img.Rotation = math.deg(a)
+						img.ImageTransparency = 0.15 + 0.85 * fade + math.random() * 0.1
+					end
+				end
+			end
+			RunService.RenderStepped:Wait()
+		end
+		if speedToken == token then
+			g.Enabled = false
+		end
+	end)
+end
+
 --- Contact flash + cut streak + sparks. dir = attack direction (world, flat).
 function Fx.impact(pos: Vector3, dir: Vector3, heavy: boolean)
 	local core = flashPart(Enum.PartType.Ball, COLORS.hot, CFrame.new(pos), Vector3.one * 0.6)
@@ -196,6 +400,7 @@ function Fx.impact(pos: Vector3, dir: Vector3, heavy: boolean)
 	end)
 	Debris:AddItem(streak, 0.3)
 
+	hitSprites(pos, heavy)
 	emitAt("Sparks", pos, if heavy then 26 else 14, dir)
 	emitAt("Ichor", pos, if heavy then 12 else 6, dir + Vector3.new(0, 0.6, 0))
 
@@ -231,6 +436,7 @@ function Fx.slam(pos: Vector3)
 	tween(inner, 0.18, { Size = Vector3.new(0.05, 9, 9), Transparency = 1 })
 	Debris:AddItem(inner, 0.2)
 
+	Fx.shockRing(ground + Vector3.new(0, 0.3, 0), Vector3.new(0, 1, 0), 3, 26, 0.32)
 	emitAt("Dust", ground + Vector3.new(0, 0.5, 0), 14, Vector3.new(0, 1, 0))
 
 	-- debris chunks from the ground surface
@@ -263,6 +469,7 @@ function Fx.emerge(model: Model, anchors: { Vector3 })
 	local back = if torso then -torso.CFrame.LookVector else Vector3.new(0, 1, 0)
 	for _, p in anchors do
 		emitAt("Emerge", p, 10, back + Vector3.new(0, 0.8, 0))
+		Fx.shockRing(p + back * 0.4, back, 0.6, 4.5, 0.2)
 	end
 	if torso then
 		Fx.sound("emerge", torso)
@@ -457,12 +664,16 @@ function Fx.init(folder: Folder, camera: any)
 			return g
 		end)()
 	buildEmitters()
+	TexGen.warm()
 	RunService:BindToRenderStep("HollowCombatCamera", Enum.RenderPriority.Camera.Value + 1, cameraStep)
 
 	-- preload all combat audio so the first hit is not silent
 	local ContentProvider = game:GetService("ContentProvider")
 	task.spawn(function()
-		local list = {}
+		local list: { Instance } = {}
+		local slash = Instance.new("ImageLabel")
+		slash.Image = SLASH_SPRITE
+		table.insert(list, slash)
 		for _, def in MarrowLash.Sounds do
 			for _, id in def.ids do
 				local s = Instance.new("Sound")
