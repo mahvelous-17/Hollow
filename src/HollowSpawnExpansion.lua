@@ -15,7 +15,7 @@
 -- Nothing inside the old lot is moved. Every building is checked against existing _HeroLab parts
 -- before it is placed, so the apartment, hunt yard, railway and hero street are never overlapped.
 local X = {}
-X.VERSION = 1
+X.VERSION = 2
 
 local CS = game:GetService("CollectionService")
 local SS = game:GetService("ServerStorage")
@@ -407,6 +407,48 @@ local function buildLabEdges(F)
 	EF.Parent = F
 end
 
+-- the two empty corners of the old lot west of the hero street: a row of mid-rises facing the hero
+-- street on each side and a coin car park, so the lot stops reading as an empty plaza
+X.LABINFILL = {
+	{ x0 = -128, x1 = -50, z0 = -1428, z1 = -1356, facing = Vector3.new(0, 0, 1), park = { -128, -92 } },
+	{ x0 = -128, x1 = -50, z0 = -1296, z1 = -1263, facing = Vector3.new(0, 0, -1), park = { -128, -104 } },
+}
+local function buildLabInfill(F)
+	local rng = Random.new(808)
+	local IF = Instance.new("Folder"); IF.Name = "commercial_labinfill"
+	for i, b in ipairs(X.LABINFILL) do
+		local bx0 = b.park[2]
+		pad(IF, "LotPad", bx0, b.x1, b.z0, b.z1)
+		local front = b.facing.Z > 0 and b.z1 or b.z0
+		D.walk(bx0 + 1, b.x1 - 1, rng, 12, 18, nil, function(x, w, first, last)
+			local d = math.min(b.z1 - b.z0 - 6, rng:NextInteger(18, 24))
+			guardedMaker("commercial", 1)(IF, { x = x + w / 2, z = front - b.facing.Z * (3 + d / 2), w = w - 0.6, d = d, facing = b.facing, exposed = first or last }, rng)
+		end)
+		-- coin car park on the old asphalt: bays, wheel stops, a pay machine and a lit P sign
+		local px0, px1 = b.park[1], b.park[2]
+		local cp = slab(IF, "CoinParking", px0 + 1, px1 - 1, b.z0 + 1, b.z1 - 1, 0.02, 0.1, rgb(50, 51, 54), Enum.Material.Asphalt, "HollowAsphalt")
+		for x = px0 + 4, px1 - 4, 6 do
+			P(IF, Vector3.new(0.3, 0.04, 9), Vector3.new(x, 0.04, (b.facing.Z > 0) and (b.z0 + 6) or (b.z1 - 6)), LINE, Enum.Material.SmoothPlastic, { deco = true, name = "BayLine" })
+			local ws = P(IF, Vector3.new(2.4, 0.4, 0.6), Vector3.new(x + 3, 0.22, (b.facing.Z > 0) and (b.z0 + 2.4) or (b.z1 - 2.4)), rgb(200, 186, 60), Enum.Material.Concrete, { name = "WheelStop" })
+			ws.CanCollide = false
+		end
+		local pm = Vector3.new(px1 - 3, 0.02, (b.z0 + b.z1) / 2)
+		P(IF, Vector3.new(1.6, 4.2, 1.2), pm + Vector3.new(0, 2.1, 0), rgb(220, 222, 226), Enum.Material.SmoothPlastic, { name = "PayMachine" })
+		local post = P(IF, Vector3.new(0.4, 12, 0.4), Vector3.new(px0 + 2, 6, (b.facing.Z > 0) and (b.z1 - 2) or (b.z0 + 2)), rgb(60, 62, 66), Enum.Material.Metal, { name = "SignPost" })
+		local sign = P(IF, Vector3.new(4, 4, 0.5), post.Position + Vector3.new(0, 6.5, 0), rgb(30, 80, 190), Enum.Material.SmoothPlastic, { name = "ParkingSign" })
+		B.text(sign, Enum.NormalId.Front, "P", rgb(30, 80, 190), rgb(255, 255, 255), 30)
+		B.text(sign, Enum.NormalId.Back, "P", rgb(30, 80, 190), rgb(255, 255, 255), 30)
+		local glow = P(IF, Vector3.new(4.2, 0.2, 0.6), post.Position + Vector3.new(0, 4.3, 0), rgb(255, 245, 220), Enum.Material.Neon, { deco = true, name = "SignLamp" })
+		CS:AddTag(glow, "HollowNeon")
+		-- low mesh fence along the car park's open sides
+		for _, z in ipairs({ b.z0 + 0.6, b.z1 - 0.6 }) do
+			P(IF, Vector3.new(px1 - px0 - 14, 3, 0.15), Vector3.new((px0 + px1) / 2 + 6, 1.5, z), rgb(90, 96, 100), Enum.Material.DiamondPlate, { name = "Fence", t = 0.3 })
+		end
+		task.wait()
+	end
+	IF.Parent = F
+end
+
 -------------------------------------------------------------------------------- park
 local function buildPark(F)
 	local rng = Random.new(919)
@@ -518,7 +560,7 @@ local function buildPark(F)
 			if placed % 10 == 0 then task.wait() end
 		end
 	end
-	-- a kiosk on the north walk and a toilet block by the east path
+	-- a kiosk near the north-east corner of the lawn
 	local kc = Vector3.new(lx1 - 30, WALK_TOP - 0.15, lz1 - 16)
 	B.building(PF, { x = kc.X, z = kc.Z, y = WALK_TOP - 0.15, w = 10, d = 8, facing = Vector3.new(0, 0, 1), floors = 1, gf = 9, shopChance = 1, signs = true, rng = rng, name = "ParkKiosk", back = false })
 	PF.Parent = F
@@ -584,6 +626,7 @@ function X.build(force)
 		task.wait()
 	end
 	buildLabEdges(Dist)
+	buildLabInfill(Dist)
 	buildPark(root)
 	buildBackdrop(root)
 	-- the trackside sidewalk under the viaduct's south edge
@@ -613,13 +656,71 @@ function X.tagDayNight()
 	return n
 end
 
--- the same dressing passes the main city got: kit props, PBR materials, recessed shops, printed signs
+-- PBR facades and a lit/dark window mix, as HollowCityDetail does for the main city. Its shop-interior
+-- pass is left out here on purpose: it adds ~100 parts per shop, and the ward has several hundred.
+local M = Enum.Material
+local function detail(rootF)
+	local rng = Random.new(42)
+	local function setv(p, mat, v) p.Material = mat; p.MaterialVariant = v end
+	local warm = { rgb(255, 200, 130), rgb(255, 214, 160), rgb(240, 228, 205) }
+	local cool = { rgb(210, 225, 245), rgb(235, 240, 250), rgb(190, 210, 240) }
+	local shopPal = { rgb(240, 232, 215), rgb(255, 220, 175), rgb(225, 235, 245) }
+	local folders = rootF.Districts:GetChildren()
+	table.insert(folders, rootF.Backdrop)
+	table.insert(folders, rootF.Park)
+	local n = 0
+	for _, f in ipairs(folders) do
+		local kind = f.Name:match("^(%a+)")
+		local office, res = kind == "office", kind == "residential"
+		for _, p in ipairs(f:GetDescendants()) do
+			if not p:IsA("Part") then continue end
+			if p.Name == "Body" and p.Material ~= M.Glass and p.MaterialVariant == "" then
+				local r = rng:NextNumber()
+				if office or kind == "Backdrop" then
+					if r < 0.6 then setv(p, M.Granite, "HollowStone") else setv(p, M.Concrete, "HollowConcrete") end
+				elseif res then
+					if p.Size.Y < 30 then setv(p, M.Plaster, "HollowPlaster") elseif r < 0.5 then setv(p, M.CeramicTiles, "HollowTile") else setv(p, M.Brick, "HollowBrickTile") end
+				else
+					if r < 0.4 then setv(p, M.CeramicTiles, "HollowTile") elseif r < 0.65 then setv(p, M.Brick, "HollowBrickTile") elseif r < 0.8 then setv(p, M.Brick, "HollowBrickRed") else setv(p, M.Concrete, "HollowConcrete") end
+				end
+				n += 1
+			elseif p.MaterialVariant == "" and p.Material == M.Concrete then p.MaterialVariant = "HollowConcrete"
+			elseif p.MaterialVariant == "" and p.Material == M.Metal then p.MaterialVariant = "HollowSteel"
+			elseif p.Material == M.Neon and not p:GetAttribute("Win") and not CS:HasTag(p, "HollowNeon") then
+				local s = p.Size
+				local mn, mx = math.min(s.X, s.Y, s.Z), math.max(s.X, s.Z)
+				local ground = p.Position.Y - s.Y / 2 < 3
+				if ground and mn <= 0.45 and mx >= 4 and s.Y >= 3 and s.Y <= 12 then
+					p.Color = shopPal[rng:NextInteger(1, 3)]:Lerp(Color3.new(), rng:NextNumber(0.35, 0.5))
+					p:SetAttribute("Win", "shop")
+				elseif mn <= 0.35 and mx >= 4 and s.Y >= 3 and s.Y < 8 then
+					if rng:NextNumber() < (office and 0.55 or res and 0.38 or 0.45) then
+						local pal = office and (rng:NextNumber() < 0.85 and cool or warm) or (rng:NextNumber() < 0.8 and warm or cool)
+						p.Color = pal[rng:NextInteger(1, #pal)]:Lerp(Color3.new(), rng:NextNumber(0.35, 0.6))
+						p:SetAttribute("Win", "lit")
+					else
+						p.Material = M.Glass; p.Color = rgb(26, 31, 40); p.Reflectance = 0.12
+						p:SetAttribute("Win", "dark")
+					end
+				end
+			end
+		end
+		task.wait()
+	end
+	for _, p in ipairs(rootF.Streets:GetDescendants()) do
+		if p:IsA("Part") and p.MaterialVariant == "" then
+			if p.Material == M.Metal then p.MaterialVariant = "HollowSteel" elseif p.Material == M.Concrete then p.MaterialVariant = "HollowConcrete" end
+		end
+	end
+	return n
+end
+
+-- the same dressing passes the main city got: kit props, PBR materials, printed signs, day/night tags
 function X.dress()
 	setup()
 	root = lab.Expansion
 	local out = {}
 	local Dress = require(SS.HollowCityDress:Clone())
-	local Detail = require(SS.HollowCityDetail:Clone())
 	if not root:GetAttribute("Dressed") then
 		local n = 0
 		for _, f in ipairs(root.Districts:GetChildren()) do
@@ -638,8 +739,7 @@ function X.dress()
 		table.insert(out, "dressed " .. n)
 	end
 	if not root:GetAttribute("Detailed") then
-		Detail.materials(root); Detail.windows(root)
-		table.insert(out, "shops " .. tostring(Detail.shops(root)))
+		table.insert(out, "materials " .. detail(root))
 		root:SetAttribute("Detailed", true)
 	end
 	if not root:GetAttribute("Signed") then
