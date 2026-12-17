@@ -48,3 +48,18 @@ Right after the Lash 4 slam: road debris from the shockwave, all four combo pips
 
 Slam wind-up (edit-mode probe, both tendrils raised).
 ![[combat_marrow_lash_slam_windup.jpg]]
+
+## Kagune v3: "Living Tendril" design (Dec 17)
+
+A friend's design pass added a reference model (`Workspace.Scene["HOLLOW Living Tendril v3_Node"]`) and a darker, matte palette. The runtime tendrils now follow that design:
+
+- **Shape:** a wide, flattened, flared root at the shoulder blade splits into three strands that braid around the spine, rejoin at a narrow neck, and end in a broad black crescent hook (separate glossy mesh).
+- **Motion:** verlet spring chain (stiff root, loose middle, firm tip on strikes). The braid spins faster the faster the tendril moves, the hook uncurls on the wind-up and snaps shut after the hit, the root breathes, and growing is staged (root, then braid, then hook). Frames are parallel-transported from a torso-locked root frame, so nothing flips or pops.
+- **Palette:** dark sinew (93,18,24)→(46,8,13), near-black chitin hook (28,22,21), muted wisps and trail.
+- **Needs** the experience's *Allow Mesh / Image APIs* setting (Game Settings → Security). Without it, a dark cylinder approximation of the same shape is used.
+
+Reference model vs in-game (edit-mode preview):
+
+![[kagune_v3_reference_model.jpg]]
+![[kagune_v3_ingame_back.jpg]]
+![[kagune_v3_ingame_side.jpg]]

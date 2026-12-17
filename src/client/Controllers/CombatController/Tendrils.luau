@@ -5,22 +5,26 @@
 	Each character with the server attribute MarrowOut = true (or a locally
 	predicted strike) grows two tendrils from the shoulder blades.
 
+	Design ("Living Tendril v3"): a wide, flared fleshy root splits into three
+	strands that braid around each other, rejoin at a narrow neck and end in a
+	black crescent hook. Dark matte flesh, near-black chitin claw.
+
 	Motion: every tendril is a verlet spring chain. Each node is pulled toward an
 	animation target (a Bezier from the anchor over the shoulder to the tip that
 	MarrowLash move data drives) with a stiffness that is high at the root, loose
 	in the middle and firm again at the tip while striking. Inertia between
-	frames gives whip lag, overshoot on recovery and trailing when the owner runs.
-	A travelling wave along the targets keeps idle tendrils writhing, and a
-	peristaltic swell runs down the flesh.
+	frames gives whip lag, overshoot on recovery and trailing when the owner
+	runs. On top of that:
+	  * a travelling wave keeps idle tendrils writhing, and the root breathes
+	  * the braid spins faster the faster the tendril moves, then settles
+	  * the hook opens (uncurls) on the wind-up and snaps shut after the hit
+	  * growing is eased: the root swells first, the braid unfurls, the hook last
+	Frames along the curve are parallel-transported from a root frame tied to the
+	torso, so the braid and hook never flip or pop.
 
-	Look: one smooth EditableMesh tube per tendril (12 sides x 30 rings) skinned
-	every frame along a Catmull-Rom curve through the chain, with parallel-
-	transport frames, a twisted rope-muscle cross-section and bellies along its
-	length. It wears the procedural muscle texture and normal map from TexGen.
-	Dark bone spurs run down the spine and a matching claw caps the tip.
-	Muted red wisps flicker around the bone while striking.
-
-	If EditableMesh is unavailable the same chain drives plain cylinder segments.
+	Rendering: two EditableMeshes per tendril (flesh, claw) rewritten each frame.
+	If EditableMesh is unavailable (the experience's Mesh/Image API setting is
+	off) the same geometry is approximated with cylinder parts.
 ]]
 
 local AssetService = game:GetService("AssetService")
@@ -33,36 +37,69 @@ local TexGen = require(script.Parent:WaitForChild("TexGen"))
 
 local Tendrils = {}
 
+-- ------------------------------------------------------------------ tuning
 local NODES = 14 -- physics chain
-local RINGS = 30 -- render rings
-local SIDES = 12
-local V_REPEAT = 3.2 -- texture repeats along the tendril
+local SAMPLES = 40 -- spine samples (frames) per frame
 local BOUND = 30 -- mesh-local bounds (studs); vertices are clamped inside
-local SPURS = { 0.28, 0.42, 0.56, 0.7 }
-local GROW_TIME = 0.2
-local RETRACT_TIME = 0.32
-local SINEW = Color3.fromRGB(93, 18, 24)
-local SINEW_DARK = Color3.fromRGB(46, 8, 13)
-local DARK_BONE = Color3.fromRGB(36, 28, 26)
+local GROW_TIME = 0.26
+local RETRACT_TIME = 0.34
 local TAU = math.pi * 2
 
+-- shape (t = 0 at the shoulder blade, 1 at the hook)
+local ROOT_END = 0.3 -- flared root section
+local BRAID_START, BRAID_END = 0.2, 0.86
+local NECK_START = 0.8
+local STRANDS = 3
+local BRAID_TURNS = 1.7
+local CLAW_LEN = 3.1
+local CLAW_CURL_IDLE = 2.35 -- radians of hook curl at rest
+local CLAW_CURL_OPEN = 1.35 -- uncurled while swinging
+
+-- topology
+local ROOT_RINGS, ROOT_SIDES = 10, 14
+local STRAND_RINGS, STRAND_SIDES = 20, 8
+local NECK_RINGS, NECK_SIDES = 6, 10
+local CLAW_RINGS, CLAW_SIDES = 14, 8
+
+-- palette (from the design pass in Studio)
+local SINEW = Color3.fromRGB(93, 18, 24)
+local SINEW_DARK = Color3.fromRGB(46, 8, 13)
+local DARK_BONE = Color3.fromRGB(28, 22, 21)
+
 type Side = "R" | "L"
+
+type Tube = {
+	rings: number,
+	sides: number,
+	vids: { number },
+}
 
 type Arm = {
 	side: Side,
 	pos: { Vector3 },
 	prev: { Vector3 },
 	live: boolean,
-	mesh: EditableMesh?,
-	meshPart: MeshPart?,
-	vids: { number },
+	-- mesh renderer
+	flesh: EditableMesh?,
+	claw: EditableMesh?,
+	fleshPart: MeshPart?,
+	clawPart: MeshPart?,
+	rootTube: Tube?,
+	strandTubes: { Tube },
+	neckTube: Tube?,
+	clawTube: Tube?,
+	-- part renderer (fallback)
 	segs: { BasePart }?,
-	spurs: { BasePart },
-	blade: BasePart,
+	-- shared
+	tipHost: BasePart, -- invisible, at the hook point: trail, aura, tip()
+	auraHosts: { BasePart },
 	trail: Trail,
 	auras: { ImageLabel },
+	spin: number,
+	curl: number,
 	tipVel: Vector3,
 	lastTip: Vector3?,
+	lastNormal: Vector3?,
 }
 
 type Strike = { move: MarrowLash.Move, start: number, frozenFor: number, freezeUntil: number }
@@ -71,7 +108,7 @@ type Rig = {
 	model: Model,
 	folder: Model,
 	arms: { [Side]: Arm },
-	grow: number, -- 0..1
+	grow: number, -- 0..1 linear
 	wantOut: boolean,
 	predictedUntil: number,
 	strike: Strike?,
@@ -84,13 +121,12 @@ type Rig = {
 local rigs: { [Model]: Rig } = {}
 local fxFolder: Folder
 local onEmerge: ((Model, { Vector3 }) -> ())? = nil
-local meshOk = true -- flips false once if EditableMesh fails, then segments are used
+local meshOk = true -- flips false once if EditableMesh fails, then parts are used
 
--- precomputed ring angles
-local cosT, sinT = table.create(SIDES), table.create(SIDES)
-for j = 1, SIDES do
-	local a = (j - 1) / SIDES * TAU
-	cosT[j], sinT[j] = math.cos(a), math.sin(a)
+-- ------------------------------------------------------------------ helpers
+local function smooth(x: number): number
+	x = math.clamp(x, 0, 1)
+	return x * x * (3 - 2 * x)
 end
 
 local function part(name: string, color: Color3, material: Enum.Material, shape: Enum.PartType?): Part
@@ -113,98 +149,137 @@ local function part(name: string, color: Color3, material: Enum.Material, shape:
 	return p
 end
 
-local function ellipsoid(name: string, color: Color3, size: Vector3): Part
-	local p = part(name, color, Enum.Material.Sandstone)
-	p.Size = size
-	local mesh = Instance.new("SpecialMesh")
-	mesh.MeshType = Enum.MeshType.Sphere
-	mesh.Parent = p
+local function host(name: string, folder: Model): Part
+	local p = part(name, SINEW, Enum.Material.SmoothPlastic)
+	p.Transparency = 1
+	p.Size = Vector3.new(0.2, 0.2, 0.2)
+	p.Parent = folder
 	return p
 end
 
--- --------------------------------------------------------------- mesh
---- Builds the tube topology once; positions are written every frame.
-local function buildTube(arm: Arm, folder: Model)
-	local ok, err = false, "disabled"
-	if meshOk then
-		ok, err = pcall(function()
-			local em = AssetService:CreateEditableMesh({})
-			local vids = table.create(RINGS * SIDES)
-			local nids = table.create(RINGS * SIDES)
-			for r = 1, RINGS do
-				for j = 1, SIDES do
-					local vid = em:AddVertex(Vector3.zero)
-					vids[(r - 1) * SIDES + j] = vid
-					nids[(r - 1) * SIDES + j] = em:AddNormal() -- auto-computed, smooth
-				end
-			end
-			local uvs = table.create(RINGS * (SIDES + 1))
-			for r = 1, RINGS do
-				for j = 1, SIDES + 1 do
-					uvs[(r - 1) * (SIDES + 1) + j] = em:AddUV(Vector2.new((j - 1) / SIDES, (r - 1) / (RINGS - 1) * V_REPEAT))
-				end
-			end
-			local function vi(r: number, j: number): number
-				return (r - 1) * SIDES + ((j - 1) % SIDES) + 1
-			end
-			local function ui(r: number, j: number): number
-				return uvs[(r - 1) * (SIDES + 1) + j]
-			end
-			for r = 1, RINGS - 1 do
-				for j = 1, SIDES do
-					local a, b, c, d = vi(r, j), vi(r, j + 1), vi(r + 1, j + 1), vi(r + 1, j)
-					local f1 = em:AddTriangle(vids[a], vids[c], vids[b])
-					em:SetFaceUVs(f1, { ui(r, j), ui(r + 1, j + 1), ui(r, j + 1) })
-					em:SetFaceNormals(f1, { nids[a], nids[c], nids[b] })
-					local f2 = em:AddTriangle(vids[a], vids[d], vids[c])
-					em:SetFaceUVs(f2, { ui(r, j), ui(r + 1, j), ui(r + 1, j + 1) })
-					em:SetFaceNormals(f2, { nids[a], nids[d], nids[c] })
-				end
-			end
-			-- two specks at opposite corners pin the bounds so the part never rescales
-			for _, s in { -1, 1 } do
-				local o = Vector3.one * (BOUND * s)
-				local v1 = em:AddVertex(o)
-				local v2 = em:AddVertex(o + Vector3.new(0.01, 0, 0))
-				local v3 = em:AddVertex(o + Vector3.new(0, 0.01, 0))
-				em:AddTriangle(v1, v2, v3)
-			end
-			local mp = AssetService:CreateMeshPartAsync(Content.fromObject(em), {
-				CollisionFidelity = Enum.CollisionFidelity.Box,
-			})
-			mp.Name = "Tendril" .. arm.side
-			mp.Anchored = true
-			mp.CanCollide = false
-			mp.CanQuery = false
-			mp.CanTouch = false
-			mp.CastShadow = true
-			mp.Massless = true
-			mp.Material = Enum.Material.Sandstone
-			mp.Color = SINEW
-			mp.Size = mp.MeshSize
-			mp.Parent = folder
-			arm.mesh = em
-			arm.meshPart = mp
-			arm.vids = vids
-		end)
+local function clampBox(v: Vector3): Vector3
+	local b = BOUND - 0.5
+	return Vector3.new(math.clamp(v.X, -b, b), math.clamp(v.Y, -b, b), math.clamp(v.Z, -b, b))
+end
+
+-- ------------------------------------------------------------------ mesh building
+--- Adds an open tube (rings x sides) to `em`. Positions are written each frame.
+local function addTube(em: EditableMesh, rings: number, sides: number, vRepeat: number, v0: number): Tube
+	local vids = table.create(rings * sides)
+	local nids = table.create(rings * sides)
+	for i = 1, rings * sides do
+		vids[i] = em:AddVertex(Vector3.zero)
+		nids[i] = em:AddNormal() -- auto-computed, smooth
 	end
-	if not ok then
-		if meshOk then
-			warn("[Hollow] EditableMesh tendrils unavailable, using segments:", err)
+	local uvs = table.create(rings * (sides + 1))
+	for r = 1, rings do
+		for j = 1, sides + 1 do
+			uvs[(r - 1) * (sides + 1) + j] = em:AddUV(Vector2.new((j - 1) / sides, v0 + (r - 1) / (rings - 1) * vRepeat))
 		end
-		meshOk = false
-		local segs = {}
-		for i = 1, NODES - 1 do
-			local color = SINEW:Lerp(SINEW_DARK, (i - 1) / (NODES - 2))
-			local p = part("Sinew" .. i, color, Enum.Material.Sandstone, Enum.PartType.Cylinder)
-			p.Parent = folder
-			segs[i] = p
+	end
+	local function vi(r: number, j: number): number
+		return (r - 1) * sides + ((j - 1) % sides) + 1
+	end
+	local function ui(r: number, j: number): number
+		return uvs[(r - 1) * (sides + 1) + j]
+	end
+	for r = 1, rings - 1 do
+		for j = 1, sides do
+			local a, b, c, d = vi(r, j), vi(r, j + 1), vi(r + 1, j + 1), vi(r + 1, j)
+			local f1 = em:AddTriangle(vids[a], vids[c], vids[b])
+			em:SetFaceUVs(f1, { ui(r, j), ui(r + 1, j + 1), ui(r, j + 1) })
+			em:SetFaceNormals(f1, { nids[a], nids[c], nids[b] })
+			local f2 = em:AddTriangle(vids[a], vids[d], vids[c])
+			em:SetFaceUVs(f2, { ui(r, j), ui(r + 1, j), ui(r + 1, j + 1) })
+			em:SetFaceNormals(f2, { nids[a], nids[d], nids[c] })
 		end
-		arm.segs = segs
+	end
+	return { rings = rings, sides = sides, vids = vids }
+end
+
+--- Two specks at opposite corners pin the bounds so the part never rescales.
+local function pinBounds(em: EditableMesh)
+	for _, s in { -1, 1 } do
+		local o = Vector3.one * (BOUND * s)
+		local v1 = em:AddVertex(o)
+		local v2 = em:AddVertex(o + Vector3.new(0.01, 0, 0))
+		local v3 = em:AddVertex(o + Vector3.new(0, 0.01, 0))
+		em:AddTriangle(v1, v2, v3)
 	end
 end
 
---- Muscle texture + fibre normal map once TexGen has them.
+local function meshPart(em: EditableMesh, name: string, color: Color3, material: Enum.Material, folder: Model): MeshPart
+	local mp = AssetService:CreateMeshPartAsync(Content.fromObject(em), {
+		CollisionFidelity = Enum.CollisionFidelity.Box,
+	})
+	mp.Name = name
+	mp.Anchored = true
+	mp.CanCollide = false
+	mp.CanQuery = false
+	mp.CanTouch = false
+	mp.CastShadow = true
+	mp.Massless = true
+	mp.Material = material
+	mp.Color = color
+	mp.Size = mp.MeshSize
+	mp.Parent = folder
+	return mp
+end
+
+local function buildMeshes(arm: Arm, folder: Model): boolean
+	if not meshOk then
+		return false
+	end
+	local ok, err = pcall(function()
+		local flesh = AssetService:CreateEditableMesh({})
+		arm.rootTube = addTube(flesh, ROOT_RINGS, ROOT_SIDES, 1.2, 0)
+		arm.strandTubes = {}
+		for k = 1, STRANDS do
+			arm.strandTubes[k] = addTube(flesh, STRAND_RINGS, STRAND_SIDES, 2.4, k * 0.31)
+		end
+		arm.neckTube = addTube(flesh, NECK_RINGS, NECK_SIDES, 0.6, 0.2)
+		pinBounds(flesh)
+
+		local claw = AssetService:CreateEditableMesh({})
+		arm.clawTube = addTube(claw, CLAW_RINGS, CLAW_SIDES, 1, 0)
+		pinBounds(claw)
+
+		arm.fleshPart = meshPart(flesh, "Tendril" .. arm.side, SINEW, Enum.Material.Sandstone, folder)
+		local cp = meshPart(claw, "Hook" .. arm.side, DARK_BONE, Enum.Material.SmoothPlastic, folder)
+		cp.Reflectance = 0.04
+		arm.clawPart = cp
+		arm.flesh = flesh
+		arm.claw = claw
+	end)
+	if not ok then
+		warn("[Hollow] EditableMesh tendrils unavailable, using parts:", err)
+		meshOk = false
+		for _, mp in { arm.fleshPart, arm.clawPart } do
+			mp:Destroy()
+		end
+		arm.fleshPart, arm.clawPart = nil, nil
+		arm.flesh, arm.claw = nil, nil
+	end
+	return ok
+end
+
+-- fallback: cylinders laid along the same geometry
+local SEG_ROOT, SEG_STRAND, SEG_NECK, SEG_CLAW = 3, 5, 2, 6
+local function buildSegments(arm: Arm, folder: Model)
+	local segs = {}
+	local n = SEG_ROOT + STRANDS * SEG_STRAND + SEG_NECK + SEG_CLAW
+	for i = 1, n do
+		local isClaw = i > n - SEG_CLAW
+		local color = if isClaw then DARK_BONE else SINEW_DARK:Lerp(Color3.fromRGB(30, 6, 9), i / n)
+		local p = part("Seg" .. i, color, if isClaw then Enum.Material.SmoothPlastic else Enum.Material.Sandstone, Enum.PartType.Cylinder)
+		p.CastShadow = true
+		p.Parent = folder
+		segs[i] = p
+	end
+	arm.segs = segs
+end
+
+--- Muscle texture + fibre normal map on the flesh once TexGen has them.
 local function applySkin(rig: Rig)
 	local colour = TexGen.get("muscle")
 	if not colour then
@@ -212,7 +287,7 @@ local function applySkin(rig: Rig)
 	end
 	local normal = TexGen.get("muscleN")
 	for _, arm in rig.arms do
-		local mp = arm.meshPart
+		local mp = arm.fleshPart
 		if mp then
 			local ok = pcall(function()
 				local sa = Instance.new("SurfaceAppearance")
@@ -220,6 +295,9 @@ local function applySkin(rig: Rig)
 				if normal then
 					sa.NormalMapContent = normal
 				end
+				pcall(function()
+					(sa :: any).Color = Color3.fromRGB(150, 118, 118) -- toward the near-black of the design
+				end)
 				sa.Parent = mp
 			end)
 			if not ok then
@@ -233,50 +311,40 @@ local function applySkin(rig: Rig)
 end
 
 local function buildAuras(arm: Arm)
-	local hosts = { arm.blade, arm.spurs[2], arm.spurs[4] }
-	for i, host in hosts do
+	for i, h in arm.auraHosts do
 		local bb = Instance.new("BillboardGui")
 		bb.Name = "Wisp"
-		bb.Size = UDim2.fromScale(if i == 1 then 3.2 else 2.2, if i == 1 then 3.2 else 2.2)
-		bb.LightInfluence = 0.65
-		bb.Brightness = 0.8
+		bb.Size = UDim2.fromScale(if i == 1 then 1.7 else 1.15, if i == 1 then 1.7 else 1.15)
+		bb.LightInfluence = 0.75
+		bb.Brightness = 0.6
 		bb.MaxDistance = 160
-		bb.Adornee = host
+		bb.Adornee = h
 		bb.Enabled = false
-		bb.Parent = host
+		bb.Parent = h
 		local img = Instance.new("ImageLabel")
 		img.BackgroundTransparency = 1
 		img.AnchorPoint = Vector2.new(0.5, 0.5)
 		img.Position = UDim2.fromScale(0.5, 0.5)
 		img.Size = UDim2.fromScale(1, 1)
-		img.ImageColor3 = Color3.fromRGB(112, 43, 48)
-		img.ImageTransparency = 0.15
+		img.ImageColor3 = Color3.fromRGB(96, 34, 40)
+		img.ImageTransparency = 0.45
 		img.Parent = bb
 		table.insert(arm.auras, img)
 	end
 end
 
 local function buildArm(side: Side, folder: Model): Arm
-	local spurs = {}
-	for i = 1, #SPURS do
-		local sp = ellipsoid("Spur" .. i, DARK_BONE, Vector3.new(0.22, 0.22, 1))
-		sp.Parent = folder
-		spurs[i] = sp
-	end
-	-- bone claw: a long ellipsoid reads as a hooked spike from every angle
-	local blade = ellipsoid("Blade", DARK_BONE, Vector3.new(0.42, 0.6, 3.0))
-	blade.Parent = folder
-
+	local tipHost = host("Tip" .. side, folder)
 	local a0 = Instance.new("Attachment")
-	a0.Position = Vector3.new(0, 0, 1.1)
-	a0.Parent = blade
+	a0.Position = Vector3.new(0, 0, 0.45)
+	a0.Parent = tipHost
 	local a1 = Instance.new("Attachment")
-	a1.Position = Vector3.new(0, 0, -1.3)
-	a1.Parent = blade
+	a1.Position = Vector3.new(0, 0, -0.45)
+	a1.Parent = tipHost
 	local trail = Instance.new("Trail")
 	trail.Attachment0 = a0
 	trail.Attachment1 = a1
-	trail.Lifetime = 0.16
+	trail.Lifetime = 0.11
 	trail.MinLength = 0.05
 	trail.FaceCamera = false
 	trail.LightEmission = 0.05
@@ -287,27 +355,34 @@ local function buildArm(side: Side, folder: Model): Arm
 		ColorSequenceKeypoint.new(1, SINEW_DARK),
 	})
 	trail.Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.15),
-		NumberSequenceKeypoint.new(0.6, 0.6),
+		NumberSequenceKeypoint.new(0, 0.35),
+		NumberSequenceKeypoint.new(0.5, 0.7),
 		NumberSequenceKeypoint.new(1, 1),
 	})
 	trail.WidthScale = NumberSequence.new(1, 0.3)
 	trail.Enabled = false
-	trail.Parent = blade
+	trail.Parent = tipHost
 
 	local arm: Arm = {
 		side = side,
 		pos = table.create(NODES, Vector3.zero),
 		prev = table.create(NODES, Vector3.zero),
 		live = false,
-		mesh = nil,
-		meshPart = nil,
-		vids = {},
+		flesh = nil,
+		claw = nil,
+		fleshPart = nil,
+		clawPart = nil,
+		rootTube = nil,
+		strandTubes = {},
+		neckTube = nil,
+		clawTube = nil,
 		segs = nil,
-		spurs = spurs,
-		blade = blade,
+		tipHost = tipHost,
+		auraHosts = { tipHost, host("Aura1" .. side, folder), host("Aura2" .. side, folder) },
 		trail = trail,
 		auras = {},
+		spin = math.random() * TAU,
+		curl = CLAW_CURL_IDLE,
 		tipVel = Vector3.zero,
 	}
 	buildAuras(arm)
@@ -340,8 +415,11 @@ local function getRig(model: Model): Rig
 	}
 	rigs[model] = rig
 	task.spawn(function()
-		buildTube(arms.R, folder)
-		buildTube(arms.L, folder)
+		for _, arm in arms do
+			if not buildMeshes(arm, folder) then
+				buildSegments(arm, folder)
+			end
+		end
 	end)
 	model.Destroying:Once(function()
 		folder:Destroy()
@@ -350,7 +428,7 @@ local function getRig(model: Model): Rig
 	return rig
 end
 
--- --------------------------------------------------------------- math
+-- ------------------------------------------------------------------ math
 local function catmull(p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3, t: number): Vector3
 	local t2, t3 = t * t, t * t * t
 	return 0.5 * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3)
@@ -383,43 +461,87 @@ end
 
 local function restTip(side: Side, phase: number, t: number): Vector3
 	local s = if side == "R" then 1 else -1
-	local sway = Vector3.new(math.sin(t * 1.7 + phase) * 0.45, math.sin(t * 2.3 + phase * 2) * 0.4, math.cos(t * 1.3 + phase) * 0.4)
+	local sway = Vector3.new(math.sin(t * 1.3 + phase) * 0.5, math.sin(t * 1.9 + phase * 2) * 0.45, math.cos(t * 1.1 + phase) * 0.45)
 	local rt = MarrowLash.REST_TIP
 	return Vector3.new(rt.X * s, rt.Y, rt.Z) + sway
 end
 
-local function clampBox(v: Vector3): Vector3
-	local b = BOUND - 0.5
-	return Vector3.new(math.clamp(v.X, -b, b), math.clamp(v.Y, -b, b), math.clamp(v.Z, -b, b))
-end
-
--- --------------------------------------------------------------- update
+-- ------------------------------------------------------------------ per-frame state
 local bulkParts: { BasePart } = {}
 local bulkCFrames: { CFrame } = {}
 local targets: { Vector3 } = table.create(NODES, Vector3.zero)
 local rest: { number } = table.create(NODES, 0)
-local ringP: { Vector3 } = table.create(RINGS, Vector3.zero)
+-- spine samples: position, tangent, normal, binormal
+local SP: { Vector3 } = table.create(SAMPLES, Vector3.zero)
+local ST: { Vector3 } = table.create(SAMPLES, Vector3.zero)
+local SN: { Vector3 } = table.create(SAMPLES, Vector3.zero)
+local SB: { Vector3 } = table.create(SAMPLES, Vector3.zero)
 
-local function setSize(p: BasePart, size: Vector3)
-	if (p.Size - size).Magnitude > 0.02 then
-		p.Size = size
+--- Spine frame at t (0..1), interpolated between samples.
+local function frameAt(t: number): (Vector3, Vector3, Vector3, Vector3)
+	local f = math.clamp(t, 0, 1) * (SAMPLES - 1)
+	local i = math.min(math.floor(f), SAMPLES - 2) + 1
+	local a = f - (i - 1)
+	local p = SP[i]:Lerp(SP[i + 1], a)
+	local tan = ST[i]:Lerp(ST[i + 1], a).Unit
+	local n = SN[i]:Lerp(SN[i + 1], a)
+	n = (n - tan * n:Dot(tan)).Unit
+	return p, tan, n, tan:Cross(n)
+end
+
+-- per-ring geometry passed to writers (reused buffers)
+type Ring = { c: Vector3, n: Vector3, b: Vector3, rx: number, ry: number, twist: number }
+local ringBuf: { Ring } = {}
+for i = 1, 32 do
+	ringBuf[i] = { c = Vector3.zero, n = Vector3.zero, b = Vector3.zero, rx = 0, ry = 0, twist = 0 }
+end
+
+local function writeTube(em: EditableMesh, tube: Tube, origin: Vector3, ripple: number)
+	local sides = tube.sides
+	local vids = tube.vids
+	for r = 1, tube.rings do
+		local ring = ringBuf[r]
+		local base = (r - 1) * sides
+		for j = 1, sides do
+			local ang = (j - 1) / sides * TAU
+			local ca, sa = math.cos(ang), math.sin(ang)
+			local k = 1 + ripple * math.cos(3 * ang + ring.twist)
+			local off = ring.n * (ca * ring.rx * k) + ring.b * (sa * ring.ry * k)
+			em:SetPosition(vids[base + j], clampBox(ring.c + off - origin))
+		end
 	end
 end
 
+local function segment(p: BasePart, a: Vector3, b: Vector3, th: number)
+	local len = (b - a).Magnitude
+	if len < 1e-3 then
+		return
+	end
+	local size = Vector3.new(len + th * 0.5, th, th)
+	if (p.Size - size).Magnitude > 0.02 then
+		p.Size = size
+	end
+	table.insert(bulkParts, p)
+	table.insert(bulkCFrames, CFrame.lookAt((a + b) * 0.5, b) * CFrame.Angles(0, math.pi / 2, 0))
+end
+
+-- ------------------------------------------------------------------ update
 local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, clock: number, dt: number)
 	local s = if arm.side == "R" then 1 else -1
-	local g = rig.grow
+	local g = smooth(rig.grow)
 	local sb = rig.strikeBlend
 
 	-- 1. animation target curve -----------------------------------------
 	local tipLocal: Vector3
 	local striking = false
+	local windup = false
 	local strike = rig.strike
 	local path = strike and strike.move.tendrils[arm.side]
 	if strike and path then
 		local lt = clock - strike.start - strike.frozenFor
 		tipLocal = samplePath(path, lt)
 		striking = lt > 0.08 and lt < strike.move.hitAt + 0.12
+		windup = lt < strike.move.hitAt + 0.04
 	else
 		tipLocal = restTip(arm.side, rig.phase, clock)
 	end
@@ -434,8 +556,9 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 	local toTip = tip - anchor
 	local p2 = anchor + toTip * 0.62 + up * (1.2 + toTip.Magnitude * 0.08) * g
 
-	local amp = (0.5 * (1 - sb) + 0.12 * sb) * g
-	local w = clock * 3.4 + rig.phase
+	-- idle writhe: two travelling waves on perpendicular planes, quieter while striking
+	local amp = (0.55 * (1 - sb) + 0.1 * sb) * g
+	local w = clock * 2.6 + rig.phase
 	for i = 1, NODES do
 		local t = (i - 1) / (NODES - 1)
 		local pt = bezier(anchor, p1, p2, tip, t)
@@ -446,7 +569,7 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 				n1 = n1.Unit
 				local n2 = n1:Cross(tan.Unit)
 				local env = math.sin(math.pi * t) * (0.4 + 0.6 * t)
-				pt += (n1 * math.sin(w - t * 7.5) + n2 * math.cos(w * 0.8 - t * 5.5 + 1.3) * 0.7) * amp * env
+				pt += (n1 * math.sin(w - t * 6.5) + n2 * math.cos(w * 0.77 - t * 4.8 + 1.3) * 0.7) * amp * env
 			end
 		end
 		targets[i] = pt
@@ -463,12 +586,12 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 		arm.live = true
 	end
 	local f60 = math.min(dt * 60, 3)
-	local damp = 0.86 ^ f60
+	local damp = 0.88 ^ f60
 	local grav = Vector3.new(0, -9 * dt * dt * (1 - sb), 0)
 	for i = 2, NODES do
 		local t = (i - 1) / (NODES - 1)
-		local idleK = 0.6 - 0.5 * math.sqrt(t) + 0.12 * t ^ 4 -- stiff root, loose middle
-		local hitK = 0.75 - 0.35 * t + 0.55 * t ^ 5 -- the claw must land on the beat
+		local idleK = 0.55 - 0.47 * math.sqrt(t) + 0.1 * t ^ 4 -- stiff root, loose middle
+		local hitK = 0.75 - 0.35 * t + 0.55 * t ^ 5 -- the hook must land on the beat
 		local k = idleK + (hitK - idleK) * sb
 		local a = 1 - (1 - math.clamp(k, 0.02, 0.98)) ^ f60
 		local p = pos[i]
@@ -479,7 +602,7 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 	end
 	pos[1] = anchor
 	prev[1] = anchor
-	for _ = 1, 3 do
+	for _ = 1, 4 do
 		for i = 2, NODES do
 			local d = pos[i] - pos[i - 1]
 			local len = d.Magnitude
@@ -495,23 +618,23 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 		end
 	end
 
-	-- 3. render ------------------------------------------------------------
-	for r = 1, RINGS do
-		local u = (r - 1) / (RINGS - 1) * (NODES - 1)
+	-- 3. spine samples with parallel-transported frames ------------------
+	for k = 1, SAMPLES do
+		local u = (k - 1) / (SAMPLES - 1) * (NODES - 1)
 		local i = math.min(math.floor(u), NODES - 2) + 1
 		local f = u - (i - 1)
-		ringP[r] = catmull(pos[math.max(i - 1, 1)], pos[i], pos[i + 1], pos[math.min(i + 2, NODES)], f)
+		SP[k] = catmull(pos[math.max(i - 1, 1)], pos[i], pos[i + 1], pos[math.min(i + 2, NODES)], f)
 	end
-
-	local baseR = 0.62 * (0.35 + 0.65 * g)
-	local tipR = 0.14
-	local normal = up
-	local em, vids = arm.mesh, arm.vids
-	local spurIdx = 1
-	local lastT = root.CFrame.LookVector
-	for r = 1, RINGS do
-		local c = ringP[r]
-		local tan = (ringP[math.min(r + 1, RINGS)] - ringP[math.max(r - 1, 1)])
+	local lastT = (SP[2] - SP[1])
+	lastT = if lastT.Magnitude > 1e-4 then lastT.Unit else up
+	-- root frame tied to the torso: the outward side, so it never flips
+	local normal = right - lastT * right:Dot(lastT)
+	if normal.Magnitude < 1e-3 then
+		normal = back - lastT * back:Dot(lastT)
+	end
+	normal = normal.Unit
+	for k = 1, SAMPLES do
+		local tan = SP[math.min(k + 1, SAMPLES)] - SP[math.max(k - 1, 1)]
 		if tan.Magnitude > 1e-4 then
 			tan = tan.Unit
 			lastT = tan
@@ -523,67 +646,191 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 			normal = tan:Cross(right)
 		end
 		normal = normal.Unit
-		local bin = tan:Cross(normal)
-		local t = (r - 1) / (RINGS - 1)
-		local rad = baseR + (tipR - baseR) * t ^ 0.75
-		if t < 0.08 then
-			rad += 0.16 * (1 - t / 0.08) * g
-		end
-		rad *= 1 + 0.12 * math.sin(t * math.pi * 6 + 0.5) + 0.06 * math.sin(clock * 6.5 - t * 13 + rig.phase)
-		if em then
-			local base = (r - 1) * SIDES
-			local twist = t * 5.5 + clock * 0.4
-			for j = 1, SIDES do
-				local ct, st = cosT[j], sinT[j]
-				local ang = (j - 1) / SIDES * TAU
-				local rope = 1 + 0.1 * math.cos(3 * (ang + twist)) + 0.04 * math.cos(7 * ang - t * 9)
-				local off = (normal * ct + bin * st) * (rad * rope)
-				em:SetPosition(vids[base + j], clampBox(c + off - anchor))
-			end
-		end
-		local sp = SPURS[spurIdx]
-		if sp and t >= sp then
-			local spur = arm.spurs[spurIdx]
-			local len = 1.05 * (1 - t * 0.55) * g
-			local dir = (normal * 0.75 - tan * 0.65).Unit
-			local at = c + normal * rad * 0.8 + dir * len * 0.4
-			setSize(spur, Vector3.new(0.24 * (1 - t * 0.4), 0.2, len + 0.01))
-			table.insert(bulkParts, spur)
-			table.insert(bulkCFrames, CFrame.lookAt(at, at + dir, tan))
-			spurIdx += 1
-		end
-	end
-	if em and arm.meshPart then
-		table.insert(bulkParts, arm.meshPart)
-		table.insert(bulkCFrames, CFrame.new(anchor))
-	end
-	local segs = arm.segs
-	if segs then
-		for i = 1, NODES - 1 do
-			local a, b = pos[i], pos[i + 1]
-			local len = (b - a).Magnitude
-			if len > 1e-3 then
-				local th = (baseR + (tipR - baseR) * ((i - 1) / (NODES - 2)) ^ 0.75) * 2
-				setSize(segs[i], Vector3.new(len + th * 0.6, th, th))
-				table.insert(bulkParts, segs[i])
-				table.insert(bulkCFrames, CFrame.lookAt((a + b) * 0.5, b, up) * CFrame.Angles(0, math.pi / 2, 0))
-			end
-		end
+		ST[k], SN[k], SB[k] = tan, normal, tan:Cross(normal)
 	end
 
-	local tipPos = ringP[RINGS]
-	local bcf = CFrame.lookAt(tipPos + lastT * 1.15, tipPos + lastT * 3, normal)
-	setSize(arm.blade, Vector3.new(0.42, 0.6 * (0.5 + 0.5 * g), 3.0 * g + 0.01))
-	table.insert(bulkParts, arm.blade)
-	table.insert(bulkCFrames, bcf)
-
-	arm.trail.Enabled = striking and g > 0.9
+	-- 4. secondary motion: braid spin follows speed, hook curl follows the swing
+	local tipNow = SP[SAMPLES]
 	if arm.lastTip then
-		arm.tipVel = (tipPos - arm.lastTip) / math.max(dt, 1e-3)
+		arm.tipVel = arm.tipVel:Lerp((tipNow - arm.lastTip) / math.max(dt, 1e-3), 1 - math.exp(-dt * 18))
 	end
-	arm.lastTip = tipPos
+	arm.lastTip = tipNow
+	local speed = arm.tipVel.Magnitude
+	arm.spin += dt * (0.5 + math.min(speed, 80) * 0.05) * (if arm.side == "R" then 1 else -1)
+	local curlTarget = if windup then CLAW_CURL_OPEN else CLAW_CURL_IDLE + 0.12 * math.sin(clock * 1.6 + rig.phase)
+	arm.curl += (curlTarget - arm.curl) * (1 - math.exp(-dt * (if windup then 22 else 9)))
 
-	-- 4. cel-flame aura, flickering on twos like hand-drawn fire ---------------
+	local breathe = 1 + 0.045 * math.sin(clock * 2.2 + rig.phase)
+	local gStrand = smooth((rig.grow - 0.15) / 0.6) -- braid unfurls after the root
+	local gClaw = smooth((rig.grow - 0.45) / 0.55) -- hook last
+
+	-- 5. geometry ------------------------------------------------------------
+	local flesh, claw = arm.flesh, arm.claw
+	local segs = arm.segs
+	local segI = 0
+	local function nextSeg(): BasePart?
+		segI += 1
+		return if segs then segs[segI] else nil
+	end
+
+	-- root: wide, flattened, flared membrane
+	do
+		local rings = ROOT_RINGS
+		for r = 1, rings do
+			local t = (r - 1) / (rings - 1) * ROOT_END
+			local c, _, n, b = frameAt(t)
+			local q = t / ROOT_END
+			local rad = (0.95 + (0.44 - 0.95) * smooth(q) ^ 0.8) * (0.4 + 0.6 * g) * breathe
+			local flat = 1.32 - 0.32 * q
+			local ring = ringBuf[r]
+			ring.c, ring.n, ring.b = c, n, b
+			ring.rx, ring.ry = rad * (1 / flat), rad * flat
+			ring.twist = q * 1.5 + clock * 0.3
+		end
+		if flesh and arm.rootTube then
+			writeTube(flesh, arm.rootTube, anchor, 0.09)
+		elseif segs then
+			for k = 1, SEG_ROOT do
+				local r0 = math.floor((k - 1) / SEG_ROOT * (rings - 1)) + 1
+				local r1 = math.floor(k / SEG_ROOT * (rings - 1)) + 1
+				local sp = nextSeg()
+				if sp then
+					segment(sp, ringBuf[r0].c, ringBuf[r1].c, (ringBuf[r0].rx + ringBuf[r0].ry) * 0.9)
+				end
+			end
+		end
+	end
+
+	-- strands: three cords braided around the spine
+	local braidSpan = BRAID_END - BRAID_START
+	for k = 1, STRANDS do
+		local rings = STRAND_RINGS
+		local base = (k - 1) / STRANDS * TAU
+		for r = 1, rings do
+			local q = (r - 1) / (rings - 1)
+			local t = BRAID_START + q * braidSpan
+			local c, _, n, b = frameAt(t)
+			local env = math.sin(math.pi * q) ^ 0.65
+			local off = 0.3 * env * gStrand * (1 + 0.08 * math.sin(clock * 3 + k * 2.1 + q * 5))
+			local ang = base + q * BRAID_TURNS * TAU + arm.spin
+			local knot = 1 + 0.16 * math.max(0, math.sin(q * math.pi * 7 + k)) ^ 3
+			local rad = (0.21 - 0.08 * q) * knot * (0.55 + 0.45 * gStrand)
+			local ring = ringBuf[r]
+			ring.c = c + (n * math.cos(ang) + b * math.sin(ang)) * off
+			ring.n, ring.b = n, b
+			ring.rx, ring.ry = rad, rad
+			ring.twist = ang * 2
+		end
+		local tube = arm.strandTubes[k]
+		if flesh and tube then
+			writeTube(flesh, tube, anchor, 0.06)
+		elseif segs then
+			for m = 1, SEG_STRAND do
+				local r0 = math.floor((m - 1) / SEG_STRAND * (rings - 1)) + 1
+				local r1 = math.floor(m / SEG_STRAND * (rings - 1)) + 1
+				local sp = nextSeg()
+				if sp then
+					segment(sp, ringBuf[r0].c, ringBuf[r1].c, ringBuf[r0].rx * 2)
+				end
+			end
+		end
+	end
+	-- aura hosts ride the braid
+	do
+		local p1a = frameAt(0.5)
+		local p2a = frameAt(0.72)
+		table.insert(bulkParts, arm.auraHosts[2])
+		table.insert(bulkCFrames, CFrame.new(p1a))
+		table.insert(bulkParts, arm.auraHosts[3])
+		table.insert(bulkCFrames, CFrame.new(p2a))
+	end
+
+	-- neck: the cords rejoin and swell into the hook's socket
+	do
+		local rings = NECK_RINGS
+		for r = 1, rings do
+			local q = (r - 1) / (rings - 1)
+			local t = NECK_START + q * (1 - NECK_START)
+			local c, _, n, b = frameAt(t)
+			local rad = (0.24 + 0.1 * smooth(q)) * (0.5 + 0.5 * g)
+			local ring = ringBuf[r]
+			ring.c, ring.n, ring.b = c, n, b
+			ring.rx, ring.ry = rad * 1.1, rad * 0.9
+			ring.twist = q * 2 + arm.spin
+		end
+		if flesh and arm.neckTube then
+			writeTube(flesh, arm.neckTube, anchor, 0.08)
+		elseif segs then
+			for m = 1, SEG_NECK do
+				local r0 = math.floor((m - 1) / SEG_NECK * (rings - 1)) + 1
+				local r1 = math.floor(m / SEG_NECK * (rings - 1)) + 1
+				local sp = nextSeg()
+				if sp then
+					segment(sp, ringBuf[r0].c, ringBuf[r1].c, ringBuf[r0].rx * 2)
+				end
+			end
+		end
+	end
+
+	-- hook: a crescent that sweeps forward and curls back over itself
+	local tipP, tipT, tipN, tipB = frameAt(1)
+	-- roll the hook plane so it curls over the outside of the swing
+	local roll = (if arm.side == "R" then 0.35 else -0.35)
+	local hn = tipN * math.cos(roll) + tipB * math.sin(roll)
+	local hb = tipT:Cross(hn)
+	local clawLen = CLAW_LEN * (0.25 + 0.75 * gClaw)
+	local curl = arm.curl
+	local hookTip = tipP
+	do
+		local rings = CLAW_RINGS
+		local Rc = clawLen / math.max(curl, 0.2)
+		for r = 1, rings do
+			local q = (r - 1) / (rings - 1)
+			-- curl tightens toward the point
+			local phi = curl * (q ^ 1.35)
+			local along = Rc * math.sin(phi)
+			local side = Rc * (1 - math.cos(phi))
+			local c = tipP - tipT * 0.25 + tipT * along + hn * side
+			local nn = -tipT * math.sin(phi) + hn * math.cos(phi) -- inner edge direction
+			local w = (0.36 * (1 - q) ^ 0.85 + 0.008) * (0.4 + 0.6 * gClaw)
+			local ring = ringBuf[r]
+			ring.c, ring.n, ring.b = c, nn, hb
+			ring.rx = w -- broad in the curl plane: a blade, not a cone
+			ring.ry = w * (0.42 - 0.12 * q)
+			ring.twist = 0
+			if r == rings then
+				hookTip = c
+			end
+		end
+		if claw and arm.clawTube then
+			writeTube(claw, arm.clawTube, anchor, 0)
+		elseif segs then
+			for m = 1, SEG_CLAW do
+				local r0 = math.floor((m - 1) / SEG_CLAW * (rings - 1)) + 1
+				local r1 = math.floor(m / SEG_CLAW * (rings - 1)) + 1
+				local sp = nextSeg()
+				if sp then
+					segment(sp, ringBuf[r0].c, ringBuf[r1].c, math.max(ringBuf[r0].rx * 1.6, 0.06))
+				end
+			end
+		end
+	end
+
+	if flesh and arm.fleshPart and arm.clawPart then
+		local cf = CFrame.new(anchor)
+		table.insert(bulkParts, arm.fleshPart)
+		table.insert(bulkCFrames, cf)
+		table.insert(bulkParts, arm.clawPart)
+		table.insert(bulkCFrames, cf)
+	end
+
+	-- invisible tip host: trail, aura and tip() follow the hook's cutting edge
+	local mid = (tipP + hookTip) * 0.5 + hn * 0.4
+	table.insert(bulkParts, arm.tipHost)
+	table.insert(bulkCFrames, CFrame.lookAt(mid, mid + (hookTip - tipP + tipT * 0.01), hn))
+	arm.trail.Enabled = striking and g > 0.9
+
+	-- 6. muted flame aura, flickering on twos like hand-drawn fire ----------
 	local auraOn = clock < rig.auraUntil and g > 0.8
 	local wisp = TexGen.get("wisp")
 	for i, img in arm.auras do
@@ -600,7 +847,8 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 			local rnd = Random.new(frame)
 			img.Rotation = rnd:NextNumber(-18, 18)
 			img.Size = UDim2.fromScale(rnd:NextNumber(0.8, 1.1), rnd:NextNumber(0.9, 1.25))
-			img.ImageTransparency = math.clamp((rig.auraUntil - clock) < 0.15 and 1 - (rig.auraUntil - clock) / 0.15 or 0.1, 0, 1)
+			local left = rig.auraUntil - clock
+			img.ImageTransparency = if left < 0.15 then 1 - left / 0.15 * 0.55 else 0.45
 		end
 	end
 end
@@ -639,6 +887,9 @@ local function step()
 			rig.folder.Parent = fxFolder
 			for _, arm in rig.arms do
 				arm.live = false
+				arm.lastTip = nil
+				arm.tipVel = Vector3.zero
+				arm.curl = CLAW_CURL_IDLE
 			end
 			if onEmerge and torso then
 				local cb = onEmerge
@@ -669,7 +920,7 @@ local function step()
 	end
 end
 
--- --------------------------------------------------------------- API
+-- ------------------------------------------------------------------ API
 function Tendrils.init(folder: Folder, emergeCallback: (Model, { Vector3 }) -> ())
 	fxFolder = folder
 	onEmerge = emergeCallback
@@ -681,7 +932,7 @@ function Tendrils.setOut(model: Model, out: boolean)
 	getRig(model).wantOut = out
 end
 
---- Play a strike path now. predicted=true keeps them out even before the server says so.
+--- Play a strike path now. Keeps the tendrils out even before the server says so.
 function Tendrils.strike(model: Model, moveId: string)
 	local move = MarrowLash.Moves[moveId]
 	if not move then
@@ -705,13 +956,13 @@ function Tendrils.freeze(model: Model, duration: number)
 	end
 end
 
---- World position of a tendril tip (for impact VFX placement).
+--- World position of a tendril's hook (for impact VFX placement).
 function Tendrils.tip(model: Model, side: Side): Vector3?
 	local rig = rigs[model]
 	if not rig or rig.grow <= 0 then
 		return nil
 	end
-	return rig.arms[side].blade.Position
+	return rig.arms[side].tipHost.Position
 end
 
 return Tendrils
