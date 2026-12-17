@@ -151,13 +151,13 @@ local function buildMuscle(): (Content?, Content?)
 			fib = (fib / 1.95) ^ 1.6
 			local bund = 0.5 + 0.5 * sin(6 * u + 1.5 * warp)
 			local shade = 0.35 + 0.45 * fib + 0.2 * bund
-			local r = 58 + 110 * shade
-			local g = 6 + 24 * shade
-			local bl = 14 + 28 * shade
+			local r = 38 + 72 * shade
+			local g = 5 + 16 * shade
+			local bl = 9 + 17 * shade
 			local ten = clamp01((sin(3 * u + 0.8 * warp + 0.6) - 0.93) * 14) * 0.6
-			r = r * (1 - ten) + 214 * ten
-			g = g * (1 - ten) + 168 * ten
-			bl = bl * (1 - ten) + 156 * ten
+			r = r * (1 - ten) + 78 * ten
+			g = g * (1 - ten) + 30 * ten
+			bl = bl * (1 - ten) + 34 * ten
 			local vein = 0
 			for _, c in centres do
 				local d = wrapAngle(u - c)
@@ -172,9 +172,9 @@ local function buildMuscle(): (Content?, Content?)
 				end
 			end
 			local vk = vein * 0.6
-			r = r * (1 - vk) + 255 * vk
-			g = g * (1 - vk) + 60 * vk
-			bl = bl * (1 - vk) + 72 * vk
+			r = r * (1 - vk) + 31 * vk
+			g = g * (1 - vk) + 5 * vk
+			bl = bl * (1 - vk) + 9 * vk
 			local o = (y * N + x) * 4
 			buffer.writeu8(b, o, floor(math.min(r, 255)))
 			buffer.writeu8(b, o + 1, floor(math.min(g, 255)))

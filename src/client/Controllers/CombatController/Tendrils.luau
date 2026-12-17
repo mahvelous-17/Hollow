@@ -17,9 +17,8 @@
 	every frame along a Catmull-Rom curve through the chain, with parallel-
 	transport frames, a twisted rope-muscle cross-section and bellies along its
 	length. It wears the procedural muscle texture and normal map from TexGen.
-	Ivory bone spurs run down the spine and a bone claw caps the tip. A crimson
-	outline (Highlight) keeps it readable at night and against busy signage, and
-	cel-flame wisps flicker around the bone while striking.
+	Dark bone spurs run down the spine and a matching claw caps the tip.
+	Muted red wisps flicker around the bone while striking.
 
 	If EditableMesh is unavailable the same chain drives plain cylinder segments.
 ]]
@@ -42,7 +41,9 @@ local BOUND = 30 -- mesh-local bounds (studs); vertices are clamped inside
 local SPURS = { 0.28, 0.42, 0.56, 0.7 }
 local GROW_TIME = 0.2
 local RETRACT_TIME = 0.32
-local COLORS = MarrowLash.Colors
+local SINEW = Color3.fromRGB(93, 18, 24)
+local SINEW_DARK = Color3.fromRGB(46, 8, 13)
+local DARK_BONE = Color3.fromRGB(36, 28, 26)
 local TAU = math.pi * 2
 
 type Side = "R" | "L"
@@ -113,7 +114,7 @@ local function part(name: string, color: Color3, material: Enum.Material, shape:
 end
 
 local function ellipsoid(name: string, color: Color3, size: Vector3): Part
-	local p = part(name, color, Enum.Material.SmoothPlastic)
+	local p = part(name, color, Enum.Material.Sandstone)
 	p.Size = size
 	local mesh = Instance.new("SpecialMesh")
 	mesh.MeshType = Enum.MeshType.Sphere
@@ -178,8 +179,8 @@ local function buildTube(arm: Arm, folder: Model)
 			mp.CanTouch = false
 			mp.CastShadow = true
 			mp.Massless = true
-			mp.Material = Enum.Material.SmoothPlastic
-			mp.Color = COLORS.sinew
+			mp.Material = Enum.Material.Sandstone
+			mp.Color = SINEW
 			mp.Size = mp.MeshSize
 			mp.Parent = folder
 			arm.mesh = em
@@ -194,7 +195,8 @@ local function buildTube(arm: Arm, folder: Model)
 		meshOk = false
 		local segs = {}
 		for i = 1, NODES - 1 do
-			local p = part("Sinew" .. i, COLORS.sinew, Enum.Material.SmoothPlastic, Enum.PartType.Cylinder)
+			local color = SINEW:Lerp(SINEW_DARK, (i - 1) / (NODES - 2))
+			local p = part("Sinew" .. i, color, Enum.Material.Sandstone, Enum.PartType.Cylinder)
 			p.Parent = folder
 			segs[i] = p
 		end
@@ -236,8 +238,8 @@ local function buildAuras(arm: Arm)
 		local bb = Instance.new("BillboardGui")
 		bb.Name = "Wisp"
 		bb.Size = UDim2.fromScale(if i == 1 then 3.2 else 2.2, if i == 1 then 3.2 else 2.2)
-		bb.LightInfluence = 0
-		bb.Brightness = 1.8
+		bb.LightInfluence = 0.65
+		bb.Brightness = 0.8
 		bb.MaxDistance = 160
 		bb.Adornee = host
 		bb.Enabled = false
@@ -247,6 +249,7 @@ local function buildAuras(arm: Arm)
 		img.AnchorPoint = Vector2.new(0.5, 0.5)
 		img.Position = UDim2.fromScale(0.5, 0.5)
 		img.Size = UDim2.fromScale(1, 1)
+		img.ImageColor3 = Color3.fromRGB(112, 43, 48)
 		img.ImageTransparency = 0.15
 		img.Parent = bb
 		table.insert(arm.auras, img)
@@ -256,12 +259,12 @@ end
 local function buildArm(side: Side, folder: Model): Arm
 	local spurs = {}
 	for i = 1, #SPURS do
-		local sp = ellipsoid("Spur" .. i, COLORS.bone, Vector3.new(0.22, 0.22, 1))
+		local sp = ellipsoid("Spur" .. i, DARK_BONE, Vector3.new(0.22, 0.22, 1))
 		sp.Parent = folder
 		spurs[i] = sp
 	end
 	-- bone claw: a long ellipsoid reads as a hooked spike from every angle
-	local blade = ellipsoid("Blade", COLORS.bone, Vector3.new(0.42, 0.6, 3.0))
+	local blade = ellipsoid("Blade", DARK_BONE, Vector3.new(0.42, 0.6, 3.0))
 	blade.Parent = folder
 
 	local a0 = Instance.new("Attachment")
@@ -276,12 +279,12 @@ local function buildArm(side: Side, folder: Model): Arm
 	trail.Lifetime = 0.16
 	trail.MinLength = 0.05
 	trail.FaceCamera = false
-	trail.LightEmission = 0.7
-	trail.LightInfluence = 0.2
+	trail.LightEmission = 0.05
+	trail.LightInfluence = 0.8
 	trail.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, COLORS.hot),
-		ColorSequenceKeypoint.new(0.25, COLORS.glow),
-		ColorSequenceKeypoint.new(1, COLORS.sinew),
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(116, 30, 39)),
+		ColorSequenceKeypoint.new(0.25, SINEW),
+		ColorSequenceKeypoint.new(1, SINEW_DARK),
 	})
 	trail.Transparency = NumberSequence.new({
 		NumberSequenceKeypoint.new(0, 0.15),
@@ -322,13 +325,6 @@ local function getRig(model: Model): Rig
 		R = buildArm("R", folder),
 		L = buildArm("L", folder),
 	}
-	local hl = Instance.new("Highlight")
-	hl.FillTransparency = 1
-	hl.OutlineColor = COLORS.glow
-	hl.OutlineTransparency = 0.2
-	hl.DepthMode = Enum.HighlightDepthMode.Occluded
-	hl.Adornee = folder
-	hl.Parent = folder
 	local rig: Rig = {
 		model = model,
 		folder = folder,
