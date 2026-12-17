@@ -56,9 +56,9 @@ local CLAW_CURL_IDLE = 2.35 -- radians of hook curl at rest
 local CLAW_CURL_OPEN = 1.35 -- uncurled while swinging
 
 -- topology
-local ROOT_RINGS, ROOT_SIDES = 10, 14
-local STRAND_RINGS, STRAND_SIDES = 20, 8
-local NECK_RINGS, NECK_SIDES = 6, 10
+local ROOT_RINGS, ROOT_SIDES = 18, 22
+local STRAND_RINGS, STRAND_SIDES = 22, 10
+local NECK_RINGS, NECK_SIDES = 8, 14
 local CLAW_RINGS, CLAW_SIDES = 14, 8
 
 -- palette (from the design pass in Studio)
@@ -263,15 +263,19 @@ local function buildMeshes(arm: Arm, folder: Model): boolean
 	return ok
 end
 
--- fallback: cylinders laid along the same geometry
-local SEG_ROOT, SEG_STRAND, SEG_NECK, SEG_CLAW = 3, 5, 2, 6
+-- fallback: overlapping smooth ellipsoids laid along the same geometry
+local SEG_ROOT, SEG_STRAND, SEG_NECK, SEG_CLAW = 12, 13, 4, 12
 local function buildSegments(arm: Arm, folder: Model)
 	local segs = {}
 	local n = SEG_ROOT + STRANDS * SEG_STRAND + SEG_NECK + SEG_CLAW
 	for i = 1, n do
 		local isClaw = i > n - SEG_CLAW
 		local color = if isClaw then DARK_BONE else SINEW_DARK:Lerp(Color3.fromRGB(30, 6, 9), i / n)
-		local p = part("Seg" .. i, color, if isClaw then Enum.Material.SmoothPlastic else Enum.Material.Sandstone, Enum.PartType.Cylinder)
+		local p = part("Seg" .. i, color, if isClaw then Enum.Material.SmoothPlastic else Enum.Material.Plastic)
+		p.Reflectance = if isClaw then 0.05 else 0
+		local mesh = Instance.new("SpecialMesh")
+		mesh.MeshType = Enum.MeshType.Sphere
+		mesh.Parent = p
 		p.CastShadow = true
 		p.Parent = folder
 		segs[i] = p
@@ -490,10 +494,11 @@ local function frameAt(t: number): (Vector3, Vector3, Vector3, Vector3)
 end
 
 -- per-ring geometry passed to writers (reused buffers)
-type Ring = { c: Vector3, n: Vector3, b: Vector3, rx: number, ry: number, twist: number }
+-- lump/lumpPh: slow asymmetric muscle bellies; fib: fine fibre grooves
+type Ring = { c: Vector3, n: Vector3, b: Vector3, rx: number, ry: number, twist: number, lump: number, lumpPh: number, fib: number }
 local ringBuf: { Ring } = {}
 for i = 1, 32 do
-	ringBuf[i] = { c = Vector3.zero, n = Vector3.zero, b = Vector3.zero, rx = 0, ry = 0, twist = 0 }
+	ringBuf[i] = { c = Vector3.zero, n = Vector3.zero, b = Vector3.zero, rx = 0, ry = 0, twist = 0, lump = 0, lumpPh = 0, fib = 0 }
 end
 
 local function writeTube(em: EditableMesh, tube: Tube, origin: Vector3, ripple: number)
@@ -505,24 +510,32 @@ local function writeTube(em: EditableMesh, tube: Tube, origin: Vector3, ripple: 
 		for j = 1, sides do
 			local ang = (j - 1) / sides * TAU
 			local ca, sa = math.cos(ang), math.sin(ang)
-			local k = 1 + ripple * math.cos(3 * ang + ring.twist)
+			local k = 1
+				+ ripple * math.cos(3 * ang + ring.twist)
+				+ ring.lump * math.cos(2 * ang + ring.lumpPh)
+				+ ring.fib * math.cos(11 * ang + ring.twist * 1.7)
 			local off = ring.n * (ca * ring.rx * k) + ring.b * (sa * ring.ry * k)
 			em:SetPosition(vids[base + j], clampBox(ring.c + off - origin))
 		end
 	end
 end
 
-local function segment(p: BasePart, a: Vector3, b: Vector3, th: number)
+--- Fallback flesh: overlapping stretched ellipsoids read as one smooth, rounded
+--- cord (no flat cylinder caps or hard edges). thX/thY: width across / along `up`.
+local function segment(p: BasePart, a: Vector3, b: Vector3, thX: number, thY: number?, up: Vector3?)
 	local len = (b - a).Magnitude
 	if len < 1e-3 then
 		return
 	end
-	local size = Vector3.new(len + th * 0.5, th, th)
+	local ty = thY or thX
+	local size = Vector3.new(thX, ty, len * 2.1 + math.max(thX, ty) * 0.3)
 	if (p.Size - size).Magnitude > 0.02 then
 		p.Size = size
 	end
 	table.insert(bulkParts, p)
-	table.insert(bulkCFrames, CFrame.lookAt((a + b) * 0.5, b) * CFrame.Angles(0, math.pi / 2, 0))
+	local mid = (a + b) * 0.5
+	local ok, cf = pcall(CFrame.lookAt, mid, b, up or Vector3.yAxis)
+	table.insert(bulkCFrames, if ok then cf else CFrame.new(mid))
 end
 
 -- ------------------------------------------------------------------ update
@@ -680,22 +693,29 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 			local t = (r - 1) / (rings - 1) * ROOT_END
 			local c, _, n, b = frameAt(t)
 			local q = t / ROOT_END
-			local rad = (0.95 + (0.44 - 0.95) * smooth(q) ^ 0.8) * (0.4 + 0.6 * g) * breathe
-			local flat = 1.32 - 0.32 * q
+			-- organic taper: a fat muscle belly that necks down where the braid splits off
+			local taper = 0.9 - 0.5 * smooth(q) ^ 0.9
+			local belly = 0.14 * math.sin(math.pi * math.min(q * 1.25, 1)) ^ 2
+			local rad = (taper + belly) * (0.4 + 0.6 * g) * breathe
+			local flat = 1.28 - 0.3 * q
 			local ring = ringBuf[r]
 			ring.c, ring.n, ring.b = c, n, b
 			ring.rx, ring.ry = rad * (1 / flat), rad * flat
-			ring.twist = q * 1.5 + clock * 0.3
+			ring.twist = q * 2.2 + clock * 0.25
+			ring.lump = 0.1 * math.sin(q * 5.5 + clock * 0.9 + rig.phase) * (1 - q * 0.4)
+			ring.lumpPh = q * 3 + rig.phase
+			ring.fib = 0.035 * (0.5 + 0.5 * q)
 		end
 		if flesh and arm.rootTube then
-			writeTube(flesh, arm.rootTube, anchor, 0.09)
+			writeTube(flesh, arm.rootTube, anchor, 0.06)
 		elseif segs then
 			for k = 1, SEG_ROOT do
 				local r0 = math.floor((k - 1) / SEG_ROOT * (rings - 1)) + 1
 				local r1 = math.floor(k / SEG_ROOT * (rings - 1)) + 1
 				local sp = nextSeg()
 				if sp then
-					segment(sp, ringBuf[r0].c, ringBuf[r1].c, (ringBuf[r0].rx + ringBuf[r0].ry) * 0.9)
+					local rg = ringBuf[r0]
+					segment(sp, rg.c, ringBuf[r1].c, rg.ry * 2, rg.rx * 2, rg.n)
 				end
 			end
 		end
@@ -720,10 +740,13 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 			ring.n, ring.b = n, b
 			ring.rx, ring.ry = rad, rad
 			ring.twist = ang * 2
+			ring.lump = 0.07 * math.sin(q * 9 + k * 1.7 + clock * 1.3)
+			ring.lumpPh = q * 4 + k
+			ring.fib = 0.04
 		end
 		local tube = arm.strandTubes[k]
 		if flesh and tube then
-			writeTube(flesh, tube, anchor, 0.06)
+			writeTube(flesh, tube, anchor, 0.04)
 		elseif segs then
 			for m = 1, SEG_STRAND do
 				local r0 = math.floor((m - 1) / SEG_STRAND * (rings - 1)) + 1
@@ -757,6 +780,9 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 			ring.c, ring.n, ring.b = c, n, b
 			ring.rx, ring.ry = rad * 1.1, rad * 0.9
 			ring.twist = q * 2 + arm.spin
+			ring.lump = 0.08 * math.sin(q * 4 + clock)
+			ring.lumpPh = q * 2
+			ring.fib = 0.03
 		end
 		if flesh and arm.neckTube then
 			writeTube(flesh, arm.neckTube, anchor, 0.08)
@@ -798,6 +824,7 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 			ring.rx = w -- broad in the curl plane: a blade, not a cone
 			ring.ry = w * (0.42 - 0.12 * q)
 			ring.twist = 0
+			ring.lump, ring.lumpPh, ring.fib = 0, 0, 0
 			if r == rings then
 				hookTip = c
 			end
@@ -810,7 +837,8 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 				local r1 = math.floor(m / SEG_CLAW * (rings - 1)) + 1
 				local sp = nextSeg()
 				if sp then
-					segment(sp, ringBuf[r0].c, ringBuf[r1].c, math.max(ringBuf[r0].rx * 1.6, 0.06))
+					local rg = ringBuf[r0]
+					segment(sp, rg.c, ringBuf[r1].c, math.max(rg.ry * 2, 0.05), math.max(rg.rx * 2, 0.06), rg.n)
 				end
 			end
 		end

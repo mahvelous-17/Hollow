@@ -63,3 +63,20 @@ Reference model vs in-game (edit-mode preview):
 ![[kagune_v3_reference_model.jpg]]
 ![[kagune_v3_ingame_back.jpg]]
 ![[kagune_v3_ingame_side.jpg]]
+
+## Organic root pass (Dec 17)
+
+Feedback: the big roots read as blocky or cylindrical. Changes in `Tendrils.luau`:
+
+- **Denser tubes:** root 18 rings × 22 sides, strands 22 × 10, neck 8 × 14.
+- **Muscle surface:** each ring now carries an asymmetric belly (`lump`, a 2-lobe bulge that drifts along the length and breathes over time) and fine fibre grooves (`fib`, an 11-lobe ripple that twists with the root). This breaks the perfect circle cross-section.
+- **Organic taper:** the root swells into a belly just above the back, then tapers smoothly (not linearly) into the braid. It is flatter near the back (1.28 : 1) and rounds out higher up.
+- **Fallback renderer** (used while *Allow Mesh / Image APIs* is off): cylinders replaced by overlapping, stretched, matte ellipsoids (12/13/4/12 segments for root/strand/neck/hook). No flat caps or hard edges.
+
+Full mesh look (edit-mode preview), then the fallback seen in play today:
+
+![[kagune_roots_mesh.jpg]]
+![[kagune_roots_fallback_back.jpg]]
+![[kagune_roots_fallback_side.jpg]]
+
+To get the full mesh look in play, turn on Experience Settings → Security → Allow Mesh / Image APIs.
