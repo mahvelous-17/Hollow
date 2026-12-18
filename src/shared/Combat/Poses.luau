@@ -106,7 +106,7 @@ local lash1: { Key } = {
 	},
 	{
 		t = 0.21,
-		ease = "out",
+		ease = "back", -- overshoot into the contact pose: the snap that sells the hit
 		joints = {
 			Root = { 0, 10, 0, 0, -0.35, 0 },
 			Waist = { -8, 34, 0 },
@@ -154,7 +154,7 @@ local lash3: { Key } = {
 	},
 	{
 		t = 0.22,
-		ease = "out",
+		ease = "back", -- overshoot into the contact pose: the snap that sells the hit
 		joints = {
 			Root = { -6, 0, 0, 0, -0.45, -0.2 },
 			Waist = { -24, 0, 0 },
@@ -220,7 +220,7 @@ local lash4: { Key } = {
 	},
 	{
 		t = 0.38,
-		ease = "out",
+		ease = "back", -- overshoot into the contact pose: the snap that sells the hit
 		joints = {
 			Root = { -14, 0, 0, 0, -1.05, -0.4 },
 			Waist = { -42, 0, 0 },
@@ -273,7 +273,7 @@ local skewer: { Key } = {
 	},
 	{
 		t = 0.27,
-		ease = "out",
+		ease = "back", -- overshoot into the contact pose: the snap that sells the hit
 		joints = {
 			Root = { -6, 12, 0, 0, -0.4, -0.35 },
 			Waist = { -18, 20, 0 },
@@ -307,7 +307,7 @@ local flinch: { Key } = {
 	{ t = 0, joints = {} },
 	{
 		t = 0.05,
-		ease = "out",
+		ease = "back", -- overshoot into the contact pose: the snap that sells the hit
 		joints = {
 			Root = { 6, 0, 0, 0, -0.1, 0.25 },
 			Waist = { 20, 10, 0 },

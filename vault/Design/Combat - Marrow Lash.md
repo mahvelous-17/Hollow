@@ -139,3 +139,43 @@ Everything is driven by one `HollowCombatFx` render step that runs after the ten
 ![[kagune_r4_impact.jpg]]
 ![[kagune_r4_sweep.jpg]]
 ![[kagune_r4_blood.jpg]]
+
+## Anime pop pass (Dec 18)
+
+Aaron's note: the animation looked too basic and needed the flashy "pop" of Roblox anime games. Everything below is client-side juice, driven from `CombatController/init.luau` → `impactAt` / `playMove`, and lives in `Fx.luau` under the "anime pop" section.
+
+**Combo levels.** Each hit gets a pop level: 1 for Lash1/Lash2, 2 for Lash3 and Skewer, 3 for the Lash4 finisher. Every effect scales with it.
+
+- **Impact frames** (`Fx.impactFrame`). A held ColorCorrection frame that snaps on and eases back.
+  - Level 1: one soft hot frame (0.035 s).
+  - Level 2: a monochrome frame with the fighters as dark silhouettes, then a red-tinted frame.
+  - Level 3: mono frame (0.05 s), then an inverted red frame with white silhouettes (0.045 s), then a pink settle frame.
+  - Silhouettes are AlwaysOnTop Highlights on the attacker, the victim and the kagune rig (`Marrow_<name>`), so the kagune shape reads in the frame.
+  - `Fx.IMPACT_FRAMES = false` turns them off (photosensitivity option for a future settings menu).
+- **Focus lines** (`Fx.focusLines`). A ScreenGui of 64 manga speed lines (22% heavy strokes, every 5th glow-coloured), centred between the screen centre and the hit, redrawn on twos (24 fps) for a hand-drawn feel. Replaces the texture speed lines, which need the Editable APIs.
+- **Burst star** (`burstStar`). A frame-built 8-point crimson and white star that opens with easeOutBack, stretches and turns 14°. No textures needed.
+- **Smear flare** (`Fx.boostSwoosh`). The ribbon smear widens and goes white-hot on contact, then decays.
+- **Bloom kick.** A short BloomEffect pulse (threshold 0.97 so street lights don't blow out).
+- **Afterimages** (`Fx.afterimage`). Lash3, Skewer and the finisher leave three ForceField ghosts of the body on the wind-up.
+- **Overshoot poses.** Contact keys for lash1, lash3, lash4, skewer and flinch use "back" easing so limbs snap past the pose and settle.
+- **Longer hitstop.** Lash1/2 0.09, Lash3 0.11, Lash4 0.2, Skewer 0.13.
+- **Camera.** Shake and FOV punch scale with pop level.
+
+**Dev tools.** Set the Workspace attribute `HollowFxTimeScale` (e.g. 0.05) on the client to slow all Fx anims down for review.
+
+**Capture caveat.** BillboardGuis (burst star, cut sprite, damage numbers) don't appear in Studio MCP screen captures but do render for players.
+
+Lash3 in play: mono impact frame, kagune silhouette with red rim, focus lines.
+![[kagune_pop_lash3_ingame.jpg]]
+
+Finisher, frame 1 (mono) and frame 2 (inverted red, white kagune silhouette):
+![[kagune_pop_finisher_mono.jpg]]
+![[kagune_pop_finisher_red.jpg]]
+
+Light hit with ring and focus lines:
+![[kagune_pop_light.jpg]]
+
+Edit-mode tests:
+![[kagune_pop_impactframe_a.jpg]]
+![[kagune_pop_impactframe_b.jpg]]
+![[kagune_pop_afterimage.jpg]]

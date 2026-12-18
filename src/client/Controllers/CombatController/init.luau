@@ -165,11 +165,15 @@ local function impactAt(attacker: Model, victim: Model, move: MarrowLash.Move, a
 	Poses.freeze(attacker, move.hitstop)
 	Tendrils.freeze(attacker, move.hitstop)
 	if mine then
+		-- combo escalation: light lashes get a soft flash, the third lash and the
+		-- skewer a full impact frame, the finisher the long three-frame version
+		local level = if move.heavy then 3 elseif move.id == "Lash3" or move.id == "Skewer" then 2 else 1
+		Fx.pop(pos, level, { attacker, victim })
 		if move.heavy then
 			Fx.speedLines(0.28)
 		end
-		Fx.shake(move.shake, 0.18 + move.hitstop)
-		Fx.punchFov(if move.heavy then 5 else 1.6, 0.2)
+		Fx.shake(move.shake * (1 + 0.25 * level), 0.18 + move.hitstop)
+		Fx.punchFov(if move.heavy then 8 else 2.2 + level, 0.2)
 	end
 end
 
@@ -236,10 +240,23 @@ local function playMove(attacker: Model, moveId: string, aim: Vector3, predicted
 		end
 	end)
 
+	-- afterimages trail the dash on the big swings
+	if move.heavy or moveId == "Lash3" or moveId == "Skewer" then
+		for k = 0, 2 do
+			task.delay(math.max(move.hitAt - 0.16, 0) + k * 0.06, function()
+				if attacker.Parent then
+					Fx.afterimage(attacker, 0.22 + 0.04 * k)
+				end
+			end)
+		end
+	end
+
 	task.delay(move.hitAt, function()
 		if not attacker.Parent or not root then
 			return
 		end
+		-- the smear flares at the contact frame, hit or miss
+		Fx.boostSwoosh(attacker, if move.heavy then 1.3 else 0.9)
 		if move.heavy then
 			local slamPos = (CFrame.lookAt(root.Position, root.Position + aim) * CFrame.new(0, -2.5, -8)).Position
 			Fx.slam(slamPos)

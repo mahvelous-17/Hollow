@@ -210,12 +210,20 @@ local function span(x: number, a: number, b: number): number
 	return math.clamp((x - a) / (b - a), 0, 1)
 end
 
+-- Dev review aid: set Workspace attribute HollowFxTimeScale (e.g. 0.1) to play
+-- every eased effect in slow motion. Unset or 1 in normal play.
+local function timeScale(): number
+	local v = Workspace:GetAttribute("HollowFxTimeScale")
+	return if type(v) == "number" and v > 0 then v else 1
+end
+
 local function stepAnims()
 	local now = os.clock()
+	local scale = timeScale()
 	local i = 1
 	while i <= #anims do
 		local a = anims[i]
-		local age = now - a.t0
+		local age = (now - a.t0) * scale
 		local x = math.clamp(age / a.dur, 0, 1)
 		local ok, err = pcall(a.step, x, age)
 		if not ok then
@@ -273,6 +281,8 @@ type Swoosh = {
 	atts: { Attachment },
 	layers: { RibbonLayer },
 	maxW: { number },
+	boostT: number,
+	boostAmt: number,
 }
 local swooshes: { Swoosh } = {}
 
@@ -327,6 +337,8 @@ function Fx.swoosh(model: Model, side: string, getTip: (Model, string) -> Vector
 		host = host,
 		atts = atts,
 		maxW = table.create(SWOOSH_PTS, math.huge),
+		boostT = 0,
+		boostAmt = 0,
 		layers = {
 			{ beams = ribbonBeams(host, atts, 1.2), life = SWOOSH_LIFE * 1.15, widthMul = 1.75, kind = "halo" },
 			{ beams = ribbonBeams(host, atts, 2), life = SWOOSH_LIFE, widthMul = 1, kind = "body" },
@@ -374,7 +386,7 @@ local function speedWeight(spd: number): number
 	return x * x * (3 - 2 * x)
 end
 
-local function drawRibbon(sw: Swoosh, pts: { { p: Vector3, age: number, spd: number } }, camPos: Vector3)
+local function drawRibbon(sw: Swoosh, pts: { { p: Vector3, age: number, spd: number } }, camPos: Vector3, now: number)
 	local n = math.min(#pts, SWOOSH_PTS)
 	local lastAcross = Vector3.xAxis
 	local maxW = sw.maxW
@@ -419,8 +431,14 @@ local function drawRibbon(sw: Swoosh, pts: { { p: Vector3, age: number, spd: num
 		length += (pts[k].p - pts[k - 1].p).Magnitude
 	end
 	local grow = math.clamp(length / (sw.width * 4), 0, 1)
+	-- contact pop: on the hit frame the whole smear flares wider and white-hot,
+	-- then settles back within ~0.12 s
+	local boost = sw.boostAmt * math.exp(-(now - sw.boostT) * 16)
+	if boost < 0.01 then
+		boost = 0
+	end
 	for _, layer in sw.layers do
-		local w = sw.width * layer.widthMul * grow
+		local w = sw.width * layer.widthMul * grow * (1 + 0.9 * boost)
 		for k = 1, SWOOSH_PTS - 1 do
 			local beam = layer.beams[k]
 			if k < n then
@@ -436,7 +454,13 @@ local function drawRibbon(sw: Swoosh, pts: { { p: Vector3, age: number, spd: num
 						1 - (1 - ribbonAlpha(layer.kind, ua)) * math.sqrt(sa),
 						1 - (1 - ribbonAlpha(layer.kind, ub)) * math.sqrt(sb)
 					)
-					beam.Color = ColorSequence.new(ribbonColor(layer.kind, ua), ribbonColor(layer.kind, ub))
+					if boost > 0 then
+						local white = Color3.new(1, 1, 1)
+						local k = math.min(boost * 0.6, 0.8)
+						beam.Color = ColorSequence.new(ribbonColor(layer.kind, ua):Lerp(white, k), ribbonColor(layer.kind, ub):Lerp(white, k))
+					else
+						beam.Color = ColorSequence.new(ribbonColor(layer.kind, ua), ribbonColor(layer.kind, ub))
+					end
 					beam.Enabled = true
 				end
 			elseif beam.Enabled then
@@ -494,8 +518,19 @@ local function stepSwooshes()
 					end
 				end
 			end
-			drawRibbon(sw, pts, camPos)
+			drawRibbon(sw, pts, camPos, now)
 			i += 1
+		end
+	end
+end
+
+--- Flare every live smear of `model` (call on the contact frame).
+function Fx.boostSwoosh(model: Model, amount: number)
+	local now = os.clock()
+	for _, sw in swooshes do
+		if sw.model == model then
+			sw.boostT = now
+			sw.boostAmt = amount
 		end
 	end
 end
@@ -626,30 +661,82 @@ function Fx.slashArc(origin: CFrame, roll: number, radius: number, mirror: boole
 	Debris:AddItem(p, 0.42)
 end
 
+--- Anime impact star: a white-hot core with long tapered spikes (two crossing
+--- through the centre, two shorter diagonals) over a wider crimson copy. Built
+--- from GUI frames, so it needs no texture API. It snaps open with overshoot,
+--- the spikes keep stretching as they thin to nothing, and it turns a little.
+local function burstStar(pos: Vector3, heavy: boolean)
+	local size = if heavy then 13 else 8.5
+	local att, bb = billboard(pos, size, true)
+	local rot0 = math.random(0, 89)
+	type Spike = { f: Frame, len: number, th: number, ang: number }
+	local spikes: { Spike } = {}
+	local function spike(len: number, th: number, ang: number, color: Color3, z: number)
+		local f = Instance.new("Frame")
+		f.AnchorPoint = Vector2.new(0.5, 0.5)
+		f.Position = UDim2.fromScale(0.5, 0.5)
+		f.BorderSizePixel = 0
+		f.BackgroundColor3 = color
+		f.ZIndex = z
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(1, 0)
+		corner.Parent = f
+		local g = Instance.new("UIGradient")
+		g.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1),
+			NumberSequenceKeypoint.new(0.42, 0.05),
+			NumberSequenceKeypoint.new(0.5, 0),
+			NumberSequenceKeypoint.new(0.58, 0.05),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		g.Parent = f
+		f.Parent = bb
+		table.insert(spikes, { f = f, len = len, th = th, ang = ang })
+	end
+	-- crimson under-layer, a touch wider and offset in angle
+	spike(1.0, 0.09, 8, COLORS.glow, 1)
+	spike(0.8, 0.09, 98, COLORS.glow, 1)
+	spike(0.5, 0.06, 53, COLORS.glow, 1)
+	spike(0.5, 0.06, 143, COLORS.glow, 1)
+	-- white core spikes
+	spike(0.92, 0.045, 0, Color3.new(1, 1, 1), 2)
+	spike(0.7, 0.045, 90, Color3.new(1, 1, 1), 2)
+	spike(0.36, 0.03, 45, Color3.new(1, 1, 1), 2)
+	spike(0.36, 0.03, 135, Color3.new(1, 1, 1), 2)
+	local core = Instance.new("Frame")
+	core.AnchorPoint = Vector2.new(0.5, 0.5)
+	core.Position = UDim2.fromScale(0.5, 0.5)
+	core.BorderSizePixel = 0
+	core.BackgroundColor3 = Color3.new(1, 1, 1)
+	core.ZIndex = 3
+	local cc = Instance.new("UICorner")
+	cc.CornerRadius = UDim.new(1, 0)
+	cc.Parent = core
+	core.Parent = bb
+	animate(if heavy then 0.3 else 0.24, function(x)
+		local open = easeOutBack(span(x, 0, 0.22))
+		local stretch = 1 + 0.35 * easeOutCubic(span(x, 0.15, 1))
+		local thin = 1 - easeInQuad(span(x, 0.2, 1))
+		local fade = easeInQuad(span(x, 0.45, 1))
+		local turn = rot0 + 14 * easeOutCubic(x)
+		for _, sp in spikes do
+			sp.f.Size = UDim2.fromScale(sp.len * open * stretch, sp.th * (0.4 + 0.6 * open) * thin + 0.004)
+			sp.f.Rotation = sp.ang + turn
+			sp.f.BackgroundTransparency = fade
+		end
+		local cs = 0.16 * open * (1 - easeInQuad(span(x, 0.1, 0.6)))
+		core.Size = UDim2.fromScale(cs, cs)
+		core.BackgroundTransparency = span(x, 0.1, 0.6)
+	end, function()
+		att:Destroy()
+	end)
+end
+
 --- Star burst + cut sprite at the contact point. Everything eases in over a few
 --- frames, drifts with the swing and dissolves; a ghost copy trails the cut so
 --- it reads as motion, not a stamped image.
 local function hitSprites(pos: Vector3, dir: Vector3, heavy: boolean)
-	local burst = TexGen.get("hitburst")
-	if burst then
-		local a, bb = billboard(pos, if heavy then 9 else 6, true)
-		local img = Instance.new("ImageLabel")
-		img.BackgroundTransparency = 1
-		img.AnchorPoint = Vector2.new(0.5, 0.5)
-		img.Position = UDim2.fromScale(0.5, 0.5)
-		img.ImageContent = burst
-		img.Parent = bb
-		local rot0 = math.random(0, 359)
-		animate(0.3, function(x)
-			local grow = easeOutBack(span(x, 0, 0.3))
-			local s2 = 0.3 + 0.75 * grow + 0.15 * span(x, 0.3, 1)
-			img.Size = UDim2.fromScale(s2, s2)
-			img.Rotation = rot0 + 40 * easeOutCubic(x)
-			img.ImageTransparency = easeInQuad(span(x, 0.25, 1))
-		end, function()
-			a:Destroy()
-		end)
-	end
+	burstStar(pos, heavy)
 	-- the ForgeGUI cut: opens across the contact point, slides with the swing,
 	-- then thins out. A fainter, wider ghost follows 2 frames behind.
 	local cam = Workspace.CurrentCamera
@@ -1041,6 +1128,314 @@ function Fx.healthBar(model: Model)
 			b.gui.Enabled = false
 		end
 	end)
+end
+
+-- --------------------------------------------------------------- anime pop
+-- What makes hits in anime-style games "pop" is mostly screen-space and only a
+-- few frames long: an impact frame (the screen washes to high-contrast mono with
+-- the fighters as silhouettes), manga focus lines rushing at the hit, a bloom
+-- kick, afterimages on the dash, and a longer freeze on the finisher.
+-- Intensity escalates through the combo: 1 = light lash, 2 = mid, 3 = finisher.
+-- Only the local player's own hits get the screen-space parts.
+Fx.IMPACT_FRAMES = true -- master switch (photosensitivity option later)
+
+local popCC: ColorCorrectionEffect? = nil
+local popBloom: BloomEffect? = nil
+local popToken = 0
+
+local function popEffects(): (ColorCorrectionEffect?, BloomEffect?)
+	local cam = Workspace.CurrentCamera
+	if not cam then
+		return nil, nil
+	end
+	if not popCC or popCC.Parent ~= cam then
+		local c = Instance.new("ColorCorrectionEffect")
+		c.Name = "HollowImpactFrame"
+		c.Enabled = false
+		c.Parent = cam
+		popCC = c
+		local b = Instance.new("BloomEffect")
+		b.Name = "HollowImpactBloom"
+		b.Enabled = false
+		b.Intensity = 0
+		b.Size = 14
+		b.Threshold = 0.97 -- only the hit's own neon blooms, not every street lamp
+		b.Parent = cam
+		popBloom = b
+	end
+	return popCC, popBloom
+end
+
+type IFrame = { dur: number, bright: number, contrast: number, sat: number, tint: Color3, sil: string? }
+local WHITE = Color3.new(1, 1, 1)
+local IMPACT_FRAMES: { [number]: { IFrame } } = {
+	[1] = {
+		{ dur = 0.035, bright = 0.1, contrast = 0.55, sat = -0.6, tint = Color3.fromRGB(255, 226, 230) },
+	},
+	[2] = {
+		{ dur = 0.04, bright = 0.28, contrast = 1.5, sat = -1, tint = WHITE, sil = "dark" },
+		{ dur = 0.035, bright = 0, contrast = 0.8, sat = -0.35, tint = Color3.fromRGB(255, 120, 132) },
+	},
+	[3] = {
+		{ dur = 0.05, bright = 0.42, contrast = 2.2, sat = -1, tint = WHITE, sil = "dark" },
+		{ dur = 0.045, bright = -0.28, contrast = 1.6, sat = -1, tint = Color3.fromRGB(255, 70, 90), sil = "light" },
+		{ dur = 0.035, bright = 0.18, contrast = 0.9, sat = -0.5, tint = Color3.fromRGB(255, 200, 205) },
+	},
+}
+
+--- Silhouette highlights for the impact frame: `mode` "dark" = black fill,
+--- red rim; "light" = white fill. Returns a function that removes them.
+local function silhouettes(models: { Model }): (string?) -> ()
+	local hs: { Highlight } = {}
+	local targets: { Instance } = {}
+	for _, m in models do
+		table.insert(targets, m)
+		-- the kagune lives in the FX folder, not the character: include its rig
+		local rig = fxFolder:FindFirstChild("Marrow_" .. m.Name)
+		if rig then
+			table.insert(targets, rig)
+		end
+	end
+	for _, m in targets do
+		if m.Parent then
+			local h = Instance.new("Highlight")
+			h.Name = "ImpactSilhouette"
+			h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+			h.Adornee = m
+			h.Enabled = false
+			h.Parent = fxFolder
+			table.insert(hs, h)
+		end
+	end
+	return function(mode: string?)
+		for _, h in hs do
+			if mode == nil then
+				h:Destroy()
+			elseif mode == "off" then
+				h.Enabled = false
+			else
+				h.Enabled = true
+				h.FillTransparency = 0
+				h.OutlineTransparency = 0
+				h.FillColor = if mode == "dark" then Color3.new(0, 0, 0) else WHITE
+				h.OutlineColor = if mode == "dark" then COLORS.glow else Color3.new(0, 0, 0)
+			end
+		end
+	end
+end
+
+--- The impact frame itself: a few held frames of graded colour, then a quick
+--- ease back to normal. Held frames switch instantly on purpose (that snap is
+--- the anime look); everything around them eases.
+function Fx.impactFrame(level: number, models: { Model })
+	if not Fx.IMPACT_FRAMES then
+		return
+	end
+	local cc, bloom = popEffects()
+	if not cc or not bloom then
+		return
+	end
+	local frames = IMPACT_FRAMES[math.clamp(level, 1, 3)]
+	popToken += 1
+	local token = popToken
+	local sil = silhouettes(models)
+	local held = 0
+	for _, fr in frames do
+		held += fr.dur
+	end
+	local settle = 0.06 + 0.05 * level
+	cc.Enabled = true
+	bloom.Enabled = true
+	animate(held + settle, function(_, age)
+		if popToken ~= token then
+			return
+		end
+		local acc = 0
+		for _, fr in frames do
+			if age < acc + fr.dur then
+				cc.Brightness = fr.bright
+				cc.Contrast = fr.contrast
+				cc.Saturation = fr.sat
+				cc.TintColor = fr.tint
+				sil(fr.sil or "off")
+				bloom.Intensity = 0.2 + 0.2 * level
+				return
+			end
+			acc += fr.dur
+		end
+		sil("off")
+		local last = frames[#frames]
+		local k = 1 - easeOutCubic(math.clamp((age - held) / settle, 0, 1))
+		cc.Brightness = last.bright * k
+		cc.Contrast = last.contrast * k
+		cc.Saturation = last.sat * k
+		cc.TintColor = WHITE:Lerp(last.tint, k)
+		bloom.Intensity = (0.2 + 0.2 * level) * k
+	end, function()
+		sil(nil)
+		if popToken == token then
+			cc.Enabled = false
+			bloom.Enabled = false
+		end
+	end)
+end
+
+-- manga focus lines: thin streaks around the edge of the screen that rush in
+-- toward the hit, thin out and vanish. Pure frames, redrawn on twos.
+local FOCUS_LINES = 64
+local focusGui: ScreenGui? = nil
+local focusToken = 0
+
+local function focusLayer(): ScreenGui?
+	local lp = Players.LocalPlayer
+	local pg = lp and lp:FindFirstChildOfClass("PlayerGui")
+	if not pg then
+		return nil
+	end
+	if focusGui and focusGui.Parent == pg then
+		return focusGui
+	end
+	local g = Instance.new("ScreenGui")
+	g.Name = "HollowFocusLines"
+	g.IgnoreGuiInset = true
+	g.ResetOnSpawn = false
+	g.DisplayOrder = 5
+	g.Enabled = false
+	for i = 1, FOCUS_LINES do
+		local f = Instance.new("Frame")
+		f.Name = "Line" .. i
+		-- GUI rotation pivots on the frame's centre, so lines are placed by their
+		-- midpoint (anchor 0.5, 0.5); placing by an end would swing them off target
+		f.AnchorPoint = Vector2.new(0.5, 0.5)
+		f.BorderSizePixel = 0
+		f.BackgroundColor3 = if i % 5 == 0 then COLORS.glow else WHITE
+		local grad = Instance.new("UIGradient")
+		-- solid at the outer end, fading to nothing toward the hit
+		grad.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1),
+			NumberSequenceKeypoint.new(0.45, 0.35),
+			NumberSequenceKeypoint.new(1, 0),
+		})
+		grad.Parent = f
+		f.Parent = g
+	end
+	g.Parent = pg
+	focusGui = g
+	return g
+end
+
+function Fx.focusLines(at: Vector3?, duration: number, strength: number)
+	local g = focusLayer()
+	local cam = Workspace.CurrentCamera
+	if not g or not cam then
+		return
+	end
+	local vp = g.AbsoluteSize
+	if vp.X < 1 then
+		vp = cam.ViewportSize
+	end
+	local centre = vp * 0.5
+	if at then
+		local p, onScreen = cam:WorldToViewportPoint(at)
+		if onScreen then
+			-- viewport px -> GUI px, then lean toward the hit but stay near the
+			-- middle so the lines frame the action
+			local s = vp / cam.ViewportSize
+			centre = centre:Lerp(Vector2.new(p.X * s.X, p.Y * s.Y), 0.6)
+		end
+	end
+	local outer = vp.Magnitude * 0.62
+	focusToken += 1
+	local token = focusToken
+	g.Enabled = true
+	local lines = g:GetChildren()
+	local lastFrame = -1
+	animate(duration, function(x, age)
+		if focusToken ~= token then
+			return
+		end
+		local f = math.floor(age * 24) -- on twos: hand-drawn feel
+		if f == lastFrame then
+			return
+		end
+		lastFrame = f
+		local rng = Random.new(token * 97 + f)
+		local inner = outer * (0.5 - 0.2 * easeOutCubic(x)) -- rush inward
+		local fade = easeInQuad(span(x, 0.35, 1))
+		for i, obj in lines do
+			local line = obj :: Frame
+			local a = (i / #lines) * math.pi * 2 + rng:NextNumber(-0.05, 0.05)
+			local r0 = inner * rng:NextNumber(0.75, 1.25)
+			local len = outer - r0 + 40
+			-- mostly hairlines with a few heavy strokes, like an inked panel
+			local heavy = rng:NextNumber() < 0.22
+			local th = (if heavy then rng:NextNumber(7, 14) else rng:NextNumber(2, 5)) * strength * (1 - 0.6 * x)
+			local dir = Vector2.new(math.cos(a), math.sin(a))
+			local mid = centre + dir * (r0 + len * 0.5)
+			line.Position = UDim2.fromOffset(mid.X, mid.Y)
+			line.Size = UDim2.fromOffset(len, th)
+			line.Rotation = math.deg(a)
+			line.BackgroundTransparency = math.clamp(fade + rng:NextNumber(0, 0.25), 0, 1)
+			line.Visible = rng:NextNumber() < 0.7 + 0.25 * strength
+		end
+	end, function()
+		if focusToken == token then
+			g.Enabled = false
+		end
+	end)
+end
+
+--- Crimson afterimage of the attacker: a hollow, glowing copy of the body
+--- (ForceField material, so only the rims glow) that hangs where they were and
+--- dissolves, so a dash reads as a blur of speed instead of a solid block.
+function Fx.afterimage(model: Model, life: number)
+	local ghosts: { BasePart } = {}
+	for _, d in model:GetDescendants() do
+		if d:IsA("BasePart") and d.Name ~= "HumanoidRootPart" and d.Transparency < 0.9 then
+			local ok, c = pcall(function()
+				return d:Clone()
+			end)
+			if ok and c then
+				for _, ch in c:GetChildren() do
+					if not ch:IsA("SpecialMesh") then
+						ch:Destroy()
+					end
+				end
+				c.Anchored = true
+				c.CanCollide = false
+				c.CanQuery = false
+				c.CanTouch = false
+				c.CastShadow = false
+				c.Massless = true
+				c.Material = Enum.Material.ForceField
+				c.Color = COLORS.glow
+				c.Transparency = 0.1
+				if c:IsA("MeshPart") then
+					pcall(function()
+						(c :: any).TextureID = ""
+					end)
+				end
+				c.Parent = fxFolder
+				table.insert(ghosts, c)
+			end
+		end
+	end
+	animate(life, function(x)
+		local tr = 0.1 + 0.9 * easeOutCubic(x)
+		for _, c in ghosts do
+			c.Transparency = tr
+		end
+	end, function()
+		for _, c in ghosts do
+			c:Destroy()
+		end
+	end)
+end
+
+--- Everything screen-side for a confirmed hit by the local player.
+function Fx.pop(pos: Vector3, level: number, models: { Model })
+	Fx.impactFrame(level, models)
+	Fx.focusLines(pos, 0.16 + 0.07 * level, 0.6 + 0.25 * level)
 end
 
 -- --------------------------------------------------------------- camera
