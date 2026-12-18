@@ -777,6 +777,150 @@ local function hitSprites(pos: Vector3, dir: Vector3, heavy: boolean)
 	end
 end
 
+-- --------------------------------------------------------------- flipbook VFX
+-- Our own cel flipbooks (assets/vfx/make_marrow_vfx.py draws them; published to
+-- the owner's Roblox account through ForgeGUI). Played as one-shot
+-- ParticleEmitters, so they render for every player without the Editable APIs.
+-- Colours are baked in (white core, pink, crimson, dark rim), so tint is white.
+type Sheet = { tex: string, gx: number, gy: number }
+local SHEETS: { [string]: Sheet } = {
+	burst = { tex = "rbxassetid://78451027963438", gx = 4, gy = 4 }, -- spiked impact star
+	slash = { tex = "rbxassetid://107960715331185", gx = 4, gy = 4 }, -- crescent cut
+	smoke = { tex = "rbxassetid://85280985160933", gx = 4, gy = 4 }, -- toon dust puff
+	ring = { tex = "rbxassetid://112294481558731", gx = 4, gy = 4 }, -- broken shock ring
+}
+local CRACKS_TEX = "rbxassetid://107616737019914"
+local flipHost: Part? = nil
+
+type FlipOpts = {
+	tint: Color3?,
+	rot: number?,
+	fps: number?,
+	zoff: number?,
+	glow: number?, -- LightEmission
+	alpha: number?,
+	upright: boolean?,
+}
+
+local function flipEmitter(sheet: Sheet, size: number, o: FlipOpts): ParticleEmitter
+	local e = Instance.new("ParticleEmitter")
+	e.Enabled = false
+	e.Rate = 0
+	e.Texture = sheet.tex
+	e.FlipbookLayout = Enum.ParticleFlipbookLayout.Custom
+	e.FlipbookSizeX = sheet.gx
+	e.FlipbookSizeY = sheet.gy
+	e.FlipbookMode = Enum.ParticleFlipbookMode.OneShot
+	e.FlipbookFramerate = NumberRange.new(o.fps or 30)
+	-- OneShot spreads every cell over the lifetime, so the lifetime sets the speed
+	e.Lifetime = NumberRange.new(sheet.gx * sheet.gy / (o.fps or 30))
+	e.Size = NumberSequence.new(size / 2)
+	e.Speed = NumberRange.new(0)
+	e.SpreadAngle = Vector2.zero
+	e.Rotation = NumberRange.new(o.rot or 0)
+	e.RotSpeed = NumberRange.new(0)
+	e.Orientation = if o.upright then Enum.ParticleOrientation.FacingCameraWorldUp else Enum.ParticleOrientation.FacingCamera
+	e.Transparency = NumberSequence.new(o.alpha or 0)
+	e.Color = ColorSequence.new(o.tint or Color3.new(1, 1, 1))
+	e.LightEmission = o.glow or 0
+	e.LightInfluence = 0
+	e.Brightness = 1.4
+	e.ZOffset = o.zoff or 0
+	e.LockedToPart = true
+	return e
+end
+
+--- Play one flipbook at `pos`, `size` studs wide.
+local function flip(name: string, pos: Vector3, size: number, o: FlipOpts?)
+	local host = flipHost
+	local sheet = SHEETS[name]
+	if not host or not sheet then
+		return
+	end
+	local opts: FlipOpts = o or {}
+	local a = Instance.new("Attachment")
+	a.Position = pos -- the host sits at the origin, so local = world
+	a.Parent = host
+	local e = flipEmitter(sheet, size, opts)
+	local ts = timeScale()
+	e.TimeScale = ts
+	e.Parent = a
+	e:Emit(1)
+	Debris:AddItem(a, e.Lifetime.Max / ts + 0.3)
+end
+
+--- Screen-space angle (degrees, clockwise, like GUI rotation) of `dir` at `pos`.
+local function screenAngle(pos: Vector3, dir: Vector3): number
+	local cam = Workspace.CurrentCamera
+	if not cam then
+		return 0
+	end
+	local a2 = cam:WorldToViewportPoint(pos)
+	local b2 = cam:WorldToViewportPoint(pos + dir)
+	return math.deg(math.atan2(b2.Y - a2.Y, b2.X - a2.X))
+end
+
+--- The textured part of a hit: a spark burst on the contact point, a crescent
+--- cut drawn along the swing, and on heavy hits a second, bigger cut and burst.
+local function hitFlipbooks(pos: Vector3, dir: Vector3, heavy: boolean)
+	local cam = Workspace.CurrentCamera
+	local toCam = if cam then (cam.CFrame.Position - pos).Unit else Vector3.zero
+	local front = pos + toCam * 0.6
+	local ang = screenAngle(pos, dir)
+	-- the sheet's crescent sweeps left to right over the contact point; turn it
+	-- so the sweep follows the swing on screen
+	flip("burst", front, if heavy then 12 else 7.5, { fps = 34, zoff = 2, rot = math.random(0, 360), glow = 0.15 })
+	flip("slash", front, if heavy then 14 else 9.5, { fps = 36, zoff = 2.5, rot = ang + math.random(-18, 18), glow = 0.2 })
+	flip("ring", front, if heavy then 10 else 6, { fps = 30, zoff = 1.5, alpha = 0.1 })
+	if heavy then
+		task.delay(0.05, function()
+			flip("slash", front, 18, { fps = 30, zoff = 2.6, rot = ang + 180 + math.random(-15, 15), alpha = 0.1, glow = 0.2 })
+			flip("ring", front, 16, { fps = 26, zoff = 1.4, alpha = 0.2 })
+		end)
+	end
+end
+
+--- Toon dust: puffs thrown up in a ring around `ground`.
+local function dustRing(ground: Vector3, radius: number, count: number)
+	for k = 1, count do
+		local a = k / count * math.pi * 2 + math.random() * 0.4
+		local r = radius * (0.7 + math.random() * 0.5)
+		local p = ground + Vector3.new(math.cos(a) * r, 0.9 + math.random() * 0.6, math.sin(a) * r)
+		task.delay(math.random() * 0.06, function()
+			flip("smoke", p, 3.8 + math.random() * 2.4, {
+				fps = 22 + math.random(0, 6),
+				rot = math.random(0, 360),
+				alpha = 0.1,
+				upright = true,
+			})
+		end)
+	end
+end
+
+--- Dark crack decal stamped on the ground, fading out with the crater.
+local function crackStamp(ground: Vector3, size: number, life: number)
+	local p = Instance.new("Part")
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.CastShadow = false
+	p.Transparency = 1
+	p.Size = Vector3.new(size, 0.1, size)
+	p.CFrame = CFrame.new(ground + Vector3.new(0, 0.07, 0)) * CFrame.Angles(0, math.random() * math.pi * 2, 0)
+	p.Parent = fxFolder
+	local d = Instance.new("Decal")
+	d.Face = Enum.NormalId.Top
+	d.Texture = CRACKS_TEX
+	d.Parent = p
+	animate(life, function(_, age)
+		d.Transparency = easeInQuad(span(age, life - 0.6, life))
+	end, function()
+		p:Destroy()
+	end)
+end
+
+
 --- Expanding shock ring on a plane whose normal is `normal`.
 function Fx.shockRing(pos: Vector3, normal: Vector3, from: number, to: number, dur: number)
 	local cf = CFrame.lookAt(pos, pos + normal) * CFrame.Angles(-math.pi / 2, 0, 0)
@@ -934,6 +1078,7 @@ function Fx.impact(pos: Vector3, dir: Vector3, heavy: boolean)
 
 	Fx.ringBurst(pos, 0.4, if heavy then 4.2 else 2.8, if heavy then 0.32 else 0.24, if heavy then 0.22 else 0.14, COLORS.glow)
 	hitSprites(pos, dir, heavy)
+	hitFlipbooks(pos, dir, heavy)
 	emitAt("Sparks", pos, if heavy then 26 else 14, dir)
 	emitAt("Ichor", pos, if heavy then 12 else 6, dir + Vector3.new(0, 0.6, 0))
 end
@@ -961,8 +1106,6 @@ function Fx.slam(pos: Vector3)
 	tween(inner, 0.18, { Size = Vector3.new(0.05, 9, 9), Transparency = 1 })
 	Debris:AddItem(inner, 0.2)
 
-	-- (the textured shock ring needs the Editable APIs; the air ring and crater do not)
-	Fx.airRing(ground + Vector3.new(0, 0.5, 0), Vector3.yAxis, 2, 15, 0.8, 0.42)
 	Fx.crater(pos, 3.6, 11)
 	emitAt("Dust", ground + Vector3.new(0, 0.5, 0), 14, Vector3.new(0, 1, 0))
 
@@ -1589,37 +1732,10 @@ function Fx.crater(pos: Vector3, radius: number, count: number)
 	scorch.Color = color:Lerp(Color3.new(0, 0, 0), 0.6)
 	scorch.CFrame = CFrame.new(ground + Vector3.new(0, 0.04, 0)) * CFrame.Angles(0, 0, math.pi / 2)
 	scorch.Parent = fxFolder
-	-- glowing cracks: jagged crimson fissures racing out from the centre. Each
-	-- is a chain of short neon segments that zig-zag, revealed tip-first.
-	local cracks: { { p: Part, a: Vector3, b: Vector3, t: number } } = {}
-	for c = 1, 7 do
-		local ang = (c / 7) * math.pi * 2 + math.random() * 0.6
-		local here = ground + Vector3.new(0, 0.1, 0) -- clear of the scorch disc
-		local steps = 4 + math.random(0, 2)
-		local reach = radius * (1.4 + math.random() * 0.7)
-		for k = 1, steps do
-			ang += (math.random() - 0.5) * 0.9
-			local nxt = here + Vector3.new(math.cos(ang), 0, math.sin(ang)) * (reach / steps)
-			local seg = neonPart(COLORS.glow)
-			seg.Parent = fxFolder
-			table.insert(cracks, { p = seg, a = here, b = nxt, t = (k - 1) / steps })
-			here = nxt
-		end
-	end
 	local life = 2.4
+	-- hand-drawn crack sheet stamped under the slabs
+	crackStamp(ground, radius * 3.6, life)
 	animate(life, function(_, age)
-		local reveal = easeOutCubic(span(age, 0, 0.18))
-		local cool = span(age, 0.25, life - 0.3)
-		for _, ck in cracks do
-			local on = span(reveal, ck.t, ck.t + 0.25)
-			local len = (ck.b - ck.a).Magnitude * on
-			local dirc = (ck.b - ck.a).Unit
-			local w = 0.26 * (1 - 0.5 * ck.t) * (1 - 0.6 * cool)
-			ck.p.Size = Vector3.new(w, 0.04, math.max(len, 0.02))
-			ck.p.CFrame = CFrame.lookAt(ck.a + dirc * (len * 0.5), ck.a + dirc * (len + 0.01))
-			ck.p.Transparency = if on <= 0 then 1 else 0.05 + 0.95 * easeInQuad(cool)
-			ck.p.Color = COLORS.hot:Lerp(COLORS.glow, math.min(age * 6, 1)):Lerp(COLORS.sinew, cool)
-		end
 		local sink = span(age, life - 0.6, life)
 		for _, rk in rocks do
 			local up = easeOutBack(span(age - rk.d, 0, 0.14))
@@ -1634,16 +1750,10 @@ function Fx.crater(pos: Vector3, radius: number, count: number)
 		for _, rk in rocks do
 			rk.p:Destroy()
 		end
-		for _, ck in cracks do
-			ck.p:Destroy()
-		end
 		scorch:Destroy()
 	end)
-	-- dust shoved out flat along the ground in a ring
-	for k = 1, 6 do
-		local a = k / 6 * math.pi * 2
-		emitAt("Dust", ground + Vector3.new(0, 0.6, 0), 3, Vector3.new(math.cos(a), 0.15, math.sin(a)))
-	end
+	-- toon dust thrown up around the rim
+	dustRing(ground, radius * 1.15, 9)
 end
 
 --- Bloom kick: a short glow pulse on the hit's own neon. No colour change to the
@@ -1668,21 +1778,14 @@ local function bloomKick(level: number)
 	end)
 end
 
---- Everything for a confirmed hit by the local player. Screen-space colour
---- impact frames are off by default (Fx.IMPACT_FRAMES); the pop comes from the
---- world-space pieces above plus focus lines and a bloom kick.
+--- Screen-side extras for a confirmed hit by the local player: focus lines and
+--- a bloom kick. The hit art itself is the flipbooks in Fx.impact. Colour
+--- impact frames are off by default (Fx.IMPACT_FRAMES).
 function Fx.pop(pos: Vector3, dir: Vector3, level: number, models: { Model })
 	if Fx.IMPACT_FRAMES then
 		Fx.impactFrame(level, models)
 	else
 		bloomKick(level)
-	end
-	Fx.cutLine(pos, dir, level)
-	Fx.airRing(pos, dir, 0.8, 3.2 + 1.3 * level, 2 + 1.5 * level, 0.22 + 0.05 * level)
-	if level >= 2 then
-		task.delay(0.045, function()
-			Fx.airRing(pos, dir, 0.6, 2.2 + level, 1.2 + level, 0.2 + 0.04 * level)
-		end)
 	end
 	Fx.focusLines(pos, 0.14 + 0.05 * level, 0.45 + 0.2 * level)
 end
@@ -1746,6 +1849,17 @@ function Fx.init(folder: Folder, camera: any)
 			return g
 		end)()
 	buildEmitters()
+	local host = Instance.new("Part")
+	host.Name = "FlipbookHost"
+	host.Anchored = true
+	host.CanCollide = false
+	host.CanQuery = false
+	host.CanTouch = false
+	host.Transparency = 1
+	host.Size = Vector3.one * 0.2
+	host.CFrame = CFrame.new()
+	host.Parent = fxFolder
+	flipHost = host
 	TexGen.warm()
 	RunService:BindToRenderStep("HollowCombatCamera", Enum.RenderPriority.Camera.Value + 1, cameraStep)
 	-- after the tendrils have moved this frame, so swooshes sample the fresh hook position
@@ -1761,6 +1875,14 @@ function Fx.init(folder: Folder, camera: any)
 		local slash = Instance.new("ImageLabel")
 		slash.Image = SLASH_SPRITE
 		table.insert(list, slash)
+		for _, sh in SHEETS do
+			local im = Instance.new("ImageLabel")
+			im.Image = sh.tex
+			table.insert(list, im)
+		end
+		local cr = Instance.new("ImageLabel")
+		cr.Image = CRACKS_TEX
+		table.insert(list, cr)
 		for _, def in MarrowLash.Sounds do
 			for _, id in def.ids do
 				local s = Instance.new("Sound")
