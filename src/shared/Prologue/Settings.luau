@@ -3,7 +3,9 @@
 -- Set workspace attribute "HollowSkipIntro" = true in Studio to skip the wake-up during other tests.
 local Settings = {}
 
-Settings.AUTO_START = true -- start the wake-up on a player's first spawn
+-- OFF while the game is being playtested (Aaron, Dec 18): players spawn straight into the city with no
+-- wake-up, no apartment spawn and no prologue fog. Everything is still here; set to true to bring it back.
+Settings.AUTO_START = false -- start the wake-up on a player's first spawn
 Settings.START_HUNGER = 72 -- the player wakes up already hungry
 Settings.NIGHT_CLOCK = 2.75 -- 02:45, local ClockTime while the prologue runs
 Settings.INTRO_TIMEOUT = 60 -- server advances to "Apartment" if the client never reports back
