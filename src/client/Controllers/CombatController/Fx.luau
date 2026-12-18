@@ -22,6 +22,12 @@ local TexGen = require(script.Parent:WaitForChild("TexGen"))
 
 local Fx = {}
 
+-- Stylised hit art (flash ball, spark needles, rings, cut sprites, flipbooks,
+-- focus lines, afterimages, crater). Off until it is redone to a standard the
+-- owner signs off; with it off a hit is: smear, victim flash, blood, sparks,
+-- hitstop, shake and sound.
+Fx.HIT_ART = false
+
 local COLORS = MarrowLash.Colors
 local TEX_SPARK = "rbxasset://textures/particles/sparkles_main.dds"
 local TEX_SMOKE = "rbxasset://textures/particles/smoke_main.dds"
@@ -800,6 +806,7 @@ type FlipOpts = {
 	glow: number?, -- LightEmission
 	alpha: number?,
 	upright: boolean?,
+	lit: number?, -- LightInfluence (0 = self-lit)
 }
 
 local function flipEmitter(sheet: Sheet, size: number, o: FlipOpts): ParticleEmitter
@@ -823,8 +830,9 @@ local function flipEmitter(sheet: Sheet, size: number, o: FlipOpts): ParticleEmi
 	e.Transparency = NumberSequence.new(o.alpha or 0)
 	e.Color = ColorSequence.new(o.tint or Color3.new(1, 1, 1))
 	e.LightEmission = o.glow or 0
-	e.LightInfluence = 0
-	e.Brightness = 1.4
+	-- cel art: no extra brightness, so bloom never washes the outlines out
+	e.LightInfluence = o.lit or 0
+	e.Brightness = 1
 	e.ZOffset = o.zoff or 0
 	e.LockedToPart = true
 	return e
@@ -869,13 +877,12 @@ local function hitFlipbooks(pos: Vector3, dir: Vector3, heavy: boolean)
 	local ang = screenAngle(pos, dir)
 	-- the sheet's crescent sweeps left to right over the contact point; turn it
 	-- so the sweep follows the swing on screen
-	flip("burst", front, if heavy then 12 else 7.5, { fps = 34, zoff = 2, rot = math.random(0, 360), glow = 0.15 })
-	flip("slash", front, if heavy then 14 else 9.5, { fps = 36, zoff = 2.5, rot = ang + math.random(-18, 18), glow = 0.2 })
-	flip("ring", front, if heavy then 10 else 6, { fps = 30, zoff = 1.5, alpha = 0.1 })
+	flip("burst", front, if heavy then 11 else 7, { fps = 34, zoff = 2, rot = math.random(0, 360) })
+	flip("slash", front, if heavy then 13 else 9, { fps = 36, zoff = 2.5, rot = ang + math.random(-18, 18) })
 	if heavy then
 		task.delay(0.05, function()
-			flip("slash", front, 18, { fps = 30, zoff = 2.6, rot = ang + 180 + math.random(-15, 15), alpha = 0.1, glow = 0.2 })
-			flip("ring", front, 16, { fps = 26, zoff = 1.4, alpha = 0.2 })
+			flip("slash", front, 16, { fps = 30, zoff = 2.6, rot = ang + 180 + math.random(-15, 15), alpha = 0.1 })
+			flip("ring", front, 13, { fps = 28, zoff = 1.4, alpha = 0.15 })
 		end)
 	end
 end
@@ -892,6 +899,7 @@ local function dustRing(ground: Vector3, radius: number, count: number)
 				rot = math.random(0, 360),
 				alpha = 0.1,
 				upright = true,
+				lit = 0.6, -- dust sits in the street light, it does not glow
 			})
 		end)
 	end
@@ -939,6 +947,9 @@ end
 local speedGui: ScreenGui? = nil
 local speedToken = 0
 function Fx.speedLines(duration: number)
+	if not Fx.HIT_ART then
+		return
+	end
 	local tex = TexGen.get("speedlines")
 	local lp = Players.LocalPlayer
 	local pg = lp and lp:FindFirstChildOfClass("PlayerGui")
@@ -1002,56 +1013,58 @@ end
 
 --- Contact flash + cut streak + ring + sparks. dir = attack direction (world, flat).
 function Fx.impact(pos: Vector3, dir: Vector3, heavy: boolean)
-	-- hot core: a brief white-hot pop. Neon loses its glow as it turns
-	-- transparent, so a slow fade reads as a grey disc; keep it small and quick
-	-- and let the point light carry the afterglow.
-	local core = flashPart(Enum.PartType.Ball, COLORS.hot, CFrame.new(pos), Vector3.one * 0.4)
-	local peak = if heavy then 1.9 else 1.25
-	local light = Instance.new("PointLight")
-	light.Color = COLORS.glow
-	light.Range = if heavy then 18 else 11
-	light.Brightness = 3
-	light.Shadows = false
-	light.Parent = core
-	animate(0.26, function(x)
-		local cx = span(x, 0, 0.5) -- the ball itself is done in ~0.13 s
-		core.Size = Vector3.one * (0.4 + (peak - 0.4) * easeOutExpo(cx))
-		core.Transparency = if cx >= 1 then 1 else 0.05 + 0.95 * easeInQuad(cx)
-		core.Color = COLORS.hot:Lerp(COLORS.glow, cx)
-		light.Brightness = 3 * (1 - easeOutCubic(x))
-	end, function()
-		core:Destroy()
-	end)
-
-	-- spark needles: thin neon spikes that shoot out of the contact point into a
-	-- cone along the swing, then thin to hairlines. They start just off the
-	-- centre and only fan forward, so with the ring they read as a spray, not a
-	-- symbol. Each needle stretches out first, then its back end catches up.
 	local fwd = if dir.Magnitude > 1e-3 then dir.Unit else Vector3.zAxis
-	local needleCount = if heavy then 9 else 6
-	for k = 1, needleCount do
-		local spread = Vector3.new(math.random() - 0.5, math.random() - 0.35, math.random() - 0.5) * 1.9
-		local d = (fwd + spread).Unit
-		if k == 1 then
-			d = (fwd + Vector3.new(0, 0.15, 0)).Unit -- one long needle straight along the hit
-		end
-		local len = (if heavy then 5 else 3.4) * (0.55 + 0.45 * math.random()) * (if k == 1 then 1.4 else 1)
-		local th0 = (if heavy then 0.1 else 0.065) * (0.7 + 0.6 * math.random())
-		local needle = flashPart(Enum.PartType.Block, if k % 3 == 0 then COLORS.glow else COLORS.hot, CFrame.new(pos), Vector3.new(th0, th0, 0.1))
-		local delay = math.random() * 0.025
-		local dur = 0.16 + math.random() * 0.07
-		animate(dur + delay, function(_, age)
-			local x = math.clamp((age - delay) / dur, 0, 1)
-			local head = 0.25 + len * easeOutExpo(x)
-			local tail = 0.25 + len * easeOutCubic(span(x, 0.2, 1)) * 0.92
-			local l = math.max(head - tail, 0.05)
-			local th = th0 * (1 - easeInQuad(x)) + 0.01
-			needle.Size = Vector3.new(th, th, l)
-			needle.CFrame = CFrame.lookAt(pos + d * ((head + tail) * 0.5), pos + d * (head + 1))
-			needle.Transparency = if age < delay then 1 else 0.05 + 0.9 * easeInQuad(span(x, 0.35, 1))
+	if Fx.HIT_ART then
+		-- hot core: a brief white-hot pop. Neon loses its glow as it turns
+		-- transparent, so a slow fade reads as a grey disc; keep it small and quick
+		-- and let the point light carry the afterglow.
+		local core = flashPart(Enum.PartType.Ball, COLORS.hot, CFrame.new(pos), Vector3.one * 0.4)
+		local peak = if heavy then 1.9 else 1.25
+		local light = Instance.new("PointLight")
+		light.Color = COLORS.glow
+		light.Range = if heavy then 18 else 11
+		light.Brightness = 3
+		light.Shadows = false
+		light.Parent = core
+		animate(0.26, function(x)
+			local cx = span(x, 0, 0.5) -- the ball itself is done in ~0.13 s
+			core.Size = Vector3.one * (0.4 + (peak - 0.4) * easeOutExpo(cx))
+			core.Transparency = if cx >= 1 then 1 else 0.05 + 0.95 * easeInQuad(cx)
+			core.Color = COLORS.hot:Lerp(COLORS.glow, cx)
+			light.Brightness = 3 * (1 - easeOutCubic(x))
 		end, function()
-			needle:Destroy()
+			core:Destroy()
 		end)
+
+		-- spark needles: thin neon spikes that shoot out of the contact point into a
+		-- cone along the swing, then thin to hairlines. They start just off the
+		-- centre and only fan forward, so with the ring they read as a spray, not a
+		-- symbol. Each needle stretches out first, then its back end catches up.
+		local needleCount = if heavy then 9 else 6
+		for k = 1, needleCount do
+			local spread = Vector3.new(math.random() - 0.5, math.random() - 0.35, math.random() - 0.5) * 1.9
+			local d = (fwd + spread).Unit
+			if k == 1 then
+				d = (fwd + Vector3.new(0, 0.15, 0)).Unit -- one long needle straight along the hit
+			end
+			local len = (if heavy then 5 else 3.4) * (0.55 + 0.45 * math.random()) * (if k == 1 then 1.4 else 1)
+			local th0 = (if heavy then 0.1 else 0.065) * (0.7 + 0.6 * math.random())
+			local needle = flashPart(Enum.PartType.Block, if k % 3 == 0 then COLORS.glow else COLORS.hot, CFrame.new(pos), Vector3.new(th0, th0, 0.1))
+			local delay = math.random() * 0.025
+			local dur = 0.16 + math.random() * 0.07
+			animate(dur + delay, function(_, age)
+				local x = math.clamp((age - delay) / dur, 0, 1)
+				local head = 0.25 + len * easeOutExpo(x)
+				local tail = 0.25 + len * easeOutCubic(span(x, 0.2, 1)) * 0.92
+				local l = math.max(head - tail, 0.05)
+				local th = th0 * (1 - easeInQuad(x)) + 0.01
+				needle.Size = Vector3.new(th, th, l)
+				needle.CFrame = CFrame.lookAt(pos + d * ((head + tail) * 0.5), pos + d * (head + 1))
+				needle.Transparency = if age < delay then 1 else 0.05 + 0.9 * easeInQuad(span(x, 0.35, 1))
+			end, function()
+				needle:Destroy()
+			end)
+		end
 	end
 
 	-- blood fan: a few droplets thrown along the hit, arcing under gravity and
@@ -1076,9 +1089,11 @@ function Fx.impact(pos: Vector3, dir: Vector3, heavy: boolean)
 		end)
 	end
 
-	Fx.ringBurst(pos, 0.4, if heavy then 4.2 else 2.8, if heavy then 0.32 else 0.24, if heavy then 0.22 else 0.14, COLORS.glow)
-	hitSprites(pos, dir, heavy)
-	hitFlipbooks(pos, dir, heavy)
+	if Fx.HIT_ART then
+		Fx.ringBurst(pos, 0.4, if heavy then 4.2 else 2.8, if heavy then 0.32 else 0.24, if heavy then 0.22 else 0.14, COLORS.glow)
+		hitSprites(pos, dir, heavy)
+		hitFlipbooks(pos, dir, heavy)
+	end
 	emitAt("Sparks", pos, if heavy then 26 else 14, dir)
 	emitAt("Ichor", pos, if heavy then 12 else 6, dir + Vector3.new(0, 0.6, 0))
 end
@@ -1097,16 +1112,18 @@ function Fx.slam(pos: Vector3)
 		groundMat = hit.Material
 	end
 
-	local ring = flashPart(Enum.PartType.Cylinder, COLORS.glow, CFrame.new(ground + Vector3.new(0, 0.15, 0)) * CFrame.Angles(0, 0, math.pi / 2), Vector3.new(0.15, 2, 2))
-	ring.Transparency = 0.15
-	tween(ring, 0.35, { Size = Vector3.new(0.05, 22, 22), Transparency = 1 })
-	Debris:AddItem(ring, 0.4)
+	if Fx.HIT_ART then
+		local ring = flashPart(Enum.PartType.Cylinder, COLORS.glow, CFrame.new(ground + Vector3.new(0, 0.15, 0)) * CFrame.Angles(0, 0, math.pi / 2), Vector3.new(0.15, 2, 2))
+		ring.Transparency = 0.15
+		tween(ring, 0.35, { Size = Vector3.new(0.05, 22, 22), Transparency = 1 })
+		Debris:AddItem(ring, 0.4)
 
-	local inner = flashPart(Enum.PartType.Cylinder, COLORS.hot, CFrame.new(ground + Vector3.new(0, 0.2, 0)) * CFrame.Angles(0, 0, math.pi / 2), Vector3.new(0.1, 1, 1))
-	tween(inner, 0.18, { Size = Vector3.new(0.05, 9, 9), Transparency = 1 })
-	Debris:AddItem(inner, 0.2)
+		local inner = flashPart(Enum.PartType.Cylinder, COLORS.hot, CFrame.new(ground + Vector3.new(0, 0.2, 0)) * CFrame.Angles(0, 0, math.pi / 2), Vector3.new(0.1, 1, 1))
+		tween(inner, 0.18, { Size = Vector3.new(0.05, 9, 9), Transparency = 1 })
+		Debris:AddItem(inner, 0.2)
 
-	Fx.crater(pos, 3.6, 11)
+		Fx.crater(pos, 3.6, 11)
+	end
 	emitAt("Dust", ground + Vector3.new(0, 0.5, 0), 14, Vector3.new(0, 1, 0))
 
 	-- debris chunks from the ground surface
@@ -1534,6 +1551,9 @@ end
 --- (ForceField material, so only the rims glow) that hangs where they were and
 --- dissolves, so a dash reads as a blur of speed instead of a solid block.
 function Fx.afterimage(model: Model, life: number)
+	if not Fx.HIT_ART then
+		return
+	end
 	local ghosts: { BasePart } = {}
 	for _, d in model:GetDescendants() do
 		if d:IsA("BasePart") and d.Name ~= "HumanoidRootPart" and d.Transparency < 0.9 then
@@ -1766,7 +1786,7 @@ local function bloomKick(level: number)
 	popToken += 1
 	local token = popToken
 	bloom.Enabled = true
-	local peak = 0.25 + 0.2 * level
+	local peak = 0.08 + 0.06 * level
 	animate(0.14 + 0.05 * level, function(x)
 		if popToken == token then
 			bloom.Intensity = peak * (1 - easeOutCubic(x))
@@ -1782,6 +1802,9 @@ end
 --- a bloom kick. The hit art itself is the flipbooks in Fx.impact. Colour
 --- impact frames are off by default (Fx.IMPACT_FRAMES).
 function Fx.pop(pos: Vector3, dir: Vector3, level: number, models: { Model })
+	if not Fx.HIT_ART then
+		return
+	end
 	if Fx.IMPACT_FRAMES then
 		Fx.impactFrame(level, models)
 	else

@@ -197,3 +197,15 @@ Cut line through the victim with the broken ring:
 ![[kagune_pop2_cutline.jpg]]
 Finisher crater with crimson cracks (here it landed on the edge of the median):
 ![[kagune_pop2_crater.jpg]]
+
+## Hit art stripped back (Dec 18, evening)
+
+Aaron's verdict on every stylised hit layer so far (impact frames, world-space cut line and air rings, then our own cel flipbooks): it looked worse than nothing. All of it is now behind **`Fx.HIT_ART = false`** in `Fx.luau`, with the code kept for reference.
+
+With it off a hit is only: the hook-following smear, the white-then-crimson flash on the victim, blood droplets, built-in spark and ichor particles, hitstop, overshoot poses, camera shake and FOV punch, sound and damage numbers. The finisher keeps its dust and physical road chunks.
+
+What we learned:
+- Screen-wide colour frames read as a filter, not a hit.
+- Thin neon parts read as cardboard or glowing slats, never as air.
+- Procedurally drawn cel sheets (`assets/vfx/make_marrow_vfx.py`, published as Roblox images 78451027963438 burst, 107960715331185 slash, 85280985160933 smoke, 112294481558731 ring, 107616737019914 cracks) came out flat and clip-art-like. Bloom washed them white.
+- Re-adding hit art needs real hand-painted VFX textures (ForgeGUI generation credits, or an artist), judged one layer at a time in normal-speed play, not slow motion.
