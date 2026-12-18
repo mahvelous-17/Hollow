@@ -105,3 +105,37 @@ Also synced the friend's `TendrilV3Preview` experiment from Studio into the repo
 
 ![[kagune_r3_hooks.jpg]]
 ![[kagune_r3_strike.jpg]]
+
+## Realism pass 4 + smooth M1 VFX (Dec 18)
+
+Feedback: the M1 effects looked choppy, "an image appearing" instead of flowing. What was choppy and what replaced it:
+
+- **Stamped slash image → hook-following smear (`Fx.swoosh`).** The old `slashArc` dropped a flat crescent sprite in front of the player. Now every swinging hook draws its own smear along its real path. The smear:
+  - samples the hook tip every frame and smooths the path with Catmull-Rom curves;
+  - is drawn as one strip of Beams that share their points, so it is a single surface with no plate seams. Each point is turned to face the camera, and its width is capped on tight bends so the inside edge never folds over;
+  - has three layers: a faint wide halo, the crimson body, and a thin white-hot core;
+  - is crescent shaped: a sharp point at the hook, fattest just behind it, then a long fading tail;
+  - takes its width and opacity from the hook's real speed, so it unrolls out of the fast part of the swing and melts away as the hook slows;
+  - stays thin until it is at least four widths long, so it never pops in as a disc.
+- **Impact.** Nothing pops in and holds any more; everything eases on its own curve.
+  - A short white-hot flash (about 0.13 s), with a point light carrying the afterglow.
+  - Thin spark needles shoot out in a cone along the hit. Each one stretches out, then its tail catches up.
+  - A broken shock ring of uneven arcs replaces the clean circle, which read as a "no" sign.
+  - A small fan of blood droplets arcs under gravity.
+  - The ForgeGUI cut sprite and the star burst now ease open, slide with the swing, and fade, with a delayed ghost copy behind them.
+- **Retired:**
+  - the flesh `Trail` on the hook tip, which bunched into red blobs at swing speed;
+  - the stepped wisp-flame billboards, which read as blobs on the hooks. Set `WISP_AURA = true` in `Tendrils` to bring them back.
+- **Kagune realism:**
+  - a blood burst when the kagune erupts from the back;
+  - 12 droplets per tendril (was 6);
+  - small idle muscle twitches between strikes;
+  - a shudder through the tendril during hit-stop;
+  - the fallback hooks now run red → bone → black, like the mesh hooks.
+
+Everything is driven by one `HollowCombatFx` render step that runs after the tendrils move, so the smear always lines up with the hook on the same frame. None of it needs EditableImage, so it all works in play today.
+
+![[kagune_r4_smear.jpg]]
+![[kagune_r4_impact.jpg]]
+![[kagune_r4_sweep.jpg]]
+![[kagune_r4_blood.jpg]]

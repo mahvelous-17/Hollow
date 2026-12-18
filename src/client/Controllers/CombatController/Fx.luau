@@ -181,6 +181,368 @@ local function tween(inst: Instance, t: number, props: { [string]: any }, style:
 end
 
 
+-- --------------------------------------------------------------- smooth animation
+-- Every effect below is driven per rendered frame with easing curves instead of
+-- a couple of short tweens, so nothing pops in or snaps between states.
+type Anim = { t0: number, dur: number, step: (number, number) -> (), done: (() -> ())? }
+local anims: { Anim } = {}
+
+local function animate(dur: number, step: (number, number) -> (), done: (() -> ())?)
+	table.insert(anims, { t0 = os.clock(), dur = dur, step = step, done = done })
+	step(0, 0)
+end
+
+local function easeOutCubic(x: number): number
+	return 1 - (1 - x) ^ 3
+end
+local function easeOutExpo(x: number): number
+	return if x >= 1 then 1 else 1 - 2 ^ (-10 * x)
+end
+local function easeOutBack(x: number): number
+	local c1, c3 = 1.70158, 2.70158
+	return 1 + c3 * (x - 1) ^ 3 + c1 * (x - 1) ^ 2
+end
+local function easeInQuad(x: number): number
+	return x * x
+end
+--- 0..1 position of `x` inside [a, b], clamped.
+local function span(x: number, a: number, b: number): number
+	return math.clamp((x - a) / (b - a), 0, 1)
+end
+
+local function stepAnims()
+	local now = os.clock()
+	local i = 1
+	while i <= #anims do
+		local a = anims[i]
+		local age = now - a.t0
+		local x = math.clamp(age / a.dur, 0, 1)
+		local ok, err = pcall(a.step, x, age)
+		if not ok then
+			warn("[Hollow fx]", err)
+			x = 1
+		end
+		if x >= 1 then
+			table.remove(anims, i)
+			if a.done then
+				a.done()
+			end
+		else
+			i += 1
+		end
+	end
+end
+
+local function neonPart(color: Color3): Part
+	local p = Instance.new("Part")
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.CastShadow = false
+	p.Material = Enum.Material.Neon
+	p.Color = color
+	p.Size = Vector3.new(0.1, 0.1, 0.1)
+	return p
+end
+
+-- --------------------------------------------------------------- swoosh ribbons
+-- A crescent smear that follows the real path of the kagune hook: sharp at the
+-- leading point, fattest just behind it, thinning to nothing at the tail.
+-- Drawn as a chain of Beams that share their end attachments. Each shared point
+-- is oriented once per frame (tangent along the path, width across the path
+-- and the view ray), so neighbouring beams meet edge to edge: one continuous
+-- surface with no plate seams, overlaps or sawtooth on tight curves. Width,
+-- colour and fade blend smoothly along it. Three layers sit on the same
+-- points: a wide faint halo, the crimson body and a thin white-hot core.
+-- Samples are Catmull-Rom subdivided, so a 5-stud-per-frame swing still bends
+-- in a clean curve instead of a polyline.
+local SWOOSH_LIFE = 0.2
+local SUBDIV = 4
+local SWOOSH_PTS = 64
+
+type RibbonLayer = { beams: { Beam }, life: number, widthMul: number, kind: string }
+type Swoosh = {
+	model: Model,
+	side: string,
+	getTip: (Model, string) -> Vector3?,
+	untilT: number,
+	width: number,
+	samples: { { p: Vector3, t: number, spd: number } },
+	host: Part,
+	atts: { Attachment },
+	layers: { RibbonLayer },
+	maxW: { number },
+}
+local swooshes: { Swoosh } = {}
+
+local function catmull(p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3, t: number): Vector3
+	local t2, t3 = t * t, t * t * t
+	return 0.5 * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3)
+end
+
+local function ribbonBeams(host: Part, atts: { Attachment }, brightness: number): { Beam }
+	local beams = {}
+	for i = 1, SWOOSH_PTS - 1 do
+		local b = Instance.new("Beam")
+		b.Attachment0 = atts[i]
+		b.Attachment1 = atts[i + 1]
+		b.FaceCamera = false -- width follows each shared point's SecondaryAxis, so joints meet edge to edge
+		b.Segments = 1
+		b.LightEmission = 1
+		b.LightInfluence = 0
+		b.Brightness = brightness
+		b.Enabled = false
+		b.Parent = host
+		beams[i] = b
+	end
+	return beams
+end
+
+--- Ribbon that follows `getTip(model, side)` for `duration` seconds.
+function Fx.swoosh(model: Model, side: string, getTip: (Model, string) -> Vector3?, duration: number, heavy: boolean)
+	local host = Instance.new("Part")
+	host.Name = "Swoosh"
+	host.Anchored = true
+	host.CanCollide = false
+	host.CanQuery = false
+	host.CanTouch = false
+	host.CastShadow = false
+	host.Transparency = 1
+	host.Size = Vector3.new(0.1, 0.1, 0.1)
+	host.CFrame = CFrame.identity -- attachment Position == world position
+	local atts = {}
+	for i = 1, SWOOSH_PTS do
+		local a = Instance.new("Attachment")
+		a.Parent = host
+		atts[i] = a
+	end
+	local sw: Swoosh = {
+		model = model,
+		side = side,
+		getTip = getTip,
+		untilT = os.clock() + duration,
+		width = if heavy then 1.6 else 1.1,
+		samples = {},
+		host = host,
+		atts = atts,
+		maxW = table.create(SWOOSH_PTS, math.huge),
+		layers = {
+			{ beams = ribbonBeams(host, atts, 1.2), life = SWOOSH_LIFE * 1.15, widthMul = 1.75, kind = "halo" },
+			{ beams = ribbonBeams(host, atts, 2), life = SWOOSH_LIFE, widthMul = 1, kind = "body" },
+			{ beams = ribbonBeams(host, atts, 3), life = SWOOSH_LIFE * 0.55, widthMul = 0.3, kind = "core" },
+		},
+	}
+	host.Parent = fxFolder
+	table.insert(swooshes, sw)
+end
+
+-- crescent profile along the ribbon: sharp point, belly just behind it, long thin tail
+local function ribbonWidth(u: number): number
+	if u >= 1 then
+		return 0
+	end
+	return math.min(1, u / 0.1) ^ 0.6 * (1 - u) ^ 1.3
+end
+
+local function ribbonAlpha(kind: string, u: number): number
+	if u >= 1 then
+		return 1
+	end
+	if kind == "core" then
+		return 0.05 + 0.95 * u ^ 1.1
+	elseif kind == "halo" then
+		return 0.72 + 0.28 * u ^ 0.8
+	end
+	return 0.12 + 0.88 * u ^ 1.5
+end
+
+local function ribbonColor(kind: string, u: number): Color3
+	if kind == "core" then
+		return Color3.new(1, 1, 1):Lerp(COLORS.hot, math.min(u * 2, 1))
+	elseif kind == "halo" then
+		return COLORS.glow:Lerp(COLORS.sinew, u)
+	end
+	return COLORS.hot:Lerp(COLORS.glow, math.min(u * 3, 1)):Lerp(COLORS.sinew, math.max(u - 0.4, 0) / 0.6)
+end
+
+-- the smear only exists where the hook is really moving: width and opacity
+-- grow with tip speed (studs/s), so it unrolls out of the swing and melts away
+-- as the hook slows instead of bunching up into a blob at slow tips
+local function speedWeight(spd: number): number
+	local x = math.clamp((spd - 12) / 38, 0, 1)
+	return x * x * (3 - 2 * x)
+end
+
+local function drawRibbon(sw: Swoosh, pts: { { p: Vector3, age: number, spd: number } }, camPos: Vector3)
+	local n = math.min(#pts, SWOOSH_PTS)
+	local lastAcross = Vector3.xAxis
+	local maxW = sw.maxW
+	for k = 1, n do
+		local p = pts[k].p
+		local tangent = pts[math.min(k + 1, n)].p - pts[math.max(k - 1, 1)].p
+		if tangent.Magnitude < 1e-4 then
+			tangent = Vector3.yAxis
+		end
+		tangent = tangent.Unit
+		local across = tangent:Cross(camPos - p)
+		if across.Magnitude < 1e-4 then
+			across = lastAcross
+		else
+			across = across.Unit
+			-- keep the side consistent so the strip never flips inside out
+			if across:Dot(lastAcross) < 0 and k > 1 then
+				across = -across
+			end
+		end
+		lastAcross = across
+		sw.atts[k].CFrame = CFrame.fromMatrix(p, tangent, across)
+		-- on a bend tighter than half the ribbon, the inner edge would fold back
+		-- over itself (white teeth). Cap the width at the local bend radius.
+		maxW[k] = math.huge
+		if k > 1 and k < n then
+			local a = pts[k].p - pts[k - 1].p
+			local b = pts[k + 1].p - pts[k].p
+			local la, lb = a.Magnitude, b.Magnitude
+			if la > 1e-4 and lb > 1e-4 then
+				local turn = math.acos(math.clamp(a:Dot(b) / (la * lb), -1, 1))
+				if turn > 1e-3 then
+					maxW[k] = 1.6 * ((la + lb) * 0.5) / turn
+				end
+			end
+		end
+	end
+	-- a ribbon can't be wider than it is long: while the smear is still only a
+	-- frame or two long, keep it thin so it never pops in as a disc at the hook
+	local length = 0
+	for k = 2, n do
+		length += (pts[k].p - pts[k - 1].p).Magnitude
+	end
+	local grow = math.clamp(length / (sw.width * 4), 0, 1)
+	for _, layer in sw.layers do
+		local w = sw.width * layer.widthMul * grow
+		for k = 1, SWOOSH_PTS - 1 do
+			local beam = layer.beams[k]
+			if k < n then
+				local ua = pts[k].age / layer.life
+				local ub = pts[k + 1].age / layer.life
+				local sa, sb = speedWeight(pts[k].spd), speedWeight(pts[k + 1].spd)
+				if ua >= 1 or (sa <= 0 and sb <= 0) then
+					beam.Enabled = false
+				else
+					beam.Width0 = math.clamp(w * ribbonWidth(ua) * sa, 0.01, maxW[k])
+					beam.Width1 = math.clamp(w * ribbonWidth(ub) * sb, 0.01, maxW[k + 1])
+					beam.Transparency = NumberSequence.new(
+						1 - (1 - ribbonAlpha(layer.kind, ua)) * math.sqrt(sa),
+						1 - (1 - ribbonAlpha(layer.kind, ub)) * math.sqrt(sb)
+					)
+					beam.Color = ColorSequence.new(ribbonColor(layer.kind, ua), ribbonColor(layer.kind, ub))
+					beam.Enabled = true
+				end
+			elseif beam.Enabled then
+				beam.Enabled = false
+			end
+		end
+	end
+end
+
+local function stepSwooshes()
+	local now = os.clock()
+	local cam = Workspace.CurrentCamera
+	local camPos = if cam then cam.CFrame.Position else Vector3.zero
+	local i = 1
+	while i <= #swooshes do
+		local sw = swooshes[i]
+		if now < sw.untilT and sw.model.Parent then
+			local tip = sw.getTip(sw.model, sw.side)
+			if tip then
+				local last = sw.samples[#sw.samples]
+				if not last then
+					table.insert(sw.samples, { p = tip, t = now, spd = 0 })
+				elseif (last.p - tip).Magnitude > 0.03 then
+					local raw = (tip - last.p).Magnitude / math.max(now - last.t, 1 / 240)
+					-- light smoothing so one jittery frame does not pinch the ribbon
+					table.insert(sw.samples, { p = tip, t = now, spd = last.spd * 0.35 + raw * 0.65 })
+				end
+			end
+		end
+		-- drop samples older than the longest layer
+		while #sw.samples > 0 and now - sw.samples[1].t > SWOOSH_LIFE * 1.15 do
+			table.remove(sw.samples, 1)
+		end
+		local s = sw.samples
+		if #s == 0 and now >= sw.untilT then
+			sw.host:Destroy()
+			table.remove(swooshes, i)
+		else
+			-- head first, subdivided
+			local pts = {}
+			for k = #s, 1, -1 do
+				local p1 = s[k]
+				table.insert(pts, { p = p1.p, age = now - p1.t, spd = p1.spd })
+				if k > 1 then
+					local p0 = s[math.min(k + 1, #s)]
+					local p2 = s[k - 1]
+					local p3 = s[math.max(k - 2, 1)]
+					for d = 1, SUBDIV - 1 do
+						local f = d / SUBDIV
+						table.insert(pts, {
+							p = catmull(p0.p, p1.p, p2.p, p3.p, f),
+							age = (now - p1.t) + ((now - p2.t) - (now - p1.t)) * f,
+							spd = p1.spd + (p2.spd - p1.spd) * f,
+						})
+					end
+				end
+			end
+			drawRibbon(sw, pts, camPos)
+			i += 1
+		end
+	end
+end
+
+-- --------------------------------------------------------------- ring burst
+--- Thin neon ring that expands and dissolves, facing the camera. Built from arc
+--- segments, so it needs no texture.
+function Fx.ringBurst(pos: Vector3, r0: number, r1: number, dur: number, thickness: number, color: Color3)
+	local N = 18
+	local segs = {}
+	for i = 1, N do
+		local p = neonPart(color)
+		p.Parent = fxFolder
+		segs[i] = p
+	end
+	local cam = Workspace.CurrentCamera
+	local facing = if cam then (cam.CFrame.Position - pos).Unit else Vector3.zAxis
+	local basis = CFrame.lookAt(pos, pos + facing)
+	local spin = (math.random() - 0.5) * 0.6
+	-- a shock ring is never a clean circle: drop a few arcs and vary the rest,
+	-- so it reads as a pressure wave rather than a target symbol
+	local weight = {}
+	for i = 1, N do
+		weight[i] = if math.random() < 0.22 then 0 else 0.55 + 0.45 * math.random()
+	end
+	animate(dur, function(x)
+		local r = r0 + (r1 - r0) * easeOutExpo(x)
+		local th = thickness * (1 - easeInQuad(x)) + 0.02
+		local tr = 0.1 + 0.9 * easeInQuad(x)
+		local rot = spin * x
+		for i, p in segs do
+			local a0 = (i - 1) / N * math.pi * 2 + rot
+			local a1 = i / N * math.pi * 2 + rot
+			local am = (a0 + a1) * 0.5
+			local chord = 2 * r * math.sin((a1 - a0) / 2)
+			p.Size = Vector3.new(chord + th * 0.5, th * weight[i] + 0.005, 0.03)
+			p.Transparency = if weight[i] == 0 then 1 else tr
+			p.CFrame = basis * CFrame.Angles(0, 0, am + math.pi / 2) * CFrame.new(0, -r, 0)
+		end
+	end, function()
+		for _, p in segs do
+			p:Destroy()
+		end
+	end)
+end
+
+
 -- --------------------------------------------------------------- anime sprites
 --- Flat sprite on an invisible plane; visible from both sides. Returns the part
 --- (resize it to scale the sprite) and its two image labels.
@@ -253,19 +615,21 @@ function Fx.slashArc(origin: CFrame, roll: number, radius: number, mirror: boole
 		grad.Rotation = if mirror then 180 else 0
 		grad.Offset = Vector2.new(-1, 0)
 		grad.Parent = img
-		tween(grad, 0.08, { Offset = Vector2.new(1, 0) }, Enum.EasingStyle.Sine)
+		tween(grad, 0.13, { Offset = Vector2.new(1, 0) }, Enum.EasingStyle.Quart)
 	end
-	task.delay(0.1, function()
-		tween(p, 0.2, { Size = Vector3.new(radius * 2.2, 0.05, radius * 2.2) })
+	task.delay(0.12, function()
+		tween(p, 0.26, { Size = Vector3.new(radius * 2.25, 0.05, radius * 2.25) }, Enum.EasingStyle.Sine)
 		for _, img in imgs do
-			tween(img, 0.2, { ImageTransparency = 1 })
+			tween(img, 0.26, { ImageTransparency = 1 }, Enum.EasingStyle.Sine)
 		end
 	end)
-	Debris:AddItem(p, 0.35)
+	Debris:AddItem(p, 0.42)
 end
 
---- Star burst + cut sprite at the contact point (drawn over the victim for 2-3 frames).
-local function hitSprites(pos: Vector3, heavy: boolean)
+--- Star burst + cut sprite at the contact point. Everything eases in over a few
+--- frames, drifts with the swing and dissolves; a ghost copy trails the cut so
+--- it reads as motion, not a stamped image.
+local function hitSprites(pos: Vector3, dir: Vector3, heavy: boolean)
 	local burst = TexGen.get("hitburst")
 	if burst then
 		local a, bb = billboard(pos, if heavy then 9 else 6, true)
@@ -273,32 +637,57 @@ local function hitSprites(pos: Vector3, heavy: boolean)
 		img.BackgroundTransparency = 1
 		img.AnchorPoint = Vector2.new(0.5, 0.5)
 		img.Position = UDim2.fromScale(0.5, 0.5)
-		img.Size = UDim2.fromScale(0.35, 0.35)
-		img.Rotation = math.random(0, 359)
 		img.ImageContent = burst
 		img.Parent = bb
-		tween(img, 0.06, { Size = UDim2.fromScale(1, 1), Rotation = img.Rotation + 25 }, Enum.EasingStyle.Back)
-		task.delay(0.09, function()
-			tween(img, 0.13, { ImageTransparency = 1, Size = UDim2.fromScale(1.15, 1.15) })
+		local rot0 = math.random(0, 359)
+		animate(0.3, function(x)
+			local grow = easeOutBack(span(x, 0, 0.3))
+			local s2 = 0.3 + 0.75 * grow + 0.15 * span(x, 0.3, 1)
+			img.Size = UDim2.fromScale(s2, s2)
+			img.Rotation = rot0 + 40 * easeOutCubic(x)
+			img.ImageTransparency = easeInQuad(span(x, 0.25, 1))
+		end, function()
+			a:Destroy()
 		end)
-		Debris:AddItem(a, 0.3)
 	end
-	-- the ForgeGUI cut: snaps wide across the contact point
-	local a2, bb2 = billboard(pos, if heavy then 11 else 7.5, true)
-	local cut = Instance.new("ImageLabel")
-	cut.BackgroundTransparency = 1
-	cut.AnchorPoint = Vector2.new(0.5, 0.5)
-	cut.Position = UDim2.fromScale(0.5, 0.5)
-	cut.Size = UDim2.fromScale(0.15, 0.9)
-	cut.Rotation = math.random(-40, 40)
-	cut.Image = SLASH_SPRITE
-	cut.ImageColor3 = Color3.new(1, 1, 1)
-	cut.Parent = bb2
-	tween(cut, 0.05, { Size = UDim2.fromScale(1.1, 1) })
-	task.delay(0.08, function()
-		tween(cut, 0.14, { ImageTransparency = 1, Size = UDim2.fromScale(1.2, 0.4) })
-	end)
-	Debris:AddItem(a2, 0.3)
+	-- the ForgeGUI cut: opens across the contact point, slides with the swing,
+	-- then thins out. A fainter, wider ghost follows 2 frames behind.
+	local cam = Workspace.CurrentCamera
+	local screenDir = Vector2.new(1, 0)
+	if cam then
+		local a2 = cam:WorldToViewportPoint(pos)
+		local b2 = cam:WorldToViewportPoint(pos + dir)
+		local d2 = Vector2.new(b2.X - a2.X, b2.Y - a2.Y)
+		if d2.Magnitude > 1e-3 then
+			screenDir = d2.Unit
+		end
+	end
+	local baseRot = math.deg(math.atan2(screenDir.Y, screenDir.X)) + math.random(-25, 25)
+	for layer = 1, 2 do
+		local ghost = layer == 2
+		local size = (if heavy then 11 else 7.5) * (if ghost then 1.25 else 1)
+		local att, bb2 = billboard(pos, size, true)
+		local cut = Instance.new("ImageLabel")
+		cut.BackgroundTransparency = 1
+		cut.AnchorPoint = Vector2.new(0.5, 0.5)
+		cut.Image = SLASH_SPRITE
+		cut.ImageColor3 = if ghost then COLORS.glow else Color3.new(1, 1, 1)
+		cut.Parent = bb2
+		local delay = if ghost then 0.03 else 0
+		local alpha0 = if ghost then 0.55 else 0
+		animate(0.32 + delay, function(_, age)
+			local t = math.max(age - delay, 0)
+			local open = easeOutExpo(span(t, 0, 0.09))
+			local fade = span(t, 0.1, 0.32)
+			local slide = easeOutCubic(span(t, 0, 0.32)) * 0.12
+			cut.Size = UDim2.fromScale(0.1 + 1.0 * open + 0.15 * fade, 0.9 * (1 - 0.65 * easeInQuad(fade)))
+			cut.Position = UDim2.fromScale(0.5 + screenDir.X * slide, 0.5 + screenDir.Y * slide)
+			cut.Rotation = baseRot + 6 * easeOutCubic(span(t, 0, 0.32))
+			cut.ImageTransparency = if t <= 0 then 1 else alpha0 + (1 - alpha0) * easeInQuad(fade)
+		end, function()
+			att:Destroy()
+		end)
+	end
 end
 
 --- Expanding shock ring on a plane whose normal is `normal`.
@@ -380,37 +769,86 @@ function Fx.speedLines(duration: number)
 	end)
 end
 
---- Contact flash + cut streak + sparks. dir = attack direction (world, flat).
+--- Contact flash + cut streak + ring + sparks. dir = attack direction (world, flat).
 function Fx.impact(pos: Vector3, dir: Vector3, heavy: boolean)
-	local core = flashPart(Enum.PartType.Ball, COLORS.hot, CFrame.new(pos), Vector3.one * 0.6)
-	tween(core, 0.12, { Size = Vector3.one * (if heavy then 4.2 else 2.6), Transparency = 1 })
-	Debris:AddItem(core, 0.15)
-
-	-- the cut: a thin neon streak across the body, perpendicular to the swing
-	local side = dir:Cross(Vector3.new(0, 1, 0))
-	if side.Magnitude < 1e-3 then
-		side = Vector3.new(1, 0, 0)
-	end
-	local tilt = (math.random() - 0.5) * 1.6
-	local streakCF = CFrame.lookAt(pos, pos + side.Unit) * CFrame.Angles(0, 0, tilt)
-	local streak = flashPart(Enum.PartType.Block, COLORS.glow, streakCF, Vector3.new(0.12, 0.12, 0.5))
-	tween(streak, 0.1, { Size = Vector3.new(0.18, 0.06, if heavy then 9 else 6.5) })
-	task.delay(0.08, function()
-		tween(streak, 0.14, { Transparency = 1, Size = Vector3.new(0.02, 0.02, if heavy then 10 else 7) })
-	end)
-	Debris:AddItem(streak, 0.3)
-
-	hitSprites(pos, heavy)
-	emitAt("Sparks", pos, if heavy then 26 else 14, dir)
-	emitAt("Ichor", pos, if heavy then 12 else 6, dir + Vector3.new(0, 0.6, 0))
-
+	-- hot core: a brief white-hot pop. Neon loses its glow as it turns
+	-- transparent, so a slow fade reads as a grey disc; keep it small and quick
+	-- and let the point light carry the afterglow.
+	local core = flashPart(Enum.PartType.Ball, COLORS.hot, CFrame.new(pos), Vector3.one * 0.4)
+	local peak = if heavy then 1.9 else 1.25
 	local light = Instance.new("PointLight")
 	light.Color = COLORS.glow
 	light.Range = if heavy then 18 else 11
 	light.Brightness = 3
 	light.Shadows = false
 	light.Parent = core
-	tween(light, 0.12, { Brightness = 0 })
+	animate(0.26, function(x)
+		local cx = span(x, 0, 0.5) -- the ball itself is done in ~0.13 s
+		core.Size = Vector3.one * (0.4 + (peak - 0.4) * easeOutExpo(cx))
+		core.Transparency = if cx >= 1 then 1 else 0.05 + 0.95 * easeInQuad(cx)
+		core.Color = COLORS.hot:Lerp(COLORS.glow, cx)
+		light.Brightness = 3 * (1 - easeOutCubic(x))
+	end, function()
+		core:Destroy()
+	end)
+
+	-- spark needles: thin neon spikes that shoot out of the contact point into a
+	-- cone along the swing, then thin to hairlines. They start just off the
+	-- centre and only fan forward, so with the ring they read as a spray, not a
+	-- symbol. Each needle stretches out first, then its back end catches up.
+	local fwd = if dir.Magnitude > 1e-3 then dir.Unit else Vector3.zAxis
+	local needleCount = if heavy then 9 else 6
+	for k = 1, needleCount do
+		local spread = Vector3.new(math.random() - 0.5, math.random() - 0.35, math.random() - 0.5) * 1.9
+		local d = (fwd + spread).Unit
+		if k == 1 then
+			d = (fwd + Vector3.new(0, 0.15, 0)).Unit -- one long needle straight along the hit
+		end
+		local len = (if heavy then 5 else 3.4) * (0.55 + 0.45 * math.random()) * (if k == 1 then 1.4 else 1)
+		local th0 = (if heavy then 0.1 else 0.065) * (0.7 + 0.6 * math.random())
+		local needle = flashPart(Enum.PartType.Block, if k % 3 == 0 then COLORS.glow else COLORS.hot, CFrame.new(pos), Vector3.new(th0, th0, 0.1))
+		local delay = math.random() * 0.025
+		local dur = 0.16 + math.random() * 0.07
+		animate(dur + delay, function(_, age)
+			local x = math.clamp((age - delay) / dur, 0, 1)
+			local head = 0.25 + len * easeOutExpo(x)
+			local tail = 0.25 + len * easeOutCubic(span(x, 0.2, 1)) * 0.92
+			local l = math.max(head - tail, 0.05)
+			local th = th0 * (1 - easeInQuad(x)) + 0.01
+			needle.Size = Vector3.new(th, th, l)
+			needle.CFrame = CFrame.lookAt(pos + d * ((head + tail) * 0.5), pos + d * (head + 1))
+			needle.Transparency = if age < delay then 1 else 0.05 + 0.9 * easeInQuad(span(x, 0.35, 1))
+		end, function()
+			needle:Destroy()
+		end)
+	end
+
+	-- blood fan: a few droplets thrown along the hit, arcing under gravity and
+	-- shrinking as they fly, so the hit leaves a wet trail instead of a pop
+	local drops = if heavy then 9 else 5
+	for _ = 1, drops do
+		local v = (fwd * (8 + math.random() * 9)) + Vector3.new((math.random() - 0.5) * 7, 2 + math.random() * 5, (math.random() - 0.5) * 7)
+		local r0 = 0.09 + math.random() * 0.1
+		local drop = flashPart(Enum.PartType.Ball, COLORS.sinew, CFrame.new(pos), Vector3.one * r0)
+		drop.Material = Enum.Material.SmoothPlastic
+		drop.Reflectance = 0.15
+		drop.Color = Color3.fromRGB(128, 8, 20)
+		local life = 0.35 + math.random() * 0.2
+		animate(life, function(_, age)
+			local p = pos + v * age + Vector3.new(0, -46, 0) * (0.5 * age * age)
+			local x = age / life
+			drop.Size = Vector3.one * (r0 * (1 - 0.6 * x))
+			drop.CFrame = CFrame.new(p)
+			drop.Transparency = easeInQuad(span(x, 0.6, 1))
+		end, function()
+			drop:Destroy()
+		end)
+	end
+
+	Fx.ringBurst(pos, 0.4, if heavy then 4.2 else 2.8, if heavy then 0.32 else 0.24, if heavy then 0.22 else 0.14, COLORS.glow)
+	hitSprites(pos, dir, heavy)
+	emitAt("Sparks", pos, if heavy then 26 else 14, dir)
+	emitAt("Ichor", pos, if heavy then 12 else 6, dir + Vector3.new(0, 0.6, 0))
 end
 
 --- Ground slam: expanding ring, dust and a scatter of road debris.
@@ -666,6 +1104,11 @@ function Fx.init(folder: Folder, camera: any)
 	buildEmitters()
 	TexGen.warm()
 	RunService:BindToRenderStep("HollowCombatCamera", Enum.RenderPriority.Camera.Value + 1, cameraStep)
+	-- after the tendrils have moved this frame, so swooshes sample the fresh hook position
+	RunService:BindToRenderStep("HollowCombatFx", Enum.RenderPriority.Last.Value + 5, function()
+		stepAnims()
+		stepSwooshes()
+	end)
 
 	-- preload all combat audio so the first hit is not silent
 	local ContentProvider = game:GetService("ContentProvider")

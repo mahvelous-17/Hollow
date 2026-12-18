@@ -35,6 +35,11 @@
 	and hardens to a black point; blood drips from the hook, falls with gravity
 	and flings off on fast swings; the root bunches up (anticipation) in the
 	wind-up and stretches thin as the strike releases.
+
+	Round 4: a spray of blood when the tendrils tear out of the back, random
+	muscle twitches while idle, a trembling shudder through the whole tendril
+	during hit-stop, and the in-play fallback hook uses the same flesh-to-black
+	gradient as the mesh hook.
 ]]
 
 local AssetService = game:GetService("AssetService")
@@ -78,9 +83,10 @@ local WOUND_FIBRES = 5
 local FIBRE_SEGS = 4
 
 -- blood drips (pooled parts per tendril)
-local DROPS = 6
+local DROPS = 12
 local DROP_GRAVITY = 40 -- studs/s^2 (real gravity at 1 stud = 0.35 m is ~28; a bit heavier reads better)
 local DROP_LIFE = 0.9
+local WISP_AURA = false
 local BLOOD = Color3.fromRGB(74, 6, 12)
 
 -- palette (from the design pass in Studio)
@@ -131,6 +137,8 @@ type Arm = {
 	dropLife: { number },
 	nextDrip: number,
 	wasFast: boolean,
+	emerged: boolean, -- blood burst already played for this emergence
+	nextTwitch: number,
 	tipVel: Vector3,
 	lastTip: Vector3?,
 	lastNormal: Vector3?,
@@ -322,7 +330,14 @@ local function buildSegments(arm: Arm, folder: Model)
 	local n = SEG_ROOT + STRANDS * SEG_STRAND + SEG_NECK + SEG_CLAW
 	for i = 1, n do
 		local isClaw = i > n - SEG_CLAW
-		local color = if isClaw then DARK_BONE else SINEW_DARK:Lerp(Color3.fromRGB(30, 6, 9), i / n)
+		local color = SINEW_DARK:Lerp(Color3.fromRGB(30, 6, 9), i / n)
+		if isClaw then
+			-- same flesh-socket to black-point gradient as the mesh hook
+			local q = (i - (n - SEG_CLAW) - 1) / (SEG_CLAW - 1)
+			color = if q < 0.22
+				then CLAW_ROOT:Lerp(CLAW_MID, smooth(q / 0.22))
+				else CLAW_MID:Lerp(CLAW_TIP, (q - 0.22) / 0.78)
+		end
 		local p = part("Seg" .. i, color, if isClaw then Enum.Material.SmoothPlastic else Enum.Material.Plastic)
 		p.Reflectance = if isClaw then 0.05 else 0
 		local mesh = Instance.new("SpecialMesh")
@@ -485,6 +500,8 @@ local function buildArm(side: Side, folder: Model): Arm
 		dropLife = table.create(DROPS, 0),
 		nextDrip = os.clock() + math.random() * 1.5,
 		wasFast = false,
+		emerged = false,
+		nextTwitch = os.clock() + 1 + math.random() * 2,
 	}
 	buildAuras(arm)
 	return arm
@@ -645,6 +662,24 @@ local function segment(p: BasePart, a: Vector3, b: Vector3, thX: number, thY: nu
 	table.insert(bulkCFrames, if ok then cf else CFrame.new(mid))
 end
 
+--- Starts a pooled blood droplet; silently skipped when all are in flight.
+local function spawnDrop(arm: Arm, at: Vector3, vel: Vector3)
+	for i = 1, DROPS do
+		if arm.dropLife[i] <= 0 then
+			arm.dropLife[i] = DROP_LIFE * (0.8 + 0.4 * math.random())
+			arm.dropVel[i] = vel
+			arm.drops[i].Position = at
+			arm.drops[i].Transparency = 0
+			return
+		end
+	end
+end
+
+local function randomUnit(): Vector3
+	local v = Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5)
+	return if v.Magnitude > 1e-3 then v.Unit else Vector3.yAxis
+end
+
 -- ------------------------------------------------------------------ update
 local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, clock: number, dt: number)
 	local s = if arm.side == "R" then 1 else -1
@@ -653,14 +688,12 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 
 	-- 1. animation target curve -----------------------------------------
 	local tipLocal: Vector3
-	local striking = false
 	local windup = false
 	local strike = rig.strike
 	local path = strike and strike.move.tendrils[arm.side]
 	if strike and path then
 		local lt = clock - strike.start - strike.frozenFor
 		tipLocal = samplePath(path, lt)
-		striking = lt > 0.08 and lt < strike.move.hitAt + 0.12
 		windup = lt < strike.move.hitAt + 0.04
 	else
 		tipLocal = restTip(arm.side, rig.phase, clock)
@@ -698,6 +731,16 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 		rest[i] = if i == 1 then 0 else (pt - targets[i - 1]).Magnitude
 	end
 
+	-- hit-stop shudder: while the strike is frozen on contact the whole tendril
+	-- trembles (stronger toward the hook), like muscle straining against the hit
+	local frozen = strike ~= nil and strike.freezeUntil > clock
+	if frozen then
+		for i = 3, NODES do
+			local t = (i - 1) / (NODES - 1)
+			targets[i] += randomUnit() * (0.06 + 0.16 * t)
+		end
+	end
+
 	-- 2. verlet spring chain --------------------------------------------
 	local pos, prev = arm.pos, arm.prev
 	if not arm.live or (pos[1] - anchor).Magnitude > 25 then
@@ -724,6 +767,30 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 	end
 	pos[1] = anchor
 	prev[1] = anchor
+
+	-- idle twitch: every few seconds one muscle segment jerks, and the chain
+	-- carries the kick along with its own inertia
+	if not strike and g > 0.95 and clock >= arm.nextTwitch then
+		arm.nextTwitch = clock + 1.4 + math.random() * 2.8
+		local k = math.random(4, NODES - 2)
+		local kick = randomUnit() * (0.22 + math.random() * 0.18)
+		for j = math.max(k - 2, 2), math.min(k + 2, NODES) do
+			local fall = 1 - math.abs(j - k) / 3
+			prev[j] -= kick * fall -- verlet: shifting prev gives the node velocity
+		end
+	end
+
+	-- the moment the tendrils start tearing out of the back, blood sprays from
+	-- each exit wound
+	if rig.grow > 0.04 and rig.wantOut and not arm.emerged then
+		arm.emerged = true
+		for _ = 1, 7 do
+			local v = back * (6 + math.random() * 6) + up * (5 + math.random() * 7) + randomUnit() * 4
+			spawnDrop(arm, skin + randomUnit() * 0.2, v)
+		end
+	elseif rig.grow <= 0.01 then
+		arm.emerged = false
+	end
 	for _ = 1, 4 do
 		for i = 2, NODES do
 			local d = pos[i] - pos[i - 1]
@@ -1042,32 +1109,23 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 	local mid = (tipP + hookTip) * 0.5 + hn * 0.4
 	table.insert(bulkParts, arm.tipHost)
 	table.insert(bulkCFrames, CFrame.lookAt(mid, mid + (hookTip - tipP + tipT * 0.01), hn))
-	arm.trail.Enabled = striking and g > 0.9
+	-- the flesh trail is superseded by Fx.swoosh (speed-weighted beam smear);
+	-- left off because at swing speed it bunched into red blobs at the hook
+	arm.trail.Enabled = false
 
 	-- blood: slow drips from the hook socket at rest, flung droplets on fast swings
 	do
-		local function spawnDrop(at: Vector3, vel: Vector3)
-			for i = 1, DROPS do
-				if arm.dropLife[i] <= 0 then
-					arm.dropLife[i] = DROP_LIFE * (0.8 + 0.4 * math.random())
-					arm.dropVel[i] = vel
-					arm.drops[i].Position = at
-					arm.drops[i].Transparency = 0
-					return
-				end
-			end
-		end
 		local out = g > 0.9
 		if out and clock >= arm.nextDrip then
 			arm.nextDrip = clock + 0.7 + math.random() * 1.6
 			local at = tipP + tipT * (0.3 + math.random() * 0.8)
-			spawnDrop(at, Vector3.new(0, -2, 0))
+			spawnDrop(arm, at, Vector3.new(0, -2, 0))
 		end
 		local fast = out and speed > 45
 		if fast and not arm.wasFast then
 			for _ = 1, 3 do
 				local jitter = Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5) * 8
-				spawnDrop(hookTip:Lerp(tipP, math.random()), arm.tipVel * 0.22 + jitter)
+				spawnDrop(arm, hookTip:Lerp(tipP, math.random()), arm.tipVel * 0.22 + jitter)
 			end
 		end
 		arm.wasFast = fast
@@ -1110,7 +1168,9 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 	)
 
 	-- 6. muted flame aura, flickering on twos like hand-drawn fire ----------
-	local auraOn = clock < rig.auraUntil and g > 0.8
+	-- (retired: the stepped billboard read as red blobs on the hooks and as the
+	-- "image popping" the M1 should not have; WISP_AURA re-enables it)
+	local auraOn = WISP_AURA and clock < rig.auraUntil and g > 0.8
 	local wisp = TexGen.get("wisp")
 	for i, img in arm.auras do
 		local bb = img.Parent :: BillboardGui

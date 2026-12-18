@@ -175,6 +175,7 @@ end
 
 -- --------------------------------------------------------------- playback
 -- Anime slash arc per move: roll tilts the swing plane, mirror flips the sweep.
+-- (Kept for Fx.slashArc; Lash moves now use the hook-following Fx.swoosh.)
 local ARCS: { [string]: { roll: number, radius: number, mirror: boolean } } = {
 	Lash1 = { roll = 0.28, radius = 8.5, mirror = false },
 	Lash2 = { roll = -0.55, radius = 8.5, mirror = true },
@@ -192,6 +193,16 @@ local function playMove(attacker: Model, moveId: string, aim: Vector3, predicted
 	Tendrils.strike(attacker, moveId)
 	local root = attacker:FindFirstChild("HumanoidRootPart") :: BasePart?
 
+	-- smooth smear that follows each swinging hook through the fast part of the swing
+	local swooshFrom = math.max(move.hitAt - 0.2, 0)
+	task.delay(swooshFrom, function()
+		if attacker.Parent then
+			for side in move.tendrils do
+				Fx.swoosh(attacker, side, Tendrils.tip :: any, move.hitAt - swooshFrom + 0.14, move.heavy)
+			end
+		end
+	end)
+
 	task.delay(move.sound.swingAt, function()
 		if root and root.Parent then
 			Fx.sound(move.sound.swing, root)
@@ -206,15 +217,14 @@ local function playMove(attacker: Model, moveId: string, aim: Vector3, predicted
 		end)
 	end
 
-	local arc = ARCS[moveId]
 	task.delay(math.max(move.hitAt - 0.06, 0), function()
 		if not root or not root.Parent then
 			return
 		end
 		local origin = CFrame.lookAt(root.Position, root.Position + Vector3.new(aim.X, 0, aim.Z))
-		if arc then
-			Fx.slashArc(origin, arc.roll, arc.radius, arc.mirror)
-		elseif moveId == "Skewer" then
+		-- Lash moves draw their slash with the hook-following swoosh above, so the
+		-- static arc sprite is no longer stamped on top of it
+		if moveId == "Skewer" then
 			local at = origin * CFrame.new(0.6, 0.8, -4)
 			Fx.shockRing(at.Position, origin.LookVector, 1, 6, 0.16)
 			task.delay(0.04, function()
