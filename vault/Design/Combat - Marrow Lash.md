@@ -96,3 +96,12 @@ Also synced the friend's `TendrilV3Preview` experiment from Studio into the repo
 ![[kagune_realism_back.jpg]]
 ![[kagune_realism_side.jpg]]
 ![[kagune_realism_fallback.jpg]]
+
+## Realism pass 3 (Dec 18)
+
+- **Hook grows out of the flesh:** the hook mesh is vertex-tinted (part colour white). It is red flesh at the socket, dark bone by about a fifth of its length, and near-black at the point.
+- **Blood:** 6 pooled droplets per tendril. A slow drip falls from the hook socket every 0.7–2.3 s. A fast swing (tip over 45 studs/s) flings 3 droplets along the swing. They fall with gravity (40 studs/s²), stretch into teardrops along their velocity, and shrink out after about 0.9 s.
+- **Anticipation:** the root and neck bunch up to about 14% thicker during the wind-up, then stretch about 7% thinner as the strike releases.
+
+![[kagune_r3_hooks.jpg]]
+![[kagune_r3_strike.jpg]]

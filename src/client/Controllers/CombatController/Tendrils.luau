@@ -30,6 +30,11 @@
 	a pulse travels from the back to the hook (faster while striking), a wet
 	roughness map gives the flesh a glossy sheen, and a swollen mound with
 	pulsing veins sits where each root bursts out of the back.
+
+	Round 3: the hook is vertex-tinted so it grows out of red flesh at its socket
+	and hardens to a black point; blood drips from the hook, falls with gravity
+	and flings off on fast swings; the root bunches up (anticipation) in the
+	wind-up and stretches thin as the strike releases.
 ]]
 
 local AssetService = game:GetService("AssetService")
@@ -72,10 +77,19 @@ local WOUND_LOBES = 2
 local WOUND_FIBRES = 5
 local FIBRE_SEGS = 4
 
+-- blood drips (pooled parts per tendril)
+local DROPS = 6
+local DROP_GRAVITY = 40 -- studs/s^2 (real gravity at 1 stud = 0.35 m is ~28; a bit heavier reads better)
+local DROP_LIFE = 0.9
+local BLOOD = Color3.fromRGB(74, 6, 12)
+
 -- palette (from the design pass in Studio)
 local SINEW = Color3.fromRGB(93, 18, 24)
 local SINEW_DARK = Color3.fromRGB(46, 8, 13)
 local DARK_BONE = Color3.fromRGB(28, 22, 21)
+local CLAW_ROOT = Color3.fromRGB(92, 18, 24) -- flesh where the hook is socketed
+local CLAW_MID = Color3.fromRGB(34, 26, 25) -- dark bone
+local CLAW_TIP = Color3.fromRGB(12, 10, 10) -- near-black point
 
 type Side = "R" | "L"
 
@@ -111,6 +125,12 @@ type Arm = {
 	auras: { ImageLabel },
 	spin: number,
 	curl: number,
+	tension: number, -- 0..1, bunches the root in the wind-up
+	drops: { BasePart },
+	dropVel: { Vector3 },
+	dropLife: { number },
+	nextDrip: number,
+	wasFast: boolean,
 	tipVel: Vector3,
 	lastTip: Vector3?,
 	lastNormal: Vector3?,
@@ -272,12 +292,13 @@ local function buildMeshes(arm: Arm, folder: Model): boolean
 		pinBounds(flesh)
 
 		local claw = AssetService:CreateEditableMesh({})
-		arm.clawTube = addTube(claw, CLAW_RINGS, CLAW_SIDES, 1, 0)
+		arm.clawTube = addTube(claw, CLAW_RINGS, CLAW_SIDES, 1, 0, true)
 		pinBounds(claw)
 
 		arm.fleshPart = meshPart(flesh, "Tendril" .. arm.side, SINEW, Enum.Material.Sandstone, folder)
-		local cp = meshPart(claw, "Hook" .. arm.side, DARK_BONE, Enum.Material.SmoothPlastic, folder)
-		cp.Reflectance = 0.04
+		-- white part: the per-vertex tint carries the flesh-to-black gradient
+		local cp = meshPart(claw, "Hook" .. arm.side, Color3.new(1, 1, 1), Enum.Material.SmoothPlastic, folder)
+		cp.Reflectance = 0.06
 		arm.clawPart = cp
 		arm.flesh = flesh
 		arm.claw = claw
@@ -423,6 +444,18 @@ local function buildArm(side: Side, folder: Model): Arm
 		fibres[i] = p
 	end
 
+	local drops = {}
+	for i = 1, DROPS do
+		local p = part("Drop" .. side .. i, BLOOD, Enum.Material.SmoothPlastic)
+		p.Reflectance = 0.12
+		p.Transparency = 1
+		local m = Instance.new("SpecialMesh")
+		m.MeshType = Enum.MeshType.Sphere
+		m.Parent = p
+		p.Parent = folder
+		drops[i] = p
+	end
+
 	local arm: Arm = {
 		side = side,
 		pos = table.create(NODES, Vector3.zero),
@@ -446,6 +479,12 @@ local function buildArm(side: Side, folder: Model): Arm
 		spin = math.random() * TAU,
 		curl = CLAW_CURL_IDLE,
 		tipVel = Vector3.zero,
+		tension = 0,
+		drops = drops,
+		dropVel = table.create(DROPS, Vector3.zero),
+		dropLife = table.create(DROPS, 0),
+		nextDrip = os.clock() + math.random() * 1.5,
+		wasFast = false,
 	}
 	buildAuras(arm)
 	return arm
@@ -551,12 +590,15 @@ local function frameAt(t: number): (Vector3, Vector3, Vector3, Vector3)
 	return p, tan, n, tan:Cross(n)
 end
 
+-- vertex tints (multiplied with the part colour, which is white for the hook)
+local FLESH_TINT = Color3.new(1, 0.93, 0.93)
+
 -- per-ring geometry passed to writers (reused buffers)
 -- lump/lumpPh: slow asymmetric muscle bellies; fib: fine fibre grooves
-type Ring = { c: Vector3, n: Vector3, b: Vector3, rx: number, ry: number, twist: number, lump: number, lumpPh: number, fib: number, tone: number }
+type Ring = { c: Vector3, n: Vector3, b: Vector3, rx: number, ry: number, twist: number, lump: number, lumpPh: number, fib: number, tone: number, tint: Color3 }
 local ringBuf: { Ring } = {}
 for i = 1, 32 do
-	ringBuf[i] = { c = Vector3.zero, n = Vector3.zero, b = Vector3.zero, rx = 0, ry = 0, twist = 0, lump = 0, lumpPh = 0, fib = 0, tone = 1 }
+	ringBuf[i] = { c = Vector3.zero, n = Vector3.zero, b = Vector3.zero, rx = 0, ry = 0, twist = 0, lump = 0, lumpPh = 0, fib = 0, tone = 1, tint = FLESH_TINT }
 end
 
 local function writeTube(em: EditableMesh, tube: Tube, origin: Vector3, ripple: number)
@@ -578,7 +620,8 @@ local function writeTube(em: EditableMesh, tube: Tube, origin: Vector3, ripple: 
 			if cids then
 				-- fake cavity shading: grooves go dark, swollen crests stay lit
 				local sh = math.clamp(0.8 + (k - 1) * 2.4, 0.4, 1) * ring.tone
-				em:SetColor(cids[base + j], Color3.new(sh, sh * 0.93, sh * 0.93))
+				local tint = ring.tint
+				em:SetColor(cids[base + j], Color3.new(tint.R * sh, tint.G * sh, tint.B * sh))
 			end
 		end
 	end
@@ -739,6 +782,10 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 	local curlTarget = if windup then CLAW_CURL_OPEN else CLAW_CURL_IDLE + 0.12 * math.sin(clock * 1.6 + rig.phase)
 	arm.curl += (curlTarget - arm.curl) * (1 - math.exp(-dt * (if windup then 22 else 9)))
 
+	-- anticipation: the root bunches up in the wind-up, then stretches as it releases
+	arm.tension += ((if windup then 1 else 0) - arm.tension) * (1 - math.exp(-dt * (if windup then 10 else 6)))
+	local bunch = 1 + 0.14 * arm.tension - 0.07 * sb * (1 - arm.tension)
+
 	local breathe = 1 + 0.045 * math.sin(clock * 2.2 + rig.phase)
 	local gStrand = smooth((rig.grow - 0.15) / 0.6) -- braid unfurls after the root
 	local gClaw = smooth((rig.grow - 0.45) / 0.55) -- hook last
@@ -764,7 +811,7 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 			local taper = 0.45 - 0.07 * q
 			local belly = 0.2 * math.sin(math.pi * q ^ 0.8)
 			local pul = pulseAt(t, clock, rig.phase, sb)
-			local rad = (taper + belly) * (0.4 + 0.6 * g) * breathe * pul
+			local rad = (taper + belly) * (0.4 + 0.6 * g) * breathe * pul * (1 + (bunch - 1) * (1 - q * 0.5))
 			local flat = 1.28 - 0.3 * q
 			local ring = ringBuf[r]
 			ring.c, ring.n, ring.b = c, n, b
@@ -775,6 +822,7 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 			ring.fib = 0.035 * (0.5 + 0.5 * q)
 			-- blood-dark where it leaves the body, flushed where the pulse passes
 			ring.tone = (0.62 + 0.38 * smooth(q * 2.5)) * (1 + (pul - 1) * 1.6)
+			ring.tint = FLESH_TINT
 		end
 		if flesh and arm.rootTube then
 			writeTube(flesh, arm.rootTube, anchor, 0.06)
@@ -873,6 +921,7 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 			ring.lumpPh = q * 4 + k
 			ring.fib = 0.04
 			ring.tone = (0.92 - 0.12 * q) * (1 + (pul - 1) * 1.6)
+			ring.tint = FLESH_TINT
 		end
 		local tube = arm.strandTubes[k]
 		if flesh and tube then
@@ -905,7 +954,7 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 			local q = (r - 1) / (rings - 1)
 			local t = NECK_START + q * (1 - NECK_START)
 			local c, _, n, b = frameAt(t)
-			local rad = (0.24 + 0.1 * smooth(q)) * (0.5 + 0.5 * g) * pulseAt(t, clock, rig.phase, sb)
+			local rad = (0.24 + 0.1 * smooth(q)) * (0.5 + 0.5 * g) * pulseAt(t, clock, rig.phase, sb) * bunch
 			local ring = ringBuf[r]
 			ring.c, ring.n, ring.b = c, n, b
 			ring.rx, ring.ry = rad * 1.1, rad * 0.9
@@ -914,6 +963,7 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 			ring.lumpPh = q * 2
 			ring.fib = 0.03
 			ring.tone = 0.8 - 0.25 * q -- darkens into the hook socket
+			ring.tint = FLESH_TINT
 		end
 		if flesh and arm.neckTube then
 			writeTube(flesh, arm.neckTube, anchor, 0.08)
@@ -956,6 +1006,11 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 			ring.ry = w * (0.42 - 0.12 * q)
 			ring.twist = 0
 			ring.lump, ring.lumpPh, ring.fib = 0, 0, 0
+			-- grows out of red flesh at the socket, hardens to black bone at the point
+			ring.tone = 1.25
+			ring.tint = if q < 0.22
+				then CLAW_ROOT:Lerp(CLAW_MID, smooth(q / 0.22))
+				else CLAW_MID:Lerp(CLAW_TIP, (q - 0.22) / 0.78)
 			if r == rings then
 				hookTip = c
 			end
@@ -988,6 +1043,57 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 	table.insert(bulkParts, arm.tipHost)
 	table.insert(bulkCFrames, CFrame.lookAt(mid, mid + (hookTip - tipP + tipT * 0.01), hn))
 	arm.trail.Enabled = striking and g > 0.9
+
+	-- blood: slow drips from the hook socket at rest, flung droplets on fast swings
+	do
+		local function spawnDrop(at: Vector3, vel: Vector3)
+			for i = 1, DROPS do
+				if arm.dropLife[i] <= 0 then
+					arm.dropLife[i] = DROP_LIFE * (0.8 + 0.4 * math.random())
+					arm.dropVel[i] = vel
+					arm.drops[i].Position = at
+					arm.drops[i].Transparency = 0
+					return
+				end
+			end
+		end
+		local out = g > 0.9
+		if out and clock >= arm.nextDrip then
+			arm.nextDrip = clock + 0.7 + math.random() * 1.6
+			local at = tipP + tipT * (0.3 + math.random() * 0.8)
+			spawnDrop(at, Vector3.new(0, -2, 0))
+		end
+		local fast = out and speed > 45
+		if fast and not arm.wasFast then
+			for _ = 1, 3 do
+				local jitter = Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5) * 8
+				spawnDrop(hookTip:Lerp(tipP, math.random()), arm.tipVel * 0.22 + jitter)
+			end
+		end
+		arm.wasFast = fast
+		for i = 1, DROPS do
+			local life = arm.dropLife[i]
+			local dp = arm.drops[i]
+			if life > 0 then
+				life -= dt
+				arm.dropLife[i] = life
+				local v = arm.dropVel[i] + Vector3.new(0, -DROP_GRAVITY * dt, 0)
+				arm.dropVel[i] = v
+				local pos = dp.Position + v * dt
+				local d = 0.11 * math.clamp(life / 0.3, 0.3, 1)
+				-- stretched along its fall: a teardrop, not a ball
+				local size = Vector3.new(d, d, d * (1 + math.min(v.Magnitude * 0.04, 1.8)))
+				if (dp.Size - size).Magnitude > 0.01 then
+					dp.Size = size
+				end
+				table.insert(bulkParts, dp)
+				table.insert(bulkCFrames, if v.Magnitude > 0.1 then CFrame.lookAt(pos, pos + v) else CFrame.new(pos))
+				if life <= 0 then
+					dp.Transparency = 1
+				end
+			end
+		end
+	end
 
 	TendrilV3Preview.update(
 		rig.folder,
