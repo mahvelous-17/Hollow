@@ -179,3 +179,21 @@ Edit-mode tests:
 ![[kagune_pop_impactframe_a.jpg]]
 ![[kagune_pop_impactframe_b.jpg]]
 ![[kagune_pop_afterimage.jpg]]
+
+## World-space pop pass (Dec 18, later)
+
+Aaron didn't like the full-screen impact frames (the mono and inverted-red flashes). They are now **off by default** (`Fx.IMPACT_FRAMES = false`, code kept). The pop now happens in the world around the hit, the way Roblox battleground games do it:
+
+- **Cut line** (`Fx.cutLine`). A long blade of light slashed across the victim along the swing as seen on screen, with a white core on a crimson edge. It shoots out both ways, holds for a blink, then pinches in. Longer and thicker each combo level.
+- **Air burst** (`Fx.airRing`). A ring of 30 hairline white streaks around the swing axis that flares open like a cone while it is shoved forward. Level 2+ fires a second, tighter ring 45 ms later. First try used wide panels and read as cardboard fins; hairlines read as wind.
+- **Crater** (`Fx.crater`, called from `Fx.slam` on the finisher). Road slabs punch up around the slam point with an overshoot, tilted outward, plus 7 jagged crimson cracks that race out tip-first and cool to dark red, a scorch disc and a flat dust ring. Everything sinks and fades after about 2.4 s. Slabs take the colour and material of the ground under them.
+- **Bloom kick** replaces the colour wash: a short glow pulse with no colour change to the screen.
+- The slam's old textured shock ring (needs the Editable APIs, so it never showed in play) is replaced by a horizontal air ring.
+- Focus lines stay, slightly lighter.
+
+Finisher burst in slow motion (effects from all four lashes stack because of the slow-mo):
+![[kagune_pop2_finisher_burst.jpg]]
+Cut line through the victim with the broken ring:
+![[kagune_pop2_cutline.jpg]]
+Finisher crater with crimson cracks (here it landed on the edge of the median):
+![[kagune_pop2_crater.jpg]]

@@ -961,7 +961,9 @@ function Fx.slam(pos: Vector3)
 	tween(inner, 0.18, { Size = Vector3.new(0.05, 9, 9), Transparency = 1 })
 	Debris:AddItem(inner, 0.2)
 
-	Fx.shockRing(ground + Vector3.new(0, 0.3, 0), Vector3.new(0, 1, 0), 3, 26, 0.32)
+	-- (the textured shock ring needs the Editable APIs; the air ring and crater do not)
+	Fx.airRing(ground + Vector3.new(0, 0.5, 0), Vector3.yAxis, 2, 15, 0.8, 0.42)
+	Fx.crater(pos, 3.6, 11)
 	emitAt("Dust", ground + Vector3.new(0, 0.5, 0), 14, Vector3.new(0, 1, 0))
 
 	-- debris chunks from the ground surface
@@ -1137,7 +1139,7 @@ end
 -- kick, afterimages on the dash, and a longer freeze on the finisher.
 -- Intensity escalates through the combo: 1 = light lash, 2 = mid, 3 = finisher.
 -- Only the local player's own hits get the screen-space parts.
-Fx.IMPACT_FRAMES = true -- master switch (photosensitivity option later)
+Fx.IMPACT_FRAMES = false -- full-screen colour frames: off (owner preferred world-space pop)
 
 local popCC: ColorCorrectionEffect? = nil
 local popBloom: BloomEffect? = nil
@@ -1432,10 +1434,257 @@ function Fx.afterimage(model: Model, life: number)
 	end)
 end
 
---- Everything screen-side for a confirmed hit by the local player.
-function Fx.pop(pos: Vector3, level: number, models: { Model })
-	Fx.impactFrame(level, models)
-	Fx.focusLines(pos, 0.16 + 0.07 * level, 0.6 + 0.25 * level)
+-- --------------------------------------------------------------- world-space pop
+-- Aaron didn't like full-screen impact frames, so the "anime pop" now lives in
+-- the world around the hit, the way Roblox battleground games do it: a cut line
+-- through the victim, an air shockwave pushed along the swing, and on the
+-- heavy hits a crater of road slabs kicked up around the feet.
+
+--- Ground under `pos`: hit point, colour and material (nil when there is none).
+local function groundAt(pos: Vector3): (Vector3?, Color3, Enum.Material)
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	local ignore: { Instance } = { fxFolder }
+	for _, plr in Players:GetPlayers() do
+		if plr.Character then
+			table.insert(ignore, plr.Character)
+		end
+	end
+	local targets = Workspace:FindFirstChild("HollowHuntTargets")
+	if targets then
+		table.insert(ignore, targets)
+	end
+	params.FilterDescendantsInstances = ignore
+	local hit = Workspace:Raycast(pos + Vector3.new(0, 3, 0), Vector3.new(0, -16, 0), params)
+	if not hit then
+		return nil, Color3.fromRGB(70, 70, 74), Enum.Material.Asphalt
+	end
+	if hit.Instance:IsA("BasePart") then
+		return hit.Position, hit.Instance.Color, hit.Instance.Material
+	end
+	return hit.Position, Color3.fromRGB(80, 78, 74), hit.Material
+end
+
+--- A cut line: one long blade of light slashed across the victim in the screen
+--- plane. It shoots out from the contact point in both directions, holds for a
+--- blink at full length, then the ends pinch in and it thins to nothing. A
+--- white core rides on a wider crimson edge.
+function Fx.cutLine(pos: Vector3, dir: Vector3, level: number)
+	local cam = Workspace.CurrentCamera
+	if not cam then
+		return
+	end
+	local toCam = (cam.CFrame.Position - pos).Unit
+	-- the cut runs along the swing as seen on screen, tilted a little at random
+	local along = dir - toCam * dir:Dot(toCam)
+	if along.Magnitude < 1e-3 then
+		along = cam.CFrame.RightVector
+	end
+	along = along.Unit
+	local up = toCam:Cross(along).Unit
+	local tilt = (math.random() - 0.5) * 0.9 + (if math.random() < 0.5 then 0.35 else -0.35)
+	local axis = (along * math.cos(tilt) + up * math.sin(tilt)).Unit
+	local len = 6 + 2.6 * level
+	local thick = 0.16 + 0.07 * level
+	local edge = neonPart(COLORS.glow)
+	local core = neonPart(COLORS.hot)
+	edge.Parent = fxFolder
+	core.Parent = fxFolder
+	local centre = pos + toCam * 0.8 -- in front of the victim, never inside it
+	local dur = 0.2 + 0.04 * level
+	animate(dur, function(x)
+		local grow = easeOutExpo(span(x, 0, 0.35))
+		local pinch = easeInQuad(span(x, 0.45, 1))
+		local l = math.max(len * grow * (1 - 0.85 * pinch), 0.05)
+		local th = thick * (1 - pinch) + 0.01
+		local cf = CFrame.lookAt(centre, centre + axis, toCam)
+		edge.CFrame = cf
+		edge.Size = Vector3.new(th * 2.4, 0.02, l * 1.04)
+		core.CFrame = cf * CFrame.new(0, 0.02, 0)
+		core.Size = Vector3.new(th, 0.02, l)
+		edge.Transparency = 0.15 + 0.85 * pinch
+		core.Transparency = 0.85 * pinch
+	end, function()
+		edge:Destroy()
+		core:Destroy()
+	end)
+end
+
+--- Air shockwave: a broken ring of pale hairline streaks around the swing axis
+--- that flares open like a cone while it is shoved forward along the hit.
+function Fx.airRing(pos: Vector3, dir: Vector3, r0: number, r1: number, push: number, dur: number)
+	local fwd = if dir.Magnitude > 1e-3 then dir.Unit else Vector3.zAxis
+	local N = 30
+	local segs = {}
+	local weight = {}
+	for i = 1, N do
+		local p = neonPart(Color3.fromRGB(255, 244, 246))
+		p.Parent = fxFolder
+		segs[i] = p
+		weight[i] = if math.random() < 0.28 then 0 else 0.5 + 0.5 * math.random()
+	end
+	local spin = (math.random() - 0.5) * 0.8
+	animate(dur, function(x)
+		local e = easeOutExpo(x)
+		local r = r0 + (r1 - r0) * e
+		local centre = pos + fwd * push * easeOutCubic(x)
+		local basis = CFrame.lookAt(centre, centre + fwd)
+		local th = 0.07 * (1 - easeInQuad(x)) + 0.012
+		local tr = 0.5 + 0.5 * easeInQuad(span(x, 0.05, 1))
+		for i, p in segs do
+			local a0 = (i - 1) / N * math.pi * 2 + spin * x
+			local a1 = i / N * math.pi * 2 + spin * x
+			-- short arcs, long streaks: thin hairlines of air dragged along the
+			-- swing read as wind; wide panels read as cardboard
+			local chord = 2 * r * math.sin((a1 - a0) / 2) * 0.22
+			p.Size = Vector3.new(math.min(chord, 0.12) * weight[i] + 0.02, th, (0.8 + 2.6 * (1 - x)) * weight[i] + 0.05)
+			p.Transparency = if weight[i] == 0 then 1 else tr
+			-- each streak leans back along the swing, so the ring reads as a cone
+			p.CFrame = basis * CFrame.Angles(0, 0, (a0 + a1) * 0.5 + math.pi / 2) * CFrame.new(0, -r, 0) * CFrame.Angles(-0.5, 0, 0)
+		end
+	end, function()
+		for _, p in segs do
+			p:Destroy()
+		end
+	end)
+end
+
+--- Crater: road slabs punched up in a ring around `pos`, tilted outward like
+--- the ground buckled, with a dark scorch under them. They snap up with an
+--- overshoot, sit for a beat, then sink back and fade.
+function Fx.crater(pos: Vector3, radius: number, count: number)
+	local g, color, mat = groundAt(pos)
+	if not g then
+		return
+	end
+	local ground = g :: Vector3
+	local rocks = {}
+	for i = 1, count do
+		local a = (i / count) * math.pi * 2 + (math.random() - 0.5) * 0.5
+		local r = radius * (0.85 + math.random() * 0.3)
+		local s = 1.5 + math.random() * 1.4
+		local rock = Instance.new("Part")
+		rock.Anchored = true
+		rock.CanCollide = false
+		rock.CanQuery = false
+		rock.CanTouch = false
+		rock.Material = mat
+		-- broken edges catch light: a touch paler than the surface they came from
+		rock.Color = color:Lerp(Color3.fromRGB(150, 146, 142), 0.25 + math.random() * 0.15)
+		rock.Size = Vector3.new(s * (1 + math.random() * 0.5), s * 0.45, s * (0.8 + math.random() * 0.4))
+		rock.Parent = fxFolder
+		local out = Vector3.new(math.cos(a), 0, math.sin(a))
+		local base = CFrame.lookAt(ground + out * r, ground + out * (r + 1))
+			* CFrame.Angles(0.55 + math.random() * 0.45, (math.random() - 0.5) * 0.5, (math.random() - 0.5) * 0.4)
+		table.insert(rocks, { p = rock, cf = base, h = s * 0.45, d = math.random() * 0.04 })
+	end
+	local scorch = Instance.new("Part")
+	scorch.Anchored = true
+	scorch.CanCollide = false
+	scorch.CanQuery = false
+	scorch.CanTouch = false
+	scorch.CastShadow = false
+	scorch.Shape = Enum.PartType.Cylinder
+	scorch.Material = Enum.Material.Slate
+	scorch.Color = color:Lerp(Color3.new(0, 0, 0), 0.6)
+	scorch.CFrame = CFrame.new(ground + Vector3.new(0, 0.04, 0)) * CFrame.Angles(0, 0, math.pi / 2)
+	scorch.Parent = fxFolder
+	-- glowing cracks: jagged crimson fissures racing out from the centre. Each
+	-- is a chain of short neon segments that zig-zag, revealed tip-first.
+	local cracks: { { p: Part, a: Vector3, b: Vector3, t: number } } = {}
+	for c = 1, 7 do
+		local ang = (c / 7) * math.pi * 2 + math.random() * 0.6
+		local here = ground + Vector3.new(0, 0.1, 0) -- clear of the scorch disc
+		local steps = 4 + math.random(0, 2)
+		local reach = radius * (1.4 + math.random() * 0.7)
+		for k = 1, steps do
+			ang += (math.random() - 0.5) * 0.9
+			local nxt = here + Vector3.new(math.cos(ang), 0, math.sin(ang)) * (reach / steps)
+			local seg = neonPart(COLORS.glow)
+			seg.Parent = fxFolder
+			table.insert(cracks, { p = seg, a = here, b = nxt, t = (k - 1) / steps })
+			here = nxt
+		end
+	end
+	local life = 2.4
+	animate(life, function(_, age)
+		local reveal = easeOutCubic(span(age, 0, 0.18))
+		local cool = span(age, 0.25, life - 0.3)
+		for _, ck in cracks do
+			local on = span(reveal, ck.t, ck.t + 0.25)
+			local len = (ck.b - ck.a).Magnitude * on
+			local dirc = (ck.b - ck.a).Unit
+			local w = 0.26 * (1 - 0.5 * ck.t) * (1 - 0.6 * cool)
+			ck.p.Size = Vector3.new(w, 0.04, math.max(len, 0.02))
+			ck.p.CFrame = CFrame.lookAt(ck.a + dirc * (len * 0.5), ck.a + dirc * (len + 0.01))
+			ck.p.Transparency = if on <= 0 then 1 else 0.05 + 0.95 * easeInQuad(cool)
+			ck.p.Color = COLORS.hot:Lerp(COLORS.glow, math.min(age * 6, 1)):Lerp(COLORS.sinew, cool)
+		end
+		local sink = span(age, life - 0.6, life)
+		for _, rk in rocks do
+			local up = easeOutBack(span(age - rk.d, 0, 0.14))
+			local y = -rk.h + rk.h * 1.05 * up - rk.h * 1.4 * easeInQuad(sink)
+			rk.p.CFrame = CFrame.new(0, y, 0) * rk.cf
+			rk.p.Transparency = easeInQuad(span(sink, 0.4, 1))
+		end
+		local d = radius * 2.1 * easeOutExpo(span(age, 0, 0.12))
+		scorch.Size = Vector3.new(0.05, math.max(d, 0.1), math.max(d, 0.1))
+		scorch.Transparency = 0.25 + 0.75 * sink
+	end, function()
+		for _, rk in rocks do
+			rk.p:Destroy()
+		end
+		for _, ck in cracks do
+			ck.p:Destroy()
+		end
+		scorch:Destroy()
+	end)
+	-- dust shoved out flat along the ground in a ring
+	for k = 1, 6 do
+		local a = k / 6 * math.pi * 2
+		emitAt("Dust", ground + Vector3.new(0, 0.6, 0), 3, Vector3.new(math.cos(a), 0.15, math.sin(a)))
+	end
+end
+
+--- Bloom kick: a short glow pulse on the hit's own neon. No colour change to the
+--- screen.
+local function bloomKick(level: number)
+	local _, bloom = popEffects()
+	if not bloom then
+		return
+	end
+	popToken += 1
+	local token = popToken
+	bloom.Enabled = true
+	local peak = 0.25 + 0.2 * level
+	animate(0.14 + 0.05 * level, function(x)
+		if popToken == token then
+			bloom.Intensity = peak * (1 - easeOutCubic(x))
+		end
+	end, function()
+		if popToken == token then
+			bloom.Enabled = false
+		end
+	end)
+end
+
+--- Everything for a confirmed hit by the local player. Screen-space colour
+--- impact frames are off by default (Fx.IMPACT_FRAMES); the pop comes from the
+--- world-space pieces above plus focus lines and a bloom kick.
+function Fx.pop(pos: Vector3, dir: Vector3, level: number, models: { Model })
+	if Fx.IMPACT_FRAMES then
+		Fx.impactFrame(level, models)
+	else
+		bloomKick(level)
+	end
+	Fx.cutLine(pos, dir, level)
+	Fx.airRing(pos, dir, 0.8, 3.2 + 1.3 * level, 2 + 1.5 * level, 0.22 + 0.05 * level)
+	if level >= 2 then
+		task.delay(0.045, function()
+			Fx.airRing(pos, dir, 0.6, 2.2 + level, 1.2 + level, 0.2 + 0.04 * level)
+		end)
+	end
+	Fx.focusLines(pos, 0.14 + 0.05 * level, 0.45 + 0.2 * level)
 end
 
 -- --------------------------------------------------------------- camera

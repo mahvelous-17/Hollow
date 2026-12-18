@@ -165,10 +165,10 @@ local function impactAt(attacker: Model, victim: Model, move: MarrowLash.Move, a
 	Poses.freeze(attacker, move.hitstop)
 	Tendrils.freeze(attacker, move.hitstop)
 	if mine then
-		-- combo escalation: light lashes get a soft flash, the third lash and the
-		-- skewer a full impact frame, the finisher the long three-frame version
+		-- combo escalation: level 1 for the light lashes, 2 for the third lash
+		-- and the skewer, 3 for the finisher (bigger cut, double air ring)
 		local level = if move.heavy then 3 elseif move.id == "Lash3" or move.id == "Skewer" then 2 else 1
-		Fx.pop(pos, level, { attacker, victim })
+		Fx.pop(pos, aim, level, { attacker, victim })
 		if move.heavy then
 			Fx.speedLines(0.28)
 		end
