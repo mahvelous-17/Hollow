@@ -24,7 +24,12 @@
 
 	Rendering: two EditableMeshes per tendril (flesh, claw) rewritten each frame.
 	If EditableMesh is unavailable (the experience's Mesh/Image API setting is
-	off) the same geometry is approximated with cylinder parts.
+	off) the same geometry is approximated with overlapping ellipsoid parts.
+
+	Realism pass: per-vertex shading darkens grooves and lightens muscle crests,
+	a pulse travels from the back to the hook (faster while striking), a wet
+	roughness map gives the flesh a glossy sheen, and a swollen mound with
+	pulsing veins sits where each root bursts out of the back.
 ]]
 
 local AssetService = game:GetService("AssetService")
@@ -34,6 +39,7 @@ local Workspace = game:GetService("Workspace")
 
 local MarrowLash = require(ReplicatedStorage:WaitForChild("Hollow"):WaitForChild("Combat"):WaitForChild("MarrowLash"))
 local TexGen = require(script.Parent:WaitForChild("TexGen"))
+local TendrilV3Preview = require(script.Parent:WaitForChild("TendrilV3Preview"))
 
 local Tendrils = {}
 
@@ -61,6 +67,11 @@ local STRAND_RINGS, STRAND_SIDES = 22, 10
 local NECK_RINGS, NECK_SIDES = 8, 14
 local CLAW_RINGS, CLAW_SIDES = 14, 8
 
+-- wound where each root bursts out of the back (flat flesh lobes + veins)
+local WOUND_LOBES = 2
+local WOUND_FIBRES = 5
+local FIBRE_SEGS = 4
+
 -- palette (from the design pass in Studio)
 local SINEW = Color3.fromRGB(93, 18, 24)
 local SINEW_DARK = Color3.fromRGB(46, 8, 13)
@@ -72,6 +83,7 @@ type Tube = {
 	rings: number,
 	sides: number,
 	vids: { number },
+	cids: { number }?,
 }
 
 type Arm = {
@@ -91,6 +103,8 @@ type Arm = {
 	-- part renderer (fallback)
 	segs: { BasePart }?,
 	-- shared
+	lobes: { BasePart }, -- swollen flesh mound where the root exits the back
+	fibres: { BasePart }, -- dark veins spreading across the skin from the wound
 	tipHost: BasePart, -- invisible, at the hook point: trail, aura, tip()
 	auraHosts: { BasePart },
 	trail: Trail,
@@ -129,6 +143,13 @@ local function smooth(x: number): number
 	return x * x * (3 - 2 * x)
 end
 
+--- A swelling that travels from the back toward the hook. 1 = no swelling.
+local function pulseAt(t: number, clock: number, phase: number, sb: number): number
+	local head = ((clock * (0.55 + 1.3 * sb) + phase * 0.1) % 1.5) - 0.25
+	local d = (t - head) / 0.075
+	return 1 + 0.11 * math.exp(-d * d)
+end
+
 local function part(name: string, color: Color3, material: Enum.Material, shape: Enum.PartType?): Part
 	local p = Instance.new("Part")
 	p.Name = name
@@ -164,12 +185,16 @@ end
 
 -- ------------------------------------------------------------------ mesh building
 --- Adds an open tube (rings x sides) to `em`. Positions are written each frame.
-local function addTube(em: EditableMesh, rings: number, sides: number, vRepeat: number, v0: number): Tube
+local function addTube(em: EditableMesh, rings: number, sides: number, vRepeat: number, v0: number, shaded: boolean?): Tube
 	local vids = table.create(rings * sides)
 	local nids = table.create(rings * sides)
+	local cids: { number }? = if shaded then table.create(rings * sides) else nil
 	for i = 1, rings * sides do
 		vids[i] = em:AddVertex(Vector3.zero)
 		nids[i] = em:AddNormal() -- auto-computed, smooth
+		if cids then
+			cids[i] = em:AddColor(Color3.new(1, 1, 1), 1)
+		end
 	end
 	local uvs = table.create(rings * (sides + 1))
 	for r = 1, rings do
@@ -189,12 +214,18 @@ local function addTube(em: EditableMesh, rings: number, sides: number, vRepeat: 
 			local f1 = em:AddTriangle(vids[a], vids[c], vids[b])
 			em:SetFaceUVs(f1, { ui(r, j), ui(r + 1, j + 1), ui(r, j + 1) })
 			em:SetFaceNormals(f1, { nids[a], nids[c], nids[b] })
+			if cids then
+				em:SetFaceColors(f1, { cids[a], cids[c], cids[b] })
+			end
 			local f2 = em:AddTriangle(vids[a], vids[d], vids[c])
 			em:SetFaceUVs(f2, { ui(r, j), ui(r + 1, j), ui(r + 1, j + 1) })
 			em:SetFaceNormals(f2, { nids[a], nids[d], nids[c] })
+			if cids then
+				em:SetFaceColors(f2, { cids[a], cids[d], cids[c] })
+			end
 		end
 	end
-	return { rings = rings, sides = sides, vids = vids }
+	return { rings = rings, sides = sides, vids = vids, cids = cids }
 end
 
 --- Two specks at opposite corners pin the bounds so the part never rescales.
@@ -232,12 +263,12 @@ local function buildMeshes(arm: Arm, folder: Model): boolean
 	end
 	local ok, err = pcall(function()
 		local flesh = AssetService:CreateEditableMesh({})
-		arm.rootTube = addTube(flesh, ROOT_RINGS, ROOT_SIDES, 1.2, 0)
+		arm.rootTube = addTube(flesh, ROOT_RINGS, ROOT_SIDES, 1.2, 0, true)
 		arm.strandTubes = {}
 		for k = 1, STRANDS do
-			arm.strandTubes[k] = addTube(flesh, STRAND_RINGS, STRAND_SIDES, 2.4, k * 0.31)
+			arm.strandTubes[k] = addTube(flesh, STRAND_RINGS, STRAND_SIDES, 2.4, k * 0.31, true)
 		end
-		arm.neckTube = addTube(flesh, NECK_RINGS, NECK_SIDES, 0.6, 0.2)
+		arm.neckTube = addTube(flesh, NECK_RINGS, NECK_SIDES, 0.6, 0.2, true)
 		pinBounds(flesh)
 
 		local claw = AssetService:CreateEditableMesh({})
@@ -298,6 +329,12 @@ local function applySkin(rig: Rig)
 				sa.ColorMapContent = colour
 				if normal then
 					sa.NormalMapContent = normal
+				end
+				local rough = TexGen.get("muscleR")
+				if rough then
+					pcall(function()
+						(sa :: any).RoughnessMapContent = rough
+					end)
 				end
 				pcall(function()
 					(sa :: any).Color = Color3.fromRGB(150, 118, 118) -- toward the near-black of the design
@@ -367,6 +404,25 @@ local function buildArm(side: Side, folder: Model): Arm
 	trail.Enabled = false
 	trail.Parent = tipHost
 
+	local lobes, fibres = {}, {}
+	for i = 1, WOUND_LOBES do
+		local p = part("Lobe" .. side .. i, SINEW_DARK:Lerp(Color3.fromRGB(30, 6, 9), 0.3 * (i - 1)), Enum.Material.Plastic)
+		local m = Instance.new("SpecialMesh")
+		m.MeshType = Enum.MeshType.Sphere
+		m.Parent = p
+		p.CastShadow = true
+		p.Parent = folder
+		lobes[i] = p
+	end
+	for i = 1, WOUND_FIBRES * FIBRE_SEGS do
+		local p = part("Fibre" .. side .. i, Color3.fromRGB(34, 6, 10), Enum.Material.Plastic)
+		local m = Instance.new("SpecialMesh")
+		m.MeshType = Enum.MeshType.Sphere
+		m.Parent = p
+		p.Parent = folder
+		fibres[i] = p
+	end
+
 	local arm: Arm = {
 		side = side,
 		pos = table.create(NODES, Vector3.zero),
@@ -381,6 +437,8 @@ local function buildArm(side: Side, folder: Model): Arm
 		neckTube = nil,
 		clawTube = nil,
 		segs = nil,
+		lobes = lobes,
+		fibres = fibres,
 		tipHost = tipHost,
 		auraHosts = { tipHost, host("Aura1" .. side, folder), host("Aura2" .. side, folder) },
 		trail = trail,
@@ -495,15 +553,16 @@ end
 
 -- per-ring geometry passed to writers (reused buffers)
 -- lump/lumpPh: slow asymmetric muscle bellies; fib: fine fibre grooves
-type Ring = { c: Vector3, n: Vector3, b: Vector3, rx: number, ry: number, twist: number, lump: number, lumpPh: number, fib: number }
+type Ring = { c: Vector3, n: Vector3, b: Vector3, rx: number, ry: number, twist: number, lump: number, lumpPh: number, fib: number, tone: number }
 local ringBuf: { Ring } = {}
 for i = 1, 32 do
-	ringBuf[i] = { c = Vector3.zero, n = Vector3.zero, b = Vector3.zero, rx = 0, ry = 0, twist = 0, lump = 0, lumpPh = 0, fib = 0 }
+	ringBuf[i] = { c = Vector3.zero, n = Vector3.zero, b = Vector3.zero, rx = 0, ry = 0, twist = 0, lump = 0, lumpPh = 0, fib = 0, tone = 1 }
 end
 
 local function writeTube(em: EditableMesh, tube: Tube, origin: Vector3, ripple: number)
 	local sides = tube.sides
 	local vids = tube.vids
+	local cids = tube.cids
 	for r = 1, tube.rings do
 		local ring = ringBuf[r]
 		local base = (r - 1) * sides
@@ -516,6 +575,11 @@ local function writeTube(em: EditableMesh, tube: Tube, origin: Vector3, ripple: 
 				+ ring.fib * math.cos(11 * ang + ring.twist * 1.7)
 			local off = ring.n * (ca * ring.rx * k) + ring.b * (sa * ring.ry * k)
 			em:SetPosition(vids[base + j], clampBox(ring.c + off - origin))
+			if cids then
+				-- fake cavity shading: grooves go dark, swollen crests stay lit
+				local sh = math.clamp(0.8 + (k - 1) * 2.4, 0.4, 1) * ring.tone
+				em:SetColor(cids[base + j], Color3.new(sh, sh * 0.93, sh * 0.93))
+			end
 		end
 	end
 end
@@ -560,7 +624,9 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 	end
 
 	local tcf = torso.CFrame
-	local anchor = (tcf * CFrame.new(0.42 * s, 0.35, 0.5)).Position
+	-- the root starts buried just under the skin, so it visibly bursts out of the back
+	local anchor = (tcf * CFrame.new(0.42 * s, 0.35, 0.22)).Position
+	local skin = (tcf * CFrame.new(0.42 * s, 0.35, 0.5)).Position
 	local tip = anchor:Lerp(root.CFrame:PointToWorldSpace(tipLocal), g)
 	local back = -tcf.LookVector
 	local up = tcf.UpVector
@@ -693,10 +759,12 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 			local t = (r - 1) / (rings - 1) * ROOT_END
 			local c, _, n, b = frameAt(t)
 			local q = t / ROOT_END
-			-- organic taper: a fat muscle belly that necks down where the braid splits off
-			local taper = 0.9 - 0.5 * smooth(q) ^ 0.9
-			local belly = 0.14 * math.sin(math.pi * math.min(q * 1.25, 1)) ^ 2
-			local rad = (taper + belly) * (0.4 + 0.6 * g) * breathe
+			-- organic profile: leaves the skin narrow, swells into a muscle belly,
+			-- then necks down where the braid splits off
+			local taper = 0.45 - 0.07 * q
+			local belly = 0.2 * math.sin(math.pi * q ^ 0.8)
+			local pul = pulseAt(t, clock, rig.phase, sb)
+			local rad = (taper + belly) * (0.4 + 0.6 * g) * breathe * pul
 			local flat = 1.28 - 0.3 * q
 			local ring = ringBuf[r]
 			ring.c, ring.n, ring.b = c, n, b
@@ -705,6 +773,8 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 			ring.lump = 0.1 * math.sin(q * 5.5 + clock * 0.9 + rig.phase) * (1 - q * 0.4)
 			ring.lumpPh = q * 3 + rig.phase
 			ring.fib = 0.035 * (0.5 + 0.5 * q)
+			-- blood-dark where it leaves the body, flushed where the pulse passes
+			ring.tone = (0.62 + 0.38 * smooth(q * 2.5)) * (1 + (pul - 1) * 1.6)
 		end
 		if flesh and arm.rootTube then
 			writeTube(flesh, arm.rootTube, anchor, 0.06)
@@ -717,6 +787,64 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 					local rg = ringBuf[r0]
 					segment(sp, rg.c, ringBuf[r1].c, rg.ry * 2, rg.rx * 2, rg.n)
 				end
+			end
+		end
+	end
+
+	-- wound: a swollen mound of flesh hugging the back where the root bursts
+	-- out, with dark veins spreading under the skin. Shared by both renderers.
+	do
+		local gw = smooth(rig.grow / 0.5)
+		local seed = if arm.side == "R" then 0.6 else 2.1
+		local skinR = tcf.RightVector
+		for i, lp in arm.lobes do
+			local a = seed + (i - 1) / WOUND_LOBES * TAU + 0.3 * math.sin(i * 2.3)
+			local radial = skinR * math.cos(a) + up * math.sin(a)
+			local sz = (0.9 + 0.1 * math.sin(i * 1.7)) * gw
+			local throb = 1 + 0.06 * math.sin(clock * 2.2 + rig.phase + i * 0.7)
+			local pos = skin + radial * (0.08 * sz) + back * 0.01
+			local size = Vector3.new(
+				math.max(1.0 * sz * throb, 0.05),
+				math.max(0.1 * sz * throb, 0.04),
+				math.max(0.8 * sz, 0.05)
+			)
+			if (lp.Size - size).Magnitude > 0.02 then
+				lp.Size = size
+			end
+			table.insert(bulkParts, lp)
+			-- X along the skin, Y out of the body: each lobe lies flat, together a low mound
+			table.insert(bulkCFrames, CFrame.fromMatrix(pos, radial, back))
+		end
+		local fi = 0
+		for f = 1, WOUND_FIBRES do
+			-- veins spread down and outward across the back, never up past the shoulders
+			local a = -math.pi * (0.08 + 0.84 * (f - 1) / (WOUND_FIBRES - 1)) + 0.15 * math.sin(f * 4.1)
+			if arm.side == "L" then
+				a = -math.pi - a
+			end
+			local radial = skinR * math.cos(a) + up * math.sin(a)
+			local side = radial:Cross(back)
+			local flen = (0.5 + 0.12 * math.sin(f * 3.1)) * gw
+			local wig = math.sin(clock * 0.9 + f * 1.9 + rig.phase) * 0.04
+			local prevP = skin + radial * 0.32 * gw + back * 0.03
+			for m = 1, FIBRE_SEGS do
+				local u = m / FIBRE_SEGS
+				local p = skin
+					+ radial * (0.32 + flen * u) * gw
+					+ back * (0.03 - 0.02 * u) * gw
+					+ side * (math.sin(u * 5 + f) * 0.08 + wig * u) * gw
+				fi += 1
+				local fp = arm.fibres[fi]
+				-- veins swell as the heartbeat passes outward
+				local beat = 1 + 0.3 * math.max(0, math.sin(clock * 2.2 + rig.phase - u * 3))
+				local th = (0.06 * (1 - u * 0.75) + 0.012) * gw * beat
+				if th > 0.005 then
+					segment(fp, prevP, p, th)
+				else
+					table.insert(bulkParts, fp)
+					table.insert(bulkCFrames, CFrame.new(anchor))
+				end
+				prevP = p
 			end
 		end
 	end
@@ -734,7 +862,8 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 			local off = 0.3 * env * gStrand * (1 + 0.08 * math.sin(clock * 3 + k * 2.1 + q * 5))
 			local ang = base + q * BRAID_TURNS * TAU + arm.spin
 			local knot = 1 + 0.16 * math.max(0, math.sin(q * math.pi * 7 + k)) ^ 3
-			local rad = (0.21 - 0.08 * q) * knot * (0.55 + 0.45 * gStrand)
+			local pul = pulseAt(t, clock, rig.phase, sb)
+			local rad = (0.21 - 0.08 * q) * knot * (0.55 + 0.45 * gStrand) * pul
 			local ring = ringBuf[r]
 			ring.c = c + (n * math.cos(ang) + b * math.sin(ang)) * off
 			ring.n, ring.b = n, b
@@ -743,6 +872,7 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 			ring.lump = 0.07 * math.sin(q * 9 + k * 1.7 + clock * 1.3)
 			ring.lumpPh = q * 4 + k
 			ring.fib = 0.04
+			ring.tone = (0.92 - 0.12 * q) * (1 + (pul - 1) * 1.6)
 		end
 		local tube = arm.strandTubes[k]
 		if flesh and tube then
@@ -775,7 +905,7 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 			local q = (r - 1) / (rings - 1)
 			local t = NECK_START + q * (1 - NECK_START)
 			local c, _, n, b = frameAt(t)
-			local rad = (0.24 + 0.1 * smooth(q)) * (0.5 + 0.5 * g)
+			local rad = (0.24 + 0.1 * smooth(q)) * (0.5 + 0.5 * g) * pulseAt(t, clock, rig.phase, sb)
 			local ring = ringBuf[r]
 			ring.c, ring.n, ring.b = c, n, b
 			ring.rx, ring.ry = rad * 1.1, rad * 0.9
@@ -783,6 +913,7 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 			ring.lump = 0.08 * math.sin(q * 4 + clock)
 			ring.lumpPh = q * 2
 			ring.fib = 0.03
+			ring.tone = 0.8 - 0.25 * q -- darkens into the hook socket
 		end
 		if flesh and arm.neckTube then
 			writeTube(flesh, arm.neckTube, anchor, 0.08)
@@ -857,6 +988,20 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 	table.insert(bulkParts, arm.tipHost)
 	table.insert(bulkCFrames, CFrame.lookAt(mid, mid + (hookTip - tipP + tipT * 0.01), hn))
 	arm.trail.Enabled = striking and g > 0.9
+
+	TendrilV3Preview.update(
+		rig.folder,
+		arm.side,
+		TendrilV3Preview.isEnabled(rig.model, arm.side),
+		SP,
+		SN,
+		ST,
+		anchor,
+		g,
+		arm.fleshPart,
+		arm.clawPart,
+		arm.segs
+	)
 
 	-- 6. muted flame aura, flickering on twos like hand-drawn fire ----------
 	local auraOn = clock < rig.auraUntil and g > 0.8

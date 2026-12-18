@@ -6,6 +6,7 @@
 	  muscle     512x512  seamless striated crimson muscle: fibres, bellies,
 	                      pale tendon streaks and bright branching veins
 	  muscleN    512x512  matching tangent-space normal map (fibre relief)
+	  muscleR    512x512  matching roughness map (wet, glossy crests)
 	  hitburst   256x256  anime impact star (crimson / pink / white core)
 	  wisp       256x256  cel flame lick for the aura
 	  shockring  256x256  jagged ground ring with radial needles
@@ -208,6 +209,25 @@ local function buildMuscle(): (Content?, Content?)
 		breathe(y, 64)
 	end
 	local normal = finish("muscleN", nm)
+
+	-- roughness: wet flesh. Raised fibres and bellies catch a glossy highlight,
+	-- grooves stay duller; tendons are drier still.
+	local rm = newCanvas(N, N)
+	local rb = rm.r
+	for y = 0, N - 1 do
+		for x = 0, N - 1 do
+			local i = y * N + x
+			local h = clamp01(height[i + 1] / 2)
+			local v = floor((0.68 - 0.38 * h) * 255)
+			local o = i * 4
+			buffer.writeu8(rb, o, v)
+			buffer.writeu8(rb, o + 1, v)
+			buffer.writeu8(rb, o + 2, v)
+			buffer.writeu8(rb, o + 3, 255)
+		end
+		breathe(y, 64)
+	end
+	finish("muscleR", rm)
 	return colour, normal
 end
 

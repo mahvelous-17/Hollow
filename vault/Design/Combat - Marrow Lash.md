@@ -80,3 +80,19 @@ Full mesh look (edit-mode preview), then the fallback seen in play today:
 ![[kagune_roots_fallback_side.jpg]]
 
 To get the full mesh look in play, turn on Experience Settings → Security → Allow Mesh / Image APIs.
+
+## Realism pass (Dec 18)
+
+Feedback: "Looking better. Continue working on realism." Changes:
+
+- **Cavity shading:** flesh tubes carry per-vertex colours. Grooves between muscle bellies and fibres go dark, swollen crests stay lit. The root is blood-dark where it leaves the body and the neck darkens into the hook socket.
+- **Wet sheen:** TexGen now also builds `muscleR`, a roughness map from the same height field. Raised fibres are glossier than grooves, so highlights break up along the muscle instead of one plastic sheen.
+- **Heartbeat pulse:** a swelling travels from the back to the hook about every 2.7 s and flushes the flesh as it passes. It runs about 3× faster while striking. Both renderers get it.
+- **Bursting out of the back:** the root now starts just under the skin and swells into a muscle belly after it exits, instead of a wide flange that wrapped around the shoulders. A low flesh swelling and five pulsing veins spread down and outward across the back around each exit (never up past the shoulders).
+- Tried and dropped: radial torn-flesh lobes and twitching fibres. On a Roblox torso they read as a crab or bug.
+
+Also synced the friend's `TendrilV3Preview` experiment from Studio into the repo (press B to cycle stock / mixed / mirrored v3 mesh).
+
+![[kagune_realism_back.jpg]]
+![[kagune_realism_side.jpg]]
+![[kagune_realism_fallback.jpg]]
