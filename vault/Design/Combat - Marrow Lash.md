@@ -209,3 +209,16 @@ What we learned:
 - Thin neon parts read as cardboard or glowing slats, never as air.
 - Procedurally drawn cel sheets (`assets/vfx/make_marrow_vfx.py`, published as Roblox images 78451027963438 burst, 107960715331185 slash, 85280985160933 smoke, 112294481558731 ring, 107616737019914 cracks) came out flat and clip-art-like. Bloom washed them white.
 - Re-adding hit art needs real hand-painted VFX textures (ForgeGUI generation credits, or an artist), judged one layer at a time in normal-speed play, not slow motion.
+
+## Flesh realism pass (Dec 19)
+The parts renderer (used while Mesh/Image APIs are off) looked like a dark chain of beads by day and a black silhouette at night. Changes in `Tendrils.luau`:
+- **Smooth cords.** Ellipsoid overlap raised from 2.1x to 2.75x, and the braid now gets one segment per ring (21 instead of 13, stretch 2.35) so short pieces follow the twist instead of poking out as leaf-shaped spikes. Hooks keep the tight 2.1x fit so the point stays sharp.
+- **Wet raw muscle.** Flesh, wound lobes and veins are SmoothPlastic with reflectance 0.07. New gradient: deep root (62,9,15) → cords (112,17,28) → darker tips, each braid strand a shade darker than the last, plus a faint striation.
+- **Bone hooks stay matte** (reflectance 0.015) so they no longer mirror the blue sky.
+- **Subsurface tint.** A crimson Highlight (fill 0.89, no outline, Occluded) on a `Flesh` sub-model only, so the red still reads in shadow and at night while the hooks stay black.
+- **Wound light.** A small red PointLight per root (range 5.5, brightness 0.35, no shadows), tagged `HollowNightLight` so `HollowDayNight` turns it off by day.
+
+Before (day) / after (day) / after (night):
+![[kagune_real_before_day.jpg]]
+![[kagune_real_after_day.jpg]]
+![[kagune_real_after_night.jpg]]

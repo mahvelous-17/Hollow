@@ -42,6 +42,7 @@
 	gradient as the mesh hook.
 ]]
 
+local CollectionService = game:GetService("CollectionService")
 local AssetService = game:GetService("AssetService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -92,6 +93,12 @@ local BLOOD = Color3.fromRGB(74, 6, 12)
 -- palette (from the design pass in Studio)
 local SINEW = Color3.fromRGB(93, 18, 24)
 local SINEW_DARK = Color3.fromRGB(46, 8, 13)
+-- fallback renderer flesh: raw, wet muscle that stays dark but still reads as red
+local FLESH_ROOT = Color3.fromRGB(62, 9, 15)
+local FLESH_MID = Color3.fromRGB(112, 17, 28)
+local FLESH_TIP = Color3.fromRGB(78, 11, 19)
+local FLESH_HI = Color3.fromRGB(168, 40, 52)
+local WET = 0.07
 local DARK_BONE = Color3.fromRGB(28, 22, 21)
 local CLAW_ROOT = Color3.fromRGB(92, 18, 24) -- flesh where the hook is socketed
 local CLAW_MID = Color3.fromRGB(34, 26, 25) -- dark bone
@@ -323,14 +330,39 @@ local function buildMeshes(arm: Arm, folder: Model): boolean
 	return ok
 end
 
+local function fleshOf(folder: Model): Instance
+	return folder:FindFirstChild("Flesh") or folder
+end
+
 -- fallback: overlapping smooth ellipsoids laid along the same geometry
-local SEG_ROOT, SEG_STRAND, SEG_NECK, SEG_CLAW = 12, 13, 4, 12
+-- one strand segment per braid ring: shorter pieces follow the twist instead of
+-- poking out of the curve as leaf-shaped spikes
+local SEG_ROOT, SEG_STRAND, SEG_NECK, SEG_CLAW = 12, STRAND_RINGS - 1, 4, 12
 local function buildSegments(arm: Arm, folder: Model)
 	local segs = {}
 	local n = SEG_ROOT + STRANDS * SEG_STRAND + SEG_NECK + SEG_CLAW
+	local rootEnd = SEG_ROOT
+	local strandEnd = SEG_ROOT + STRANDS * SEG_STRAND
 	for i = 1, n do
 		local isClaw = i > n - SEG_CLAW
-		local color = SINEW_DARK:Lerp(Color3.fromRGB(30, 6, 9), i / n)
+		local color
+		if i <= rootEnd then
+			-- root: deep, blood-dark where it leaves the body, warming as it lifts
+			color = FLESH_ROOT:Lerp(FLESH_MID, smooth(i / rootEnd))
+		elseif i <= strandEnd then
+			-- braided cords: each strand slightly different, darker towards the tip
+			local k = i - rootEnd - 1
+			local strand = k // SEG_STRAND
+			local u = (k % SEG_STRAND) / (SEG_STRAND - 1)
+			color = FLESH_MID:Lerp(FLESH_TIP, u * 0.8)
+			color = color:Lerp(Color3.new(0, 0, 0), 0.13 * strand)
+		else
+			color = FLESH_TIP:Lerp(FLESH_ROOT, 0.35)
+		end
+		-- muscle striation: alternate segments a touch lighter / darker
+		if not isClaw then
+			color = color:Lerp(if i % 2 == 0 then FLESH_HI else Color3.new(0, 0, 0), 0.025)
+		end
 		if isClaw then
 			-- same flesh-socket to black-point gradient as the mesh hook
 			local q = (i - (n - SEG_CLAW) - 1) / (SEG_CLAW - 1)
@@ -338,13 +370,14 @@ local function buildSegments(arm: Arm, folder: Model)
 				then CLAW_ROOT:Lerp(CLAW_MID, smooth(q / 0.22))
 				else CLAW_MID:Lerp(CLAW_TIP, (q - 0.22) / 0.78)
 		end
-		local p = part("Seg" .. i, color, if isClaw then Enum.Material.SmoothPlastic else Enum.Material.Plastic)
-		p.Reflectance = if isClaw then 0.05 else 0
+		local p = part("Seg" .. i, color, Enum.Material.SmoothPlastic)
+		-- wet sheen on the flesh; the hook stays matte bone so it doesn't mirror the sky
+		p.Reflectance = if isClaw then 0.015 else WET
 		local mesh = Instance.new("SpecialMesh")
 		mesh.MeshType = Enum.MeshType.Sphere
 		mesh.Parent = p
 		p.CastShadow = true
-		p.Parent = folder
+		p.Parent = if isClaw then folder else fleshOf(folder)
 		segs[i] = p
 	end
 	arm.segs = segs
@@ -442,20 +475,22 @@ local function buildArm(side: Side, folder: Model): Arm
 
 	local lobes, fibres = {}, {}
 	for i = 1, WOUND_LOBES do
-		local p = part("Lobe" .. side .. i, SINEW_DARK:Lerp(Color3.fromRGB(30, 6, 9), 0.3 * (i - 1)), Enum.Material.Plastic)
+		local p = part("Lobe" .. side .. i, FLESH_ROOT:Lerp(FLESH_MID, 0.25 * ((i - 1) % 3)), Enum.Material.SmoothPlastic)
+		p.Reflectance = WET
 		local m = Instance.new("SpecialMesh")
 		m.MeshType = Enum.MeshType.Sphere
 		m.Parent = p
 		p.CastShadow = true
-		p.Parent = folder
+		p.Parent = fleshOf(folder)
 		lobes[i] = p
 	end
 	for i = 1, WOUND_FIBRES * FIBRE_SEGS do
-		local p = part("Fibre" .. side .. i, Color3.fromRGB(34, 6, 10), Enum.Material.Plastic)
+		local p = part("Fibre" .. side .. i, Color3.fromRGB(44, 6, 12), Enum.Material.SmoothPlastic)
+		p.Reflectance = WET * 0.6
 		local m = Instance.new("SpecialMesh")
 		m.MeshType = Enum.MeshType.Sphere
 		m.Parent = p
-		p.Parent = folder
+		p.Parent = fleshOf(folder)
 		fibres[i] = p
 	end
 
@@ -514,10 +549,36 @@ local function getRig(model: Model): Rig
 	end
 	local folder = Instance.new("Model")
 	folder.Name = "Marrow_" .. model.Name
+	-- living flesh sits in its own group so the subsurface tint skips the bone hooks
+	local fleshGroup = Instance.new("Model")
+	fleshGroup.Name = "Flesh"
+	fleshGroup.Parent = folder
 	local arms = {
 		R = buildArm("R", folder),
 		L = buildArm("L", folder),
 	}
+	-- blood under the skin: a faint unlit crimson fill so the dark flesh keeps its
+	-- red at night and in shadow (Occluded, so it never shows through walls)
+	local glow = Instance.new("Highlight")
+	glow.Name = "Subsurface"
+	glow.FillColor = Color3.fromRGB(150, 10, 26)
+	glow.FillTransparency = 0.89
+	glow.OutlineTransparency = 1
+	glow.DepthMode = Enum.HighlightDepthMode.Occluded
+	glow.Adornee = fleshGroup
+	glow.Parent = folder
+	-- a low red bounce from the wound onto the back and the ground; night-only
+	-- through HollowDayNight like every other self-lit light in the city
+	for _, arm in arms do
+		local light = Instance.new("PointLight")
+		light.Name = "WoundLight"
+		light.Color = Color3.fromRGB(255, 40, 56)
+		light.Range = 5.5
+		light.Brightness = 0.35
+		light.Shadows = false
+		light.Parent = arm.lobes[1]
+		CollectionService:AddTag(light, "HollowNightLight")
+	end
 	local rig: Rig = {
 		model = model,
 		folder = folder,
@@ -646,13 +707,15 @@ end
 
 --- Fallback flesh: overlapping stretched ellipsoids read as one smooth, rounded
 --- cord (no flat cylinder caps or hard edges). thX/thY: width across / along `up`.
-local function segment(p: BasePart, a: Vector3, b: Vector3, thX: number, thY: number?, up: Vector3?)
+local function segment(p: BasePart, a: Vector3, b: Vector3, thX: number, thY: number?, up: Vector3?, stretch: number?)
 	local len = (b - a).Magnitude
 	if len < 1e-3 then
 		return
 	end
 	local ty = thY or thX
-	local size = Vector3.new(thX, ty, len * 2.1 + math.max(thX, ty) * 0.3)
+	-- 2.75x overlap keeps the waist between neighbours at ~94% of the radius,
+	-- so the cord reads as one smooth muscle instead of a string of beads
+	local size = Vector3.new(thX, ty, len * (stretch or 2.75) + math.max(thX, ty) * 0.3)
 	if (p.Size - size).Magnitude > 0.02 then
 		p.Size = size
 	end
@@ -999,7 +1062,7 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 				local r1 = math.floor(m / SEG_STRAND * (rings - 1)) + 1
 				local sp = nextSeg()
 				if sp then
-					segment(sp, ringBuf[r0].c, ringBuf[r1].c, ringBuf[r0].rx * 2)
+					segment(sp, ringBuf[r0].c, ringBuf[r1].c, ringBuf[r0].rx * 2, nil, nil, 2.35)
 				end
 			end
 		end
@@ -1091,7 +1154,7 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 				local sp = nextSeg()
 				if sp then
 					local rg = ringBuf[r0]
-					segment(sp, rg.c, ringBuf[r1].c, math.max(rg.ry * 2, 0.05), math.max(rg.rx * 2, 0.06), rg.n)
+					segment(sp, rg.c, ringBuf[r1].c, math.max(rg.ry * 2, 0.05), math.max(rg.rx * 2, 0.06), rg.n, 2.1)
 				end
 			end
 		end
