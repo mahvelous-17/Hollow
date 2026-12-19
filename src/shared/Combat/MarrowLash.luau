@@ -1,0 +1,226 @@
+--!strict
+--[[
+	Marrow Lash — Hollow's first ghoul combat ability (original design).
+
+	Two bone-and-sinew tendrils burst from the shoulder blades. The kit is:
+	  * Lash 1-4  (M1 / R2 / touch): a four-hit chain. 1 and 2 alternate single
+	    tendril sweeps, 3 is a cross slash with both, 4 is an overhead slam finisher
+	    that launches the target.
+	  * Skewer    (E / Y / touch): both tendrils thrust in a straight line and drag
+	    the first target back to you. 6 s cooldown. Good gap-closer / combo starter.
+
+	This module is pure data shared by server (authority: timings, hitboxes, damage)
+	and client (prediction: poses, tendril paths, VFX). Change tuning here only.
+
+	Units: studs and seconds. 1 stud ~ 0.35 m. Positions in tendril paths and hitbox
+	offsets are in the attacker's HumanoidRootPart space: +X right, +Y up, -Z forward.
+]]
+
+export type Waypoint = { t: number, pos: Vector3 }
+
+export type Move = {
+	id: string,
+	-- timeline (seconds from the press)
+	hitAt: number, -- the single damage frame
+	cancelAt: number, -- next input is accepted from here (buffer opens 0.25 s earlier)
+	endAt: number, -- pose and tendrils are back at rest
+	-- hit
+	damage: number,
+	stun: number, -- seconds the victim cannot act
+	knockback: number, -- studs/s away from attacker (horizontal)
+	lift: number, -- studs/s upward
+	pull: number?, -- if set: drag victim to this many studs in front of attacker
+	heavy: boolean, -- heavier feedback: longer hitstop, shockwave, knockdown
+	hitbox: { size: Vector3, offset: CFrame },
+	-- feel
+	hitstop: number, -- seconds both sides freeze on a confirmed hit
+	shake: number, -- camera shake intensity (0..1)
+	lunge: number, -- studs/s forward step-in for the attacker
+	moveSpeed: number, -- walk speed multiplier while the move plays
+	-- tendril tips, per side, HRP space. Missing side = that tendril stays at rest.
+	tendrils: { R: { Waypoint }?, L: { Waypoint }? },
+	sound: { swing: string, swingAt: number, hit: string },
+}
+
+local M = {}
+
+M.ABILITY_NAME = "Marrow Lash"
+M.COMBO_WINDOW = 0.65 -- seconds after a lash's cancelAt to press the next one
+M.COMBO_RESET = 0.85 -- lockout after the finisher before Lash 1 again
+M.SKEWER_COOLDOWN = 6
+M.MARROW_LINGER = 6 -- tendrils retract after this long without attacking
+M.INPUT_BUFFER = 0.25
+M.SERVER_LEEWAY = 0.12 -- network jitter allowance on the server's busy check
+
+-- Rest pose of each tendril tip (HRP space), mirrored for L.
+M.REST_TIP = Vector3.new(2.8, 6.2, 0.6)
+
+local function v(x: number, y: number, z: number): Vector3
+	return Vector3.new(x, y, z)
+end
+
+local function mirror(path: { Waypoint }): { Waypoint }
+	local out = {}
+	for i, w in path do
+		out[i] = { t = w.t, pos = Vector3.new(-w.pos.X, w.pos.Y, w.pos.Z) }
+	end
+	return out
+end
+
+-- Lash 1: right tendril sweeps right -> left across the front.
+local lash1R: { Waypoint } = {
+	{ t = 0.00, pos = v(2.8, 6.2, 0.6) },
+	{ t = 0.12, pos = v(7.5, 5.0, 2.5) },
+	{ t = 0.16, pos = v(8.0, 2.6, -5.0) },
+	{ t = 0.20, pos = v(0.5, 2.3, -10.5) },
+	{ t = 0.24, pos = v(-7.0, 2.6, -5.5) },
+	{ t = 0.30, pos = v(-5.0, 3.6, -1.0) },
+	{ t = 0.46, pos = v(2.8, 6.2, 0.6) },
+}
+
+local cross_R: { Waypoint } = {
+	{ t = 0.00, pos = v(2.8, 6.2, 0.6) },
+	{ t = 0.13, pos = v(5.0, 9.0, 1.0) },
+	{ t = 0.17, pos = v(3.5, 6.0, -6.5) },
+	{ t = 0.21, pos = v(-3.5, 1.2, -9.0) },
+	{ t = 0.26, pos = v(-6.0, 0.8, -4.0) },
+	{ t = 0.50, pos = v(2.8, 6.2, 0.6) },
+}
+
+local slam_R: { Waypoint } = {
+	{ t = 0.00, pos = v(2.8, 6.2, 0.6) },
+	{ t = 0.22, pos = v(2.4, 10.5, 3.5) },
+	{ t = 0.30, pos = v(1.8, 11.5, 0.5) },
+	{ t = 0.34, pos = v(1.4, 7.0, -7.5) },
+	{ t = 0.38, pos = v(1.2, -0.2, -9.5) },
+	{ t = 0.58, pos = v(1.6, 0.4, -9.0) },
+	{ t = 0.80, pos = v(2.8, 6.2, 0.6) },
+}
+
+local skewer_R: { Waypoint } = {
+	{ t = 0.00, pos = v(2.8, 6.2, 0.6) },
+	{ t = 0.18, pos = v(2.2, 3.6, 4.5) },
+	{ t = 0.24, pos = v(1.0, 3.0, -8.0) },
+	{ t = 0.28, pos = v(0.6, 2.8, -19.0) },
+	{ t = 0.38, pos = v(0.6, 2.8, -18.0) },
+	{ t = 0.50, pos = v(1.2, 3.0, -5.0) },
+	{ t = 0.66, pos = v(2.8, 6.2, 0.6) },
+}
+
+M.Moves = {
+	Lash1 = {
+		id = "Lash1",
+		hitAt = 0.19,
+		cancelAt = 0.32,
+		endAt = 0.46,
+		damage = 7,
+		stun = 0.5,
+		knockback = 6,
+		lift = 0,
+		heavy = false,
+		hitbox = { size = v(13, 7, 11), offset = CFrame.new(0, 0.5, -5.5) },
+		hitstop = 0.09,
+		shake = 0.18,
+		lunge = 16,
+		moveSpeed = 0.35,
+		tendrils = { R = lash1R },
+		sound = { swing = "swing", swingAt = 0.13, hit = "hit" },
+	} :: Move,
+	Lash2 = {
+		id = "Lash2",
+		hitAt = 0.19,
+		cancelAt = 0.32,
+		endAt = 0.46,
+		damage = 7,
+		stun = 0.5,
+		knockback = 6,
+		lift = 0,
+		heavy = false,
+		hitbox = { size = v(13, 7, 11), offset = CFrame.new(0, 0.5, -5.5) },
+		hitstop = 0.09,
+		shake = 0.18,
+		lunge = 16,
+		moveSpeed = 0.35,
+		tendrils = { L = mirror(lash1R) },
+		sound = { swing = "swing", swingAt = 0.13, hit = "hit" },
+	} :: Move,
+	Lash3 = {
+		id = "Lash3",
+		hitAt = 0.20,
+		cancelAt = 0.36,
+		endAt = 0.50,
+		damage = 9,
+		stun = 0.6,
+		knockback = 8,
+		lift = 0,
+		heavy = false,
+		hitbox = { size = v(11, 9, 11), offset = CFrame.new(0, 0.5, -5.5) },
+		hitstop = 0.11,
+		shake = 0.25,
+		lunge = 18,
+		moveSpeed = 0.3,
+		tendrils = { R = cross_R, L = mirror(cross_R) },
+		sound = { swing = "swingHeavy", swingAt = 0.14, hit = "hit" },
+	} :: Move,
+	Lash4 = {
+		id = "Lash4",
+		hitAt = 0.38,
+		cancelAt = 0.62,
+		endAt = 0.80,
+		damage = 15,
+		stun = 1.1,
+		knockback = 55,
+		lift = 32,
+		heavy = true,
+		hitbox = { size = v(9, 10, 13), offset = CFrame.new(0, 0.5, -6.5) },
+		hitstop = 0.2,
+		shake = 0.6,
+		lunge = 10,
+		moveSpeed = 0.1,
+		tendrils = { R = slam_R, L = mirror(slam_R) },
+		sound = { swing = "swingHeavy", swingAt = 0.30, hit = "slam" },
+	} :: Move,
+	Skewer = {
+		id = "Skewer",
+		hitAt = 0.27,
+		cancelAt = 0.48,
+		endAt = 0.66,
+		damage = 11,
+		stun = 1.0,
+		knockback = 0,
+		lift = 4,
+		pull = 5,
+		heavy = false,
+		hitbox = { size = v(5, 6, 20), offset = CFrame.new(0, 0.5, -10) },
+		hitstop = 0.13,
+		shake = 0.35,
+		lunge = 0,
+		moveSpeed = 0.15,
+		tendrils = { R = skewer_R, L = mirror(skewer_R) },
+		sound = { swing = "skewer", swingAt = 0.21, hit = "pierce" },
+	} :: Move,
+} :: { [string]: Move }
+
+M.LASH_CHAIN = { "Lash1", "Lash2", "Lash3", "Lash4" }
+
+-- Sound ids. Pro Sound Effects / Creator Store public library, no music, no voices.
+M.Sounds = {
+	swing = { ids = { "rbxassetid://9120972321", "rbxassetid://9120972444", "rbxassetid://9120972323" }, volume = 0.55, pitch = { 1.05, 1.25 } },
+	swingHeavy = { ids = { "rbxassetid://9120972321" }, volume = 0.7, pitch = { 0.78, 0.88 } },
+	skewer = { ids = { "rbxassetid://9120972444" }, volume = 0.7, pitch = { 0.7, 0.8 } },
+	hit = { ids = { "rbxassetid://71854224710325" }, volume = 0.8, pitch = { 0.9, 1.1 } },
+	hitWet = { ids = { "rbxassetid://9114484243" }, volume = 0.35, pitch = { 1.0, 1.2 } },
+	slam = { ids = { "rbxassetid://9125484367" }, volume = 0.55, pitch = { 0.95, 1.05 } },
+	pierce = { ids = { "rbxassetid://9114484128" }, volume = 0.5, pitch = { 1.1, 1.25 } },
+	emerge = { ids = { "rbxassetid://9113660936" }, volume = 0.45, pitch = { 0.6, 0.7 } },
+}
+
+-- Palette: bone and sinew, with a hot crimson edge so it reads at night and by day.
+M.Colors = {
+	bone = Color3.fromRGB(226, 214, 192),
+	sinew = Color3.fromRGB(104, 16, 28),
+	glow = Color3.fromRGB(255, 46, 64),
+	hot = Color3.fromRGB(255, 214, 204),
+}
+
+return M

@@ -1,0 +1,224 @@
+# Combat: Marrow Lash (ability 1 of 3)
+
+Hollow's first ghoul ability, built as the quality bar for the other two. Original design: two bone-and-sinew tendrils break out of the shoulder blades. No Tokyo Ghoul names, shapes or colours (no kagune types, no rinkaku look-alike), just "marrow".
+
+## Kit
+| Input | Move | What it does |
+| --- | --- | --- |
+| M1 / R2 / touch (tap or hold) | Lash 1, 2 | single tendril sweeps, right then left. 7 dmg, short stun, small push |
+| | Lash 3 | both tendrils cross-slash. 9 dmg |
+| | Lash 4 | overhead slam finisher. 15 dmg, launches and knocks down, ground shockwave + debris. 0.85 s reset after |
+| E / Y / touch | Skewer | both tendrils thrust 20 studs in a line and drag the first body back to 5 studs in front of you. 11 dmg, 1 s stun, 6 s cooldown. Gap closer and combo starter |
+
+A full chain is 38 damage. The test office worker has 120 HP: about two chains plus a Skewer.
+
+## How it works
+- **Server-authoritative.** The client only sends `Combat.Attack(kind, aimDir)`. The server checks rate (8/s), type, alive, stun, dodge, busy window, combo order and cooldown, picks Lash 1-4 by its own clock, and at the hit frame runs the box query from its own copy of the attacker's position. Walls block hits (line-of-sight ray). I-frames from the dodge and ForceFields skip the hit.
+- **Responsive.** The attacker's client plays the pose, tendrils, whoosh and even the impact on the frame of the press, using the same shared `Hitbox.query` (prediction). The server's `Combat.Hit` is what deals damage; if it finds a hit the client missed, the client plays it late.
+- **Feel.** 0.25 s input buffer, hold M1 to chain, soft aim assist (55° cone, 15 studs), step-in lunge, hitstop on both bodies (70-130 ms), camera shake and FOV kick scaled by weight, white-to-crimson hit flash, damage numbers, a slim target health bar.
+- **Animation.** Procedural pose layer (`Combat/Poses`) on top of the walk/idle, so no animation uploads are needed and hitstop is exact. Swap to AnimationTracks later in one place.
+- **Tendrils.** 13 segments per tendril on a Bezier from the shoulder blade, tip following Catmull-Rom paths in `MarrowLash` data. Anchored, non-colliding, non-queryable, moved with BulkMoveTo. Crimson outline Highlight so it reads at night and by day. Retract after 6 s without attacking.
+
+## Files
+- `src/shared/Combat/` -> `ReplicatedStorage.Hollow.Combat`: `MarrowLash` (all tuning), `Hitbox`, `Poses`, `Deps`
+- `src/server/Services/CombatService/` (+ `NpcTarget`)
+- `src/client/Controllers/CombatController/` (+ `Tendrils`, `Fx`, `Hud`)
+
+## Hooks for other systems
+- `CombatService.onHit(function(info) end)`: attacker, attackerPlayer, victim, victimPlayer, move, damage, killed. Use for morality, suspicion, hunt goals.
+- `CombatService.performMove(model, "Lash" | "Skewer", aimDir)`: drive an NPC (the Butcher) with the same moves.
+- `CombatService.stun(model, seconds)`, `CombatService.push(model, velocity, seconds, knockdown)`.
+- Character attributes set by the server: `Attacking`, `StunnedUntil`, `MarrowOut`.
+- Hunt targets: any Model with Humanoid + HumanoidRootPart can be hit. `NpcTarget` spawns office workers on parts tagged `HollowHuntTargetSpawn` (or named `HuntTargetSpawn` in `Workspace.HollowCombatTest`). They wander, flee from whoever hurt them, stagger, ragdoll on death and respawn.
+
+## Sounds
+Creator Store public audio (mostly Pro Sound Effects): whooshes 9120972321 / 9120972444 / 9120972323, body hit 71854224710325, flesh 9114484243 / 9114484128, slam boom 9125484367, emerge crunch 9113660936.
+
+## Next
+- Real animation assets once the rig and look are final.
+- Blocking / parry and a counter window so PvP has a defensive answer besides the dodge.
+- Abilities 2 and 3 reuse `CombatService` and `Hitbox` and only add a data module + renderer.
+
+## Screenshots
+Skewer connecting: tendrils at full reach, the office worker flashing crimson with the cut streak, Skewer on its 6 s cooldown in the HUD.
+![[combat_marrow_lash_skewer_hit.jpg]]
+
+Right after the Lash 4 slam: road debris from the shockwave, all four combo pips lit, tendrils back at rest rising over the shoulders.
+![[combat_marrow_lash_finisher_debris.jpg]]
+
+Slam wind-up (edit-mode probe, both tendrils raised).
+![[combat_marrow_lash_slam_windup.jpg]]
+
+## Kagune v3: "Living Tendril" design (Dec 17)
+
+A friend's design pass added a reference model (`Workspace.Scene["HOLLOW Living Tendril v3_Node"]`) and a darker, matte palette. The runtime tendrils now follow that design:
+
+- **Shape:** a wide, flattened, flared root at the shoulder blade splits into three strands that braid around the spine, rejoin at a narrow neck, and end in a broad black crescent hook (separate glossy mesh).
+- **Motion:** verlet spring chain (stiff root, loose middle, firm tip on strikes). The braid spins faster the faster the tendril moves, the hook uncurls on the wind-up and snaps shut after the hit, the root breathes, and growing is staged (root, then braid, then hook). Frames are parallel-transported from a torso-locked root frame, so nothing flips or pops.
+- **Palette:** dark sinew (93,18,24)→(46,8,13), near-black chitin hook (28,22,21), muted wisps and trail.
+- **Needs** the experience's *Allow Mesh / Image APIs* setting (Game Settings → Security). Without it, a dark cylinder approximation of the same shape is used.
+
+Reference model vs in-game (edit-mode preview):
+
+![[kagune_v3_reference_model.jpg]]
+![[kagune_v3_ingame_back.jpg]]
+![[kagune_v3_ingame_side.jpg]]
+
+## Organic root pass (Dec 17)
+
+Feedback: the big roots read as blocky or cylindrical. Changes in `Tendrils.luau`:
+
+- **Denser tubes:** root 18 rings × 22 sides, strands 22 × 10, neck 8 × 14.
+- **Muscle surface:** each ring now carries an asymmetric belly (`lump`, a 2-lobe bulge that drifts along the length and breathes over time) and fine fibre grooves (`fib`, an 11-lobe ripple that twists with the root). This breaks the perfect circle cross-section.
+- **Organic taper:** the root swells into a belly just above the back, then tapers smoothly (not linearly) into the braid. It is flatter near the back (1.28 : 1) and rounds out higher up.
+- **Fallback renderer** (used while *Allow Mesh / Image APIs* is off): cylinders replaced by overlapping, stretched, matte ellipsoids (12/13/4/12 segments for root/strand/neck/hook). No flat caps or hard edges.
+
+Full mesh look (edit-mode preview), then the fallback seen in play today:
+
+![[kagune_roots_mesh.jpg]]
+![[kagune_roots_fallback_back.jpg]]
+![[kagune_roots_fallback_side.jpg]]
+
+To get the full mesh look in play, turn on Experience Settings → Security → Allow Mesh / Image APIs.
+
+## Realism pass (Dec 18)
+
+Feedback: "Looking better. Continue working on realism." Changes:
+
+- **Cavity shading:** flesh tubes carry per-vertex colours. Grooves between muscle bellies and fibres go dark, swollen crests stay lit. The root is blood-dark where it leaves the body and the neck darkens into the hook socket.
+- **Wet sheen:** TexGen now also builds `muscleR`, a roughness map from the same height field. Raised fibres are glossier than grooves, so highlights break up along the muscle instead of one plastic sheen.
+- **Heartbeat pulse:** a swelling travels from the back to the hook about every 2.7 s and flushes the flesh as it passes. It runs about 3× faster while striking. Both renderers get it.
+- **Bursting out of the back:** the root now starts just under the skin and swells into a muscle belly after it exits, instead of a wide flange that wrapped around the shoulders. A low flesh swelling and five pulsing veins spread down and outward across the back around each exit (never up past the shoulders).
+- Tried and dropped: radial torn-flesh lobes and twitching fibres. On a Roblox torso they read as a crab or bug.
+
+Also synced the friend's `TendrilV3Preview` experiment from Studio into the repo (press B to cycle stock / mixed / mirrored v3 mesh).
+
+![[kagune_realism_back.jpg]]
+![[kagune_realism_side.jpg]]
+![[kagune_realism_fallback.jpg]]
+
+## Realism pass 3 (Dec 18)
+
+- **Hook grows out of the flesh:** the hook mesh is vertex-tinted (part colour white). It is red flesh at the socket, dark bone by about a fifth of its length, and near-black at the point.
+- **Blood:** 6 pooled droplets per tendril. A slow drip falls from the hook socket every 0.7–2.3 s. A fast swing (tip over 45 studs/s) flings 3 droplets along the swing. They fall with gravity (40 studs/s²), stretch into teardrops along their velocity, and shrink out after about 0.9 s.
+- **Anticipation:** the root and neck bunch up to about 14% thicker during the wind-up, then stretch about 7% thinner as the strike releases.
+
+![[kagune_r3_hooks.jpg]]
+![[kagune_r3_strike.jpg]]
+
+## Realism pass 4 + smooth M1 VFX (Dec 18)
+
+Feedback: the M1 effects looked choppy, "an image appearing" instead of flowing. What was choppy and what replaced it:
+
+- **Stamped slash image → hook-following smear (`Fx.swoosh`).** The old `slashArc` dropped a flat crescent sprite in front of the player. Now every swinging hook draws its own smear along its real path. The smear:
+  - samples the hook tip every frame and smooths the path with Catmull-Rom curves;
+  - is drawn as one strip of Beams that share their points, so it is a single surface with no plate seams. Each point is turned to face the camera, and its width is capped on tight bends so the inside edge never folds over;
+  - has three layers: a faint wide halo, the crimson body, and a thin white-hot core;
+  - is crescent shaped: a sharp point at the hook, fattest just behind it, then a long fading tail;
+  - takes its width and opacity from the hook's real speed, so it unrolls out of the fast part of the swing and melts away as the hook slows;
+  - stays thin until it is at least four widths long, so it never pops in as a disc.
+- **Impact.** Nothing pops in and holds any more; everything eases on its own curve.
+  - A short white-hot flash (about 0.13 s), with a point light carrying the afterglow.
+  - Thin spark needles shoot out in a cone along the hit. Each one stretches out, then its tail catches up.
+  - A broken shock ring of uneven arcs replaces the clean circle, which read as a "no" sign.
+  - A small fan of blood droplets arcs under gravity.
+  - The ForgeGUI cut sprite and the star burst now ease open, slide with the swing, and fade, with a delayed ghost copy behind them.
+- **Retired:**
+  - the flesh `Trail` on the hook tip, which bunched into red blobs at swing speed;
+  - the stepped wisp-flame billboards, which read as blobs on the hooks. Set `WISP_AURA = true` in `Tendrils` to bring them back.
+- **Kagune realism:**
+  - a blood burst when the kagune erupts from the back;
+  - 12 droplets per tendril (was 6);
+  - small idle muscle twitches between strikes;
+  - a shudder through the tendril during hit-stop;
+  - the fallback hooks now run red → bone → black, like the mesh hooks.
+
+Everything is driven by one `HollowCombatFx` render step that runs after the tendrils move, so the smear always lines up with the hook on the same frame. None of it needs EditableImage, so it all works in play today.
+
+![[kagune_r4_smear.jpg]]
+![[kagune_r4_impact.jpg]]
+![[kagune_r4_sweep.jpg]]
+![[kagune_r4_blood.jpg]]
+
+## Anime pop pass (Dec 18)
+
+Aaron's note: the animation looked too basic and needed the flashy "pop" of Roblox anime games. Everything below is client-side juice, driven from `CombatController/init.luau` → `impactAt` / `playMove`, and lives in `Fx.luau` under the "anime pop" section.
+
+**Combo levels.** Each hit gets a pop level: 1 for Lash1/Lash2, 2 for Lash3 and Skewer, 3 for the Lash4 finisher. Every effect scales with it.
+
+- **Impact frames** (`Fx.impactFrame`). A held ColorCorrection frame that snaps on and eases back.
+  - Level 1: one soft hot frame (0.035 s).
+  - Level 2: a monochrome frame with the fighters as dark silhouettes, then a red-tinted frame.
+  - Level 3: mono frame (0.05 s), then an inverted red frame with white silhouettes (0.045 s), then a pink settle frame.
+  - Silhouettes are AlwaysOnTop Highlights on the attacker, the victim and the kagune rig (`Marrow_<name>`), so the kagune shape reads in the frame.
+  - `Fx.IMPACT_FRAMES = false` turns them off (photosensitivity option for a future settings menu).
+- **Focus lines** (`Fx.focusLines`). A ScreenGui of 64 manga speed lines (22% heavy strokes, every 5th glow-coloured), centred between the screen centre and the hit, redrawn on twos (24 fps) for a hand-drawn feel. Replaces the texture speed lines, which need the Editable APIs.
+- **Burst star** (`burstStar`). A frame-built 8-point crimson and white star that opens with easeOutBack, stretches and turns 14°. No textures needed.
+- **Smear flare** (`Fx.boostSwoosh`). The ribbon smear widens and goes white-hot on contact, then decays.
+- **Bloom kick.** A short BloomEffect pulse (threshold 0.97 so street lights don't blow out).
+- **Afterimages** (`Fx.afterimage`). Lash3, Skewer and the finisher leave three ForceField ghosts of the body on the wind-up.
+- **Overshoot poses.** Contact keys for lash1, lash3, lash4, skewer and flinch use "back" easing so limbs snap past the pose and settle.
+- **Longer hitstop.** Lash1/2 0.09, Lash3 0.11, Lash4 0.2, Skewer 0.13.
+- **Camera.** Shake and FOV punch scale with pop level.
+
+**Dev tools.** Set the Workspace attribute `HollowFxTimeScale` (e.g. 0.05) on the client to slow all Fx anims down for review.
+
+**Capture caveat.** BillboardGuis (burst star, cut sprite, damage numbers) don't appear in Studio MCP screen captures but do render for players.
+
+Lash3 in play: mono impact frame, kagune silhouette with red rim, focus lines.
+![[kagune_pop_lash3_ingame.jpg]]
+
+Finisher, frame 1 (mono) and frame 2 (inverted red, white kagune silhouette):
+![[kagune_pop_finisher_mono.jpg]]
+![[kagune_pop_finisher_red.jpg]]
+
+Light hit with ring and focus lines:
+![[kagune_pop_light.jpg]]
+
+Edit-mode tests:
+![[kagune_pop_impactframe_a.jpg]]
+![[kagune_pop_impactframe_b.jpg]]
+![[kagune_pop_afterimage.jpg]]
+
+## World-space pop pass (Dec 18, later)
+
+Aaron didn't like the full-screen impact frames (the mono and inverted-red flashes). They are now **off by default** (`Fx.IMPACT_FRAMES = false`, code kept). The pop now happens in the world around the hit, the way Roblox battleground games do it:
+
+- **Cut line** (`Fx.cutLine`). A long blade of light slashed across the victim along the swing as seen on screen, with a white core on a crimson edge. It shoots out both ways, holds for a blink, then pinches in. Longer and thicker each combo level.
+- **Air burst** (`Fx.airRing`). A ring of 30 hairline white streaks around the swing axis that flares open like a cone while it is shoved forward. Level 2+ fires a second, tighter ring 45 ms later. First try used wide panels and read as cardboard fins; hairlines read as wind.
+- **Crater** (`Fx.crater`, called from `Fx.slam` on the finisher). Road slabs punch up around the slam point with an overshoot, tilted outward, plus 7 jagged crimson cracks that race out tip-first and cool to dark red, a scorch disc and a flat dust ring. Everything sinks and fades after about 2.4 s. Slabs take the colour and material of the ground under them.
+- **Bloom kick** replaces the colour wash: a short glow pulse with no colour change to the screen.
+- The slam's old textured shock ring (needs the Editable APIs, so it never showed in play) is replaced by a horizontal air ring.
+- Focus lines stay, slightly lighter.
+
+Finisher burst in slow motion (effects from all four lashes stack because of the slow-mo):
+![[kagune_pop2_finisher_burst.jpg]]
+Cut line through the victim with the broken ring:
+![[kagune_pop2_cutline.jpg]]
+Finisher crater with crimson cracks (here it landed on the edge of the median):
+![[kagune_pop2_crater.jpg]]
+
+## Hit art stripped back (Dec 18, evening)
+
+Aaron's verdict on every stylised hit layer so far (impact frames, world-space cut line and air rings, then our own cel flipbooks): it looked worse than nothing. All of it is now behind **`Fx.HIT_ART = false`** in `Fx.luau`, with the code kept for reference.
+
+With it off a hit is only: the hook-following smear, the white-then-crimson flash on the victim, blood droplets, built-in spark and ichor particles, hitstop, overshoot poses, camera shake and FOV punch, sound and damage numbers. The finisher keeps its dust and physical road chunks.
+
+What we learned:
+- Screen-wide colour frames read as a filter, not a hit.
+- Thin neon parts read as cardboard or glowing slats, never as air.
+- Procedurally drawn cel sheets (`assets/vfx/make_marrow_vfx.py`, published as Roblox images 78451027963438 burst, 107960715331185 slash, 85280985160933 smoke, 112294481558731 ring, 107616737019914 cracks) came out flat and clip-art-like. Bloom washed them white.
+- Re-adding hit art needs real hand-painted VFX textures (ForgeGUI generation credits, or an artist), judged one layer at a time in normal-speed play, not slow motion.
+
+## Flesh realism pass (Dec 19)
+The parts renderer (used while Mesh/Image APIs are off) looked like a dark chain of beads by day and a black silhouette at night. Changes in `Tendrils.luau`:
+- **Smooth cords.** Ellipsoid overlap raised from 2.1x to 2.75x, and the braid now gets one segment per ring (21 instead of 13, stretch 2.35) so short pieces follow the twist instead of poking out as leaf-shaped spikes. Hooks keep the tight 2.1x fit so the point stays sharp.
+- **Wet raw muscle.** Flesh, wound lobes and veins are SmoothPlastic with reflectance 0.07. New gradient: deep root (62,9,15) → cords (112,17,28) → darker tips, each braid strand a shade darker than the last, plus a faint striation.
+- **Bone hooks stay matte** (reflectance 0.015) so they no longer mirror the blue sky.
+- **Subsurface tint.** A crimson Highlight (fill 0.89, no outline, Occluded) on a `Flesh` sub-model only, so the red still reads in shadow and at night while the hooks stay black.
+- **Wound light.** A small red PointLight per root (range 5.5, brightness 0.35, no shadows), tagged `HollowNightLight` so `HollowDayNight` turns it off by day.
+
+Before (day) / after (day) / after (night):
+![[kagune_real_before_day.jpg]]
+![[kagune_real_after_day.jpg]]
+![[kagune_real_after_night.jpg]]
