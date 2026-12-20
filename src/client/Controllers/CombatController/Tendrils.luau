@@ -36,10 +36,10 @@
 	and flings off on fast swings; the root bunches up (anticipation) in the
 	wind-up and stretches thin as the strike releases.
 
-	Round 4: a spray of blood when the tendrils tear out of the back, random
-	muscle twitches while idle, a trembling shudder through the whole tendril
-	during hit-stop, and the in-play fallback hook uses the same flesh-to-black
-	gradient as the mesh hook.
+	Round 4: a spray of blood when the tendrils tear out of the back, a trembling
+	shudder through the whole tendril during hit-stop, and the in-play fallback
+	hook uses the same flesh-to-black gradient as the mesh hook. (The idle muscle
+	twitch from this round was removed on Dec 20: idle is continuous motion only.)
 ]]
 
 local CollectionService = game:GetService("CollectionService")
@@ -63,7 +63,6 @@ local RETRACT_TIME = 0.34
 local STRIKE_GROW_TIME = 0.11
 local HITSTOP_CRAWL = 0.12
 local HITSTOP_RAMP = 0.08
-local TWITCH_TIME = 0.38
 
 --- Playback speed of a strike around a hit-stop that ends at `untilT`.
 local function hitstopScale(clock: number, untilT: number): number
@@ -154,6 +153,7 @@ type Arm = {
 	trail: Trail,
 	auras: { ImageLabel },
 	spin: number,
+	spinRate: number,
 	curl: number,
 	tension: number, -- 0..1, bunches the root in the wind-up
 	drops: { BasePart },
@@ -162,10 +162,6 @@ type Arm = {
 	nextDrip: number,
 	wasFast: boolean,
 	emerged: boolean, -- blood burst already played for this emergence
-	nextTwitch: number,
-	twitchAt: number,
-	twitchK: number,
-	twitchDir: Vector3,
 	tipVel: Vector3,
 	lastTip: Vector3?,
 	lastNormal: Vector3?,
@@ -207,10 +203,12 @@ local function smooth(x: number): number
 end
 
 --- A swelling that travels from the back toward the hook. 1 = no swelling.
+--- At rest it is a broad, gentle swell (no single segment pops); it tightens
+--- into the sharp surge only while striking.
 local function pulseAt(t: number, clock: number, phase: number, sb: number): number
-	local head = ((clock * (0.55 + 1.3 * sb) + phase * 0.1) % 1.5) - 0.25
-	local d = (t - head) / 0.075
-	return 1 + 0.11 * math.exp(-d * d)
+	local head = ((clock * (0.35 + 1.5 * sb) + phase * 0.1) % 1.5) - 0.25
+	local d = (t - head) / (0.26 - 0.185 * sb)
+	return 1 + (0.035 + 0.075 * sb) * math.exp(-d * d)
 end
 
 -- Sphere meshes are sized through SpecialMesh.Scale on a 1-stud part: a Scale
@@ -573,6 +571,7 @@ local function buildArm(side: Side, folder: Model): Arm
 		trail = trail,
 		auras = {},
 		spin = math.random() * TAU,
+		spinRate = 0.45,
 		curl = CLAW_CURL_IDLE,
 		tipVel = Vector3.zero,
 		tension = 0,
@@ -582,10 +581,6 @@ local function buildArm(side: Side, folder: Model): Arm
 		nextDrip = os.clock() + math.random() * 1.5,
 		wasFast = false,
 		emerged = false,
-		nextTwitch = os.clock() + 1 + math.random() * 2,
-		twitchAt = -math.huge,
-		twitchK = 6,
-		twitchDir = Vector3.zero,
 		src = nil,
 		srcSet = false,
 		fromTip = Vector3.zero,
@@ -901,25 +896,6 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 		end
 	end
 
-	-- idle twitch: every few seconds a stretch of muscle contracts and releases.
-	-- It bends the target curve over TWITCH_TIME (quick in, slower out) instead of
-	-- kicking node velocity in one frame, so it reads as a spasm, not a hitch.
-	if not strike and g > 0.95 and clock >= arm.nextTwitch then
-		arm.nextTwitch = clock + 1.4 + math.random() * 2.8
-		arm.twitchAt = clock
-		arm.twitchK = math.random(4, NODES - 2)
-		arm.twitchDir = randomUnit() * (0.3 + math.random() * 0.22)
-	end
-	local tx = (clock - arm.twitchAt) / TWITCH_TIME
-	if tx < 1 then
-		local e = math.sin(math.pi * (1 - (1 - tx) ^ 1.6)) -- eased in and out, quicker contraction
-		local env = e * e * (1 - sb)
-		local k = arm.twitchK
-		for j = math.max(k - 3, 2), math.min(k + 3, NODES) do
-			targets[j] += arm.twitchDir * (env * (1 - math.abs(j - k) / 4))
-		end
-	end
-
 	-- 2. verlet spring chain --------------------------------------------
 	local pos, prev = arm.pos, arm.prev
 	if not arm.live or (pos[1] - anchor).Magnitude > 25 then
@@ -1012,7 +988,12 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 	end
 	arm.lastTip = tipNow
 	local speed = arm.tipVel.Magnitude
-	arm.spin += dt * (0.5 + math.min(speed, 80) * 0.05) * (if arm.side == "R" then 1 else -1)
+	-- at rest the braid turns at a steady rate (walking or turning must not make the
+	-- cords stutter); during strikes it winds up with the swing speed. The rate
+	-- itself is eased so it never jumps.
+	local spinTarget = 0.45 + math.min(speed, 80) * 0.05 * sb
+	arm.spinRate += (spinTarget - arm.spinRate) * (1 - math.exp(-dt * 3))
+	arm.spin += dt * arm.spinRate * (if arm.side == "R" then 1 else -1)
 	local curlTarget = if windup then CLAW_CURL_OPEN else CLAW_CURL_IDLE + 0.12 * math.sin(clock * 1.6 + rig.phase)
 	arm.curl += (curlTarget - arm.curl) * (1 - math.exp(-dt * (if windup then 22 else 9)))
 
@@ -1116,7 +1097,7 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 				fi += 1
 				local fp = arm.fibres[fi]
 				-- veins swell as the heartbeat passes outward
-				local beat = 1 + 0.3 * math.max(0, math.sin(clock * 2.2 + rig.phase - u * 3))
+				local beat = 1 + 0.12 * (0.5 + 0.5 * math.sin(clock * 2.2 + rig.phase - u * 3))
 				local th = (0.06 * (1 - u * 0.75) + 0.012) * gw * beat
 				if th > 0.005 then
 					segment(fp, prevP, p, th)
@@ -1164,7 +1145,7 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 				local r1 = math.floor(m / SEG_STRAND * (rings - 1)) + 1
 				local sp = nextSeg()
 				if sp then
-					segment(sp, ringBuf[r0].c, ringBuf[r1].c, ringBuf[r0].rx * 2, nil, nil, 2.35)
+					segment(sp, ringBuf[r0].c, ringBuf[r1].c, ringBuf[r0].rx * 2, nil, ringBuf[r0].n, 2.35)
 				end
 			end
 		end
@@ -1282,11 +1263,11 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 	do
 		local out = g > 0.9
 		if out and clock >= arm.nextDrip then
-			arm.nextDrip = clock + 0.7 + math.random() * 1.6
+			arm.nextDrip = clock + 2.5 + math.random() * 2
 			local at = tipP + tipT * (0.3 + math.random() * 0.8)
 			spawnDrop(arm, at, Vector3.new(0, -2, 0))
 		end
-		local fast = out and speed > 45
+		local fast = out and sb > 0.5 and speed > 45
 		if fast and not arm.wasFast then
 			for _ = 1, 3 do
 				local jitter = Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5) * 8
@@ -1307,6 +1288,7 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 				-- stretched along its fall: a teardrop, not a ball
 				local size = Vector3.new(d, d, d * (1 + math.min(v.Magnitude * 0.04, 1.8)))
 				setSize(dp, size)
+				dp.Transparency = 1 - math.clamp(life / 0.2, 0, 1) -- fade, don't blink out
 				table.insert(bulkParts, dp)
 				table.insert(bulkCFrames, if v.Magnitude > 0.1 then CFrame.lookAt(pos, pos + v) else CFrame.new(pos))
 				if life <= 0 then
@@ -1363,7 +1345,7 @@ local function step()
 	lastClock = clock
 	-- verlet stores displacement per frame; rescale it when the frame time changes
 	-- so a hitch doesn't inject a jerk into the chain
-	dtRatio = math.clamp(dt / lastDt, 0.5, 2)
+	dtRatio = math.clamp(dt / lastDt, 0.8, 1.25)
 	lastDt = dt
 	table.clear(bulkParts)
 	table.clear(bulkCFrames)

@@ -242,3 +242,14 @@ Measured: tip speed now ramps 21 → 61 → 96 → 134 → 181 → 199 studs/s t
 Aaron: the idle still looked choppy. I logged all 182 segments every frame for 8 s while standing still. Between twitches the idle was already smooth (median jerk 0.002 studs/frame²). The spikes came from the idle "twitch": every 1.4–4.2 s it shoved a few chain nodes' velocity in a single frame, and the hook tip jumped (jerk up to 0.50).
 - The twitch now bends the target curve over 0.38 s, with a fast contraction and a slower release (`sin²` envelope), and the spring chain follows it. It fades out while striking.
 - Result: worst idle jerk went from 0.50 to 0.07, about 7× lower. The only remaining peaks are the spasm motion itself at the hook tip.
+
+## Twitch removed, idle made continuous (Dec 20, evening)
+Aaron didn't like the twitching, so the idle spasm is gone completely. A code audit (run as a parallel helper) found more idle motions that could read as twitchy. All were smoothed:
+- **Travelling pulse.** At rest it is now broad and faint (width 0.26 of the length, +3.5%). The old version was narrow and +11%, and popped one segment at a time. The sharp surge only appears while striking.
+- **Braid spin.** It turns at a steady rate at rest, and its rate is eased. It used to follow world-space tip speed, so walking or turning made the cords stutter.
+- **Strand segment roll.** It now follows the spine frame instead of world up, so cords no longer flip 180° when passing vertical.
+- **Blood.** Flung blood only appears on real swings, not when sprinting. Rest drips come every 2.5–4.5 s (was 0.7–2.3 s) and fade out instead of blinking off.
+- **Vein heartbeat.** It is now a smooth ±6% sine instead of a sharp half-wave +30% throb.
+- **Chain frame-time correction.** It is clamped to 0.8–1.25 so uneven frames don't shimmer the loose middle of the tendril.
+
+Measured idle (8 s, all 182 segments, torso space): worst jerk 0.012 (was 0.495 before today's idle work, about 40× lower), and p90 0.0037 (was 0.048). The timeline is flat, with no spikes left.
