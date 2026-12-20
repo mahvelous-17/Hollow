@@ -237,3 +237,8 @@ Aaron: the realistic animation looked choppy. Measured the hook tip frame by fra
 
 Measured: tip speed now ramps 21 → 61 → 96 → 134 → 181 → 199 studs/s through a lash (before: 0 → 105 → 285 → 0 across 3 frames), and resumes after hit-stop as 24 → 54 → 125 → 200.
 ![[kagune_smooth_idle.jpg]]
+
+## Idle smoothness (Dec 20, later)
+Aaron: the idle still looked choppy. I logged all 182 segments every frame for 8 s while standing still. Between twitches the idle was already smooth (median jerk 0.002 studs/frame²). The spikes came from the idle "twitch": every 1.4–4.2 s it shoved a few chain nodes' velocity in a single frame, and the hook tip jumped (jerk up to 0.50).
+- The twitch now bends the target curve over 0.38 s, with a fast contraction and a slower release (`sin²` envelope), and the spring chain follows it. It fades out while striking.
+- Result: worst idle jerk went from 0.50 to 0.07, about 7× lower. The only remaining peaks are the spasm motion itself at the hook tip.

@@ -63,6 +63,7 @@ local RETRACT_TIME = 0.34
 local STRIKE_GROW_TIME = 0.11
 local HITSTOP_CRAWL = 0.12
 local HITSTOP_RAMP = 0.08
+local TWITCH_TIME = 0.38
 
 --- Playback speed of a strike around a hit-stop that ends at `untilT`.
 local function hitstopScale(clock: number, untilT: number): number
@@ -162,6 +163,9 @@ type Arm = {
 	wasFast: boolean,
 	emerged: boolean, -- blood burst already played for this emergence
 	nextTwitch: number,
+	twitchAt: number,
+	twitchK: number,
+	twitchDir: Vector3,
 	tipVel: Vector3,
 	lastTip: Vector3?,
 	lastNormal: Vector3?,
@@ -579,6 +583,9 @@ local function buildArm(side: Side, folder: Model): Arm
 		wasFast = false,
 		emerged = false,
 		nextTwitch = os.clock() + 1 + math.random() * 2,
+		twitchAt = -math.huge,
+		twitchK = 6,
+		twitchDir = Vector3.zero,
 		src = nil,
 		srcSet = false,
 		fromTip = Vector3.zero,
@@ -894,6 +901,25 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 		end
 	end
 
+	-- idle twitch: every few seconds a stretch of muscle contracts and releases.
+	-- It bends the target curve over TWITCH_TIME (quick in, slower out) instead of
+	-- kicking node velocity in one frame, so it reads as a spasm, not a hitch.
+	if not strike and g > 0.95 and clock >= arm.nextTwitch then
+		arm.nextTwitch = clock + 1.4 + math.random() * 2.8
+		arm.twitchAt = clock
+		arm.twitchK = math.random(4, NODES - 2)
+		arm.twitchDir = randomUnit() * (0.3 + math.random() * 0.22)
+	end
+	local tx = (clock - arm.twitchAt) / TWITCH_TIME
+	if tx < 1 then
+		local e = math.sin(math.pi * (1 - (1 - tx) ^ 1.6)) -- eased in and out, quicker contraction
+		local env = e * e * (1 - sb)
+		local k = arm.twitchK
+		for j = math.max(k - 3, 2), math.min(k + 3, NODES) do
+			targets[j] += arm.twitchDir * (env * (1 - math.abs(j - k) / 4))
+		end
+	end
+
 	-- 2. verlet spring chain --------------------------------------------
 	local pos, prev = arm.pos, arm.prev
 	if not arm.live or (pos[1] - anchor).Magnitude > 25 then
@@ -920,18 +946,6 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 	end
 	pos[1] = anchor
 	prev[1] = anchor
-
-	-- idle twitch: every few seconds one muscle segment jerks, and the chain
-	-- carries the kick along with its own inertia
-	if not strike and g > 0.95 and clock >= arm.nextTwitch then
-		arm.nextTwitch = clock + 1.4 + math.random() * 2.8
-		local k = math.random(4, NODES - 2)
-		local kick = randomUnit() * ((0.22 + math.random() * 0.18) * math.min(dt * 60, 1))
-		for j = math.max(k - 2, 2), math.min(k + 2, NODES) do
-			local fall = 1 - math.abs(j - k) / 3
-			prev[j] -= kick * fall -- verlet: shifting prev gives the node velocity
-		end
-	end
 
 	-- the moment the tendrils start tearing out of the back, blood sprays from
 	-- each exit wound
