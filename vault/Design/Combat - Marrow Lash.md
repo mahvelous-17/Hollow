@@ -222,3 +222,18 @@ Before (day) / after (day) / after (night):
 ![[kagune_real_before_day.jpg]]
 ![[kagune_real_after_day.jpg]]
 ![[kagune_real_after_night.jpg]]
+
+## Smoothness pass (Dec 20)
+Aaron: the realistic animation looked choppy. Measured the hook tip frame by frame in play (60 fps steady, so not frame drops) and found the motion itself had hard breaks. Fixes:
+- **Combo hand-off.** A new lash used to restart its path at the rest point, so the tendril teleported up to 8 studs in one frame. Each arm now blends from where it was (0.09 s into a strike, 0.24 s back to idle). The body poses (`Poses.luau`) get the same 0.08 s blend from the previous pose.
+- **Flowing strike curves.** Strike paths use a time-based Hermite spline instead of uniform Catmull-Rom, so speed no longer jumps at each waypoint. Tangents are capped at the slower neighbouring chord so nothing overshoots.
+- **Whips span ~6 frames.** Tendril waypoints moved so each whip takes ~0.10 s from wind-up peak to contact (was 0.04 s, a 2-frame teleport). Contact times and server hit timing are unchanged.
+- **Soft hit-stop.** Instead of a dead freeze, the strike crawls at 12% speed during hit-stop and eases back to full speed over 0.08 s. Tendrils and body use the same curve.
+- **Exact sizing.** Sphere parts are sized through `SpecialMesh.Scale` every frame (no 0.02-stud size steps and no physics cost from writing `Part.Size` on ~250 parts).
+- **Smooth tremble.** The hit-stop shudder uses smooth noise that fades out instead of per-frame random jitter.
+- **No pop from rest.** Attacking from rest grows the tendrils over 0.11 s instead of jumping to 60%.
+- **Body ease.** The follow-through key after each contact pose uses a sine ease that starts at rest, so the body has no speed jump after the overshoot.
+- **Frame-time safe chain.** The Verlet chain rescales velocity when frame time changes, and the idle twitch kick scales with dt.
+
+Measured: tip speed now ramps 21 → 61 → 96 → 134 → 181 → 199 studs/s through a lash (before: 0 → 105 → 285 → 0 across 3 frames), and resumes after hit-stop as 24 → 54 → 125 → 200.
+![[kagune_smooth_idle.jpg]]

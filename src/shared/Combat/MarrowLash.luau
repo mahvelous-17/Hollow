@@ -67,31 +67,35 @@ local function mirror(path: { Waypoint }): { Waypoint }
 	return out
 end
 
+-- Tendril paths are client-only visuals (the server only uses hitAt/hitbox). Each
+-- whip spans ~0.10 s (6 frames) from wind-up peak to contact so the swing reads
+-- as one fluid motion instead of a 2-frame teleport; contact times are unchanged.
+
 -- Lash 1: right tendril sweeps right -> left across the front.
 local lash1R: { Waypoint } = {
 	{ t = 0.00, pos = v(2.8, 6.2, 0.6) },
-	{ t = 0.12, pos = v(7.5, 5.0, 2.5) },
-	{ t = 0.16, pos = v(8.0, 2.6, -5.0) },
+	{ t = 0.10, pos = v(7.5, 5.0, 2.5) },
+	{ t = 0.15, pos = v(8.0, 2.6, -5.0) },
 	{ t = 0.20, pos = v(0.5, 2.3, -10.5) },
-	{ t = 0.24, pos = v(-7.0, 2.6, -5.5) },
-	{ t = 0.30, pos = v(-5.0, 3.6, -1.0) },
+	{ t = 0.25, pos = v(-7.0, 2.6, -5.5) },
+	{ t = 0.31, pos = v(-5.0, 3.6, -1.0) },
 	{ t = 0.46, pos = v(2.8, 6.2, 0.6) },
 }
 
 local cross_R: { Waypoint } = {
 	{ t = 0.00, pos = v(2.8, 6.2, 0.6) },
-	{ t = 0.13, pos = v(5.0, 9.0, 1.0) },
-	{ t = 0.17, pos = v(3.5, 6.0, -6.5) },
+	{ t = 0.11, pos = v(5.0, 9.0, 1.0) },
+	{ t = 0.16, pos = v(3.5, 6.0, -6.5) },
 	{ t = 0.21, pos = v(-3.5, 1.2, -9.0) },
-	{ t = 0.26, pos = v(-6.0, 0.8, -4.0) },
+	{ t = 0.27, pos = v(-6.0, 0.8, -4.0) },
 	{ t = 0.50, pos = v(2.8, 6.2, 0.6) },
 }
 
 local slam_R: { Waypoint } = {
 	{ t = 0.00, pos = v(2.8, 6.2, 0.6) },
-	{ t = 0.22, pos = v(2.4, 10.5, 3.5) },
-	{ t = 0.30, pos = v(1.8, 11.5, 0.5) },
-	{ t = 0.34, pos = v(1.4, 7.0, -7.5) },
+	{ t = 0.20, pos = v(2.4, 10.5, 3.5) },
+	{ t = 0.27, pos = v(1.8, 11.5, 0.5) },
+	{ t = 0.33, pos = v(1.4, 7.0, -7.5) },
 	{ t = 0.38, pos = v(1.2, -0.2, -9.5) },
 	{ t = 0.58, pos = v(1.6, 0.4, -9.0) },
 	{ t = 0.80, pos = v(2.8, 6.2, 0.6) },
@@ -99,8 +103,8 @@ local slam_R: { Waypoint } = {
 
 local skewer_R: { Waypoint } = {
 	{ t = 0.00, pos = v(2.8, 6.2, 0.6) },
-	{ t = 0.18, pos = v(2.2, 3.6, 4.5) },
-	{ t = 0.24, pos = v(1.0, 3.0, -8.0) },
+	{ t = 0.16, pos = v(2.2, 3.6, 4.5) },
+	{ t = 0.22, pos = v(1.0, 3.0, -8.0) },
 	{ t = 0.28, pos = v(0.6, 2.8, -19.0) },
 	{ t = 0.38, pos = v(0.6, 2.8, -18.0) },
 	{ t = 0.50, pos = v(1.2, 3.0, -5.0) },

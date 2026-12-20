@@ -28,12 +28,16 @@ type Track = {
 	frozenFor: number,
 	freezeUntil: number,
 	speed: number,
+	-- offsets the previous pose was showing when this one started; blended out
+	-- over BLEND_IN so a combo cancel doesn't snap the body back to neutral
+	from: { [string]: CFrame }?,
 }
 
 type Rig = {
 	model: Model,
 	motors: { [string]: Motor6D },
 	track: Track?,
+	lastOff: { [string]: CFrame }?,
 	written: { [Motor6D]: CFrame },
 	base: { [Motor6D]: CFrame },
 }
@@ -56,6 +60,9 @@ local EASE: { [string]: (number) -> number } = {
 	end,
 	out = function(a)
 		return 1 - (1 - a) ^ 3
+	end,
+	sine = function(a)
+		return (1 - math.cos(math.pi * a)) / 2
 	end,
 	inout = function(a)
 		return if a < 0.5 then 4 * a ^ 3 else 1 - (-2 * a + 2) ^ 3 / 2
@@ -123,7 +130,7 @@ local lash1: { Key } = {
 	},
 	{
 		t = 0.30,
-		ease = "linear",
+		ease = "sine", -- starts at rest like "back" ends: no speed jump after contact
 		joints = {
 			Root = { 0, 8, 0, 0, -0.3, 0 },
 			Waist = { -6, 28, 0 },
@@ -170,7 +177,7 @@ local lash3: { Key } = {
 	},
 	{
 		t = 0.32,
-		ease = "linear",
+		ease = "sine",
 		joints = {
 			Root = { -5, 0, 0, 0, -0.4, -0.15 },
 			Waist = { -20, 0, 0 },
@@ -237,7 +244,7 @@ local lash4: { Key } = {
 	},
 	{
 		t = 0.58,
-		ease = "linear",
+		ease = "sine",
 		joints = {
 			Root = { -12, 0, 0, 0, -0.95, -0.35 },
 			Waist = { -38, 0, 0 },
@@ -289,7 +296,7 @@ local skewer: { Key } = {
 	},
 	{
 		t = 0.40,
-		ease = "linear",
+		ease = "sine",
 		joints = {
 			Root = { -4, 10, 0, 0, -0.35, -0.3 },
 			Waist = { -12, 16, 0 },
@@ -368,6 +375,14 @@ end
 -- ----------------------------------------------------------------- runtime
 local rigs: { [Model]: Rig } = {}
 local ID = CFrame.identity
+local BLEND_IN = 0.08
+local HITSTOP_CRAWL = 0.12
+local HITSTOP_RAMP = 0.08
+
+local function smooth01(x: number): number
+	x = math.clamp(x, 0, 1)
+	return x * x * (3 - 2 * x)
+end
 
 local function getRig(model: Model): Rig?
 	local rig = rigs[model]
@@ -432,6 +447,7 @@ function Poses.play(model: Model, name: string, speed: number?)
 		return
 	end
 	rig.track = {
+		from = if rig.track then rig.lastOff else nil,
 		keys = keys,
 		duration = keys[#keys].t,
 		start = now(),
@@ -475,11 +491,36 @@ RunService.PreSimulation:Connect(function()
 	for model, rig in rigs do
 		local track = rig.track
 		if track then
-			if track.freezeUntil > t then
-				track.frozenFor += dt
+			-- soft hit-stop: crawl at HITSTOP_CRAWL speed, then ease back to full speed
+			-- over HITSTOP_RAMP (same curve as the tendrils)
+			local scale = 1
+			if t < track.freezeUntil then
+				scale = HITSTOP_CRAWL
+			elseif t < track.freezeUntil + HITSTOP_RAMP then
+				scale = HITSTOP_CRAWL + (1 - HITSTOP_CRAWL) * smooth01((t - track.freezeUntil) / HITSTOP_RAMP)
 			end
+			track.frozenFor += dt * (1 - scale)
 			local lt = (t - track.start - track.frozenFor) * track.speed
 			local offsets = if lt >= track.duration then nil else sample(track, lt)
+			local from = track.from
+			if offsets and from then
+				if lt < BLEND_IN then
+					local a = smooth01(lt / BLEND_IN)
+					local mixed = {}
+					for joint, cf in offsets do
+						mixed[joint] = (from[joint] or ID):Lerp(cf, a)
+					end
+					for joint, cf in from do
+						if not offsets[joint] then
+							mixed[joint] = cf:Lerp(ID, a)
+						end
+					end
+					offsets = mixed
+				else
+					track.from = nil
+				end
+			end
+			rig.lastOff = offsets
 			if not offsets then
 				rig.track = nil
 			end

@@ -60,6 +60,22 @@ local SAMPLES = 40 -- spine samples (frames) per frame
 local BOUND = 30 -- mesh-local bounds (studs); vertices are clamped inside
 local GROW_TIME = 0.26
 local RETRACT_TIME = 0.34
+local STRIKE_GROW_TIME = 0.11
+local HITSTOP_CRAWL = 0.12
+local HITSTOP_RAMP = 0.08
+
+--- Playback speed of a strike around a hit-stop that ends at `untilT`.
+local function hitstopScale(clock: number, untilT: number): number
+	if clock < untilT then
+		return HITSTOP_CRAWL
+	end
+	local x = (clock - untilT) / HITSTOP_RAMP
+	if x >= 1 then
+		return 1
+	end
+	x = x * x * (3 - 2 * x)
+	return HITSTOP_CRAWL + (1 - HITSTOP_CRAWL) * x
+end
 local TAU = math.pi * 2
 
 -- shape (t = 0 at the shoulder blade, 1 at the hook)
@@ -149,9 +165,17 @@ type Arm = {
 	tipVel: Vector3,
 	lastTip: Vector3?,
 	lastNormal: Vector3?,
+	-- hand-off blend: when a strike starts, changes or ends, the tip target eases
+	-- from where it was instead of snapping to the new path's first point
+	src: Strike?,
+	srcSet: boolean,
+	fromTip: Vector3,
+	blendAt: number,
+	blendDur: number,
+	lastTipLocal: Vector3?,
 }
 
-type Strike = { move: MarrowLash.Move, start: number, frozenFor: number, freezeUntil: number }
+type Strike = { move: MarrowLash.Move, start: number, frozenFor: number, freezeUntil: number, freezeDur: number }
 
 type Rig = {
 	model: Model,
@@ -183,6 +207,32 @@ local function pulseAt(t: number, clock: number, phase: number, sb: number): num
 	local head = ((clock * (0.55 + 1.3 * sb) + phase * 0.1) % 1.5) - 0.25
 	local d = (t - head) / 0.075
 	return 1 + 0.11 * math.exp(-d * d)
+end
+
+-- Sphere meshes are sized through SpecialMesh.Scale on a 1-stud part: a Scale
+-- write only touches rendering, so every frame can update it exactly (no stepped
+-- sizes) without the physics cost of writing Part.Size on hundreds of parts.
+local meshOf: { [BasePart]: SpecialMesh } = setmetatable({}, { __mode = "k" }) :: any
+
+local function sphereMesh(p: BasePart): SpecialMesh
+	local m = Instance.new("SpecialMesh")
+	m.MeshType = Enum.MeshType.Sphere
+	m.Scale = p.Size
+	p.Size = Vector3.one
+	m.Parent = p
+	meshOf[p] = m
+	return m
+end
+
+local function setSize(p: BasePart, size: Vector3)
+	local m = meshOf[p]
+	if m then
+		if (m.Scale - size).Magnitude > 1e-3 then
+			m.Scale = size
+		end
+	elseif (p.Size - size).Magnitude > 0.02 then
+		p.Size = size
+	end
 end
 
 local function part(name: string, color: Color3, material: Enum.Material, shape: Enum.PartType?): Part
@@ -373,9 +423,7 @@ local function buildSegments(arm: Arm, folder: Model)
 		local p = part("Seg" .. i, color, Enum.Material.SmoothPlastic)
 		-- wet sheen on the flesh; the hook stays matte bone so it doesn't mirror the sky
 		p.Reflectance = if isClaw then 0.015 else WET
-		local mesh = Instance.new("SpecialMesh")
-		mesh.MeshType = Enum.MeshType.Sphere
-		mesh.Parent = p
+		sphereMesh(p)
 		p.CastShadow = true
 		p.Parent = if isClaw then folder else fleshOf(folder)
 		segs[i] = p
@@ -477,9 +525,7 @@ local function buildArm(side: Side, folder: Model): Arm
 	for i = 1, WOUND_LOBES do
 		local p = part("Lobe" .. side .. i, FLESH_ROOT:Lerp(FLESH_MID, 0.25 * ((i - 1) % 3)), Enum.Material.SmoothPlastic)
 		p.Reflectance = WET
-		local m = Instance.new("SpecialMesh")
-		m.MeshType = Enum.MeshType.Sphere
-		m.Parent = p
+		sphereMesh(p)
 		p.CastShadow = true
 		p.Parent = fleshOf(folder)
 		lobes[i] = p
@@ -487,9 +533,7 @@ local function buildArm(side: Side, folder: Model): Arm
 	for i = 1, WOUND_FIBRES * FIBRE_SEGS do
 		local p = part("Fibre" .. side .. i, Color3.fromRGB(44, 6, 12), Enum.Material.SmoothPlastic)
 		p.Reflectance = WET * 0.6
-		local m = Instance.new("SpecialMesh")
-		m.MeshType = Enum.MeshType.Sphere
-		m.Parent = p
+		sphereMesh(p)
 		p.Parent = fleshOf(folder)
 		fibres[i] = p
 	end
@@ -499,9 +543,7 @@ local function buildArm(side: Side, folder: Model): Arm
 		local p = part("Drop" .. side .. i, BLOOD, Enum.Material.SmoothPlastic)
 		p.Reflectance = 0.12
 		p.Transparency = 1
-		local m = Instance.new("SpecialMesh")
-		m.MeshType = Enum.MeshType.Sphere
-		m.Parent = p
+		sphereMesh(p)
 		p.Parent = folder
 		drops[i] = p
 	end
@@ -537,6 +579,12 @@ local function buildArm(side: Side, folder: Model): Arm
 		wasFast = false,
 		emerged = false,
 		nextTwitch = os.clock() + 1 + math.random() * 2,
+		src = nil,
+		srcSet = false,
+		fromTip = Vector3.zero,
+		blendAt = -math.huge,
+		blendDur = 1,
+		lastTipLocal = nil,
 	}
 	buildAuras(arm)
 	return arm
@@ -613,6 +661,28 @@ local function catmull(p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3, t: nu
 	return 0.5 * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3)
 end
 
+--- Velocity (studs/s) through waypoint i. Time-weighted so a 0.04 s whip next to
+--- a 0.12 s wind-up doesn't make the speed jump at the waypoint, and capped at
+--- the slower neighbouring chord so the curve never overshoots. Ends are at rest.
+local function pathVel(path: { MarrowLash.Waypoint }, i: number): Vector3
+	local a, b = path[i - 1], path[i + 1]
+	if not a or not b then
+		return Vector3.zero
+	end
+	local w = path[i]
+	local v = (b.pos - a.pos) / math.max(b.t - a.t, 1e-4)
+	local s1 = (w.pos - a.pos).Magnitude / math.max(w.t - a.t, 1e-4)
+	local s2 = (b.pos - w.pos).Magnitude / math.max(b.t - w.t, 1e-4)
+	local cap = math.min(s1, s2)
+	local m = v.Magnitude
+	if m > cap and m > 1e-4 then
+		v *= cap / m
+	end
+	return v
+end
+
+--- Time-parameterised cubic Hermite through the waypoints: position and speed
+--- are both continuous, so the strike flows instead of kinking at every key.
 local function samplePath(path: { MarrowLash.Waypoint }, t: number): Vector3
 	local n = #path
 	if t <= path[1].t then
@@ -624,10 +694,11 @@ local function samplePath(path: { MarrowLash.Waypoint }, t: number): Vector3
 	for i = 1, n - 1 do
 		local a, b = path[i], path[i + 1]
 		if t <= b.t then
-			local u = (t - a.t) / math.max(b.t - a.t, 1e-4)
-			local p0 = (path[i - 1] or a).pos
-			local p3 = (path[i + 2] or b).pos
-			return catmull(p0, a.pos, b.pos, p3, u)
+			local h = math.max(b.t - a.t, 1e-4)
+			local u = (t - a.t) / h
+			local u2, u3 = u * u, u * u * u
+			local m0, m1 = pathVel(path, i) * h, pathVel(path, i + 1) * h
+			return a.pos * (2 * u3 - 3 * u2 + 1) + m0 * (u3 - 2 * u2 + u) + b.pos * (-2 * u3 + 3 * u2) + m1 * (u3 - u2)
 		end
 	end
 	return path[n].pos
@@ -647,6 +718,7 @@ end
 
 -- ------------------------------------------------------------------ per-frame state
 local bulkParts: { BasePart } = {}
+local dtRatio = 1
 local bulkCFrames: { CFrame } = {}
 local targets: { Vector3 } = table.create(NODES, Vector3.zero)
 local rest: { number } = table.create(NODES, 0)
@@ -716,9 +788,7 @@ local function segment(p: BasePart, a: Vector3, b: Vector3, thX: number, thY: nu
 	-- 2.75x overlap keeps the waist between neighbours at ~94% of the radius,
 	-- so the cord reads as one smooth muscle instead of a string of beads
 	local size = Vector3.new(thX, ty, len * (stretch or 2.75) + math.max(thX, ty) * 0.3)
-	if (p.Size - size).Magnitude > 0.02 then
-		p.Size = size
-	end
+	setSize(p, size)
 	table.insert(bulkParts, p)
 	local mid = (a + b) * 0.5
 	local ok, cf = pcall(CFrame.lookAt, mid, b, up or Vector3.yAxis)
@@ -761,6 +831,22 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 	else
 		tipLocal = restTip(arm.side, rig.phase, clock)
 	end
+	if not arm.srcSet or arm.src ~= strike then
+		arm.srcSet = true
+		arm.src = strike
+		local last = arm.lastTipLocal
+		if last then
+			arm.fromTip = last
+			arm.blendAt = clock
+			-- quick into a strike so the hit stays on the beat, slower settling back
+			arm.blendDur = if strike then 0.09 else 0.24
+		end
+	end
+	local bt = (clock - arm.blendAt) / arm.blendDur
+	if bt < 1 then
+		tipLocal = arm.fromTip:Lerp(tipLocal, smooth(bt))
+	end
+	arm.lastTipLocal = tipLocal
 
 	local tcf = torso.CFrame
 	-- the root starts buried just under the skin, so it visibly bursts out of the back
@@ -797,10 +883,14 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 	-- hit-stop shudder: while the strike is frozen on contact the whole tendril
 	-- trembles (stronger toward the hook), like muscle straining against the hit
 	local frozen = strike ~= nil and strike.freezeUntil > clock
-	if frozen then
+	if frozen and strike then
+		-- smooth noise (not per-frame random) that dies away over the last 40 ms
+		local fade = math.clamp((strike.freezeUntil - clock) / 0.04, 0, 1)
+		local nt = clock * 24
 		for i = 3, NODES do
 			local t = (i - 1) / (NODES - 1)
-			targets[i] += randomUnit() * (0.06 + 0.16 * t)
+			local off = Vector3.new(math.noise(nt, i * 0.37, 1.7), math.noise(nt, i * 0.37, 8.3), math.noise(nt, i * 0.37, 15.1))
+			targets[i] += off * (2 * (0.06 + 0.16 * t) * fade)
 		end
 	end
 
@@ -823,7 +913,7 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 		local k = idleK + (hitK - idleK) * sb
 		local a = 1 - (1 - math.clamp(k, 0.02, 0.98)) ^ f60
 		local p = pos[i]
-		local vel = (p - prev[i]) * damp
+		local vel = (p - prev[i]) * (damp * dtRatio)
 		prev[i] = p
 		p += vel + grav
 		pos[i] = p + (targets[i] - p) * a
@@ -836,7 +926,7 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 	if not strike and g > 0.95 and clock >= arm.nextTwitch then
 		arm.nextTwitch = clock + 1.4 + math.random() * 2.8
 		local k = math.random(4, NODES - 2)
-		local kick = randomUnit() * (0.22 + math.random() * 0.18)
+		local kick = randomUnit() * ((0.22 + math.random() * 0.18) * math.min(dt * 60, 1))
 		for j = math.max(k - 2, 2), math.min(k + 2, NODES) do
 			local fall = 1 - math.abs(j - k) / 3
 			prev[j] -= kick * fall -- verlet: shifting prev gives the node velocity
@@ -986,9 +1076,7 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 				math.max(0.1 * sz * throb, 0.04),
 				math.max(0.8 * sz, 0.05)
 			)
-			if (lp.Size - size).Magnitude > 0.02 then
-				lp.Size = size
-			end
+			setSize(lp, size)
 			table.insert(bulkParts, lp)
 			-- X along the skin, Y out of the body: each lobe lies flat, together a low mound
 			table.insert(bulkCFrames, CFrame.fromMatrix(pos, radial, back))
@@ -1204,9 +1292,7 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 				local d = 0.11 * math.clamp(life / 0.3, 0.3, 1)
 				-- stretched along its fall: a teardrop, not a ball
 				local size = Vector3.new(d, d, d * (1 + math.min(v.Magnitude * 0.04, 1.8)))
-				if (dp.Size - size).Magnitude > 0.01 then
-					dp.Size = size
-				end
+				setSize(dp, size)
 				table.insert(bulkParts, dp)
 				table.insert(bulkCFrames, if v.Magnitude > 0.1 then CFrame.lookAt(pos, pos + v) else CFrame.new(pos))
 				if life <= 0 then
@@ -1256,10 +1342,15 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 end
 
 local lastClock = os.clock()
+local lastDt = 1 / 60
 local function step()
 	local clock = os.clock()
 	local dt = math.clamp(clock - lastClock, 1 / 240, 1 / 15)
 	lastClock = clock
+	-- verlet stores displacement per frame; rescale it when the frame time changes
+	-- so a hitch doesn't inject a jerk into the chain
+	dtRatio = math.clamp(dt / lastDt, 0.5, 2)
+	lastDt = dt
 	table.clear(bulkParts)
 	table.clear(bulkCFrames)
 
@@ -1270,9 +1361,9 @@ local function step()
 		local alive = hum ~= nil and hum.Health > 0
 		local strike = rig.strike
 		if strike then
-			if strike.freezeUntil > clock then
-				strike.frozenFor += dt
-			end
+			-- soft hit-stop: the strike crawls at HITSTOP_CRAWL speed instead of stopping
+			-- dead, then eases back to full speed so the follow-through doesn't lurch
+			strike.frozenFor += dt * (1 - hitstopScale(clock, strike.freezeUntil))
 			if clock - strike.start - strike.frozenFor > strike.move.endAt then
 				rig.strike = nil
 			end
@@ -1281,7 +1372,8 @@ local function step()
 		rig.strikeBlend += (target - rig.strikeBlend) * (1 - math.exp(-dt * (if target > 0 then 30 else 5)))
 		local want = alive and (rig.wantOut or clock < rig.predictedUntil or rig.strike ~= nil)
 		if want then
-			rig.grow = math.min(1, rig.grow + dt / GROW_TIME)
+			-- burst out fast when attacking from rest, but still continuously
+			rig.grow = math.min(1, rig.grow + dt / (if rig.strike then STRIKE_GROW_TIME else GROW_TIME))
 		else
 			rig.grow = math.max(0, rig.grow - dt / RETRACT_TIME)
 		end
@@ -1292,6 +1384,8 @@ local function step()
 				arm.lastTip = nil
 				arm.tipVel = Vector3.zero
 				arm.curl = CLAW_CURL_IDLE
+				arm.lastTipLocal = nil
+				arm.blendAt = -math.huge
 			end
 			if onEmerge and torso then
 				local cb = onEmerge
@@ -1342,12 +1436,9 @@ function Tendrils.strike(model: Model, moveId: string)
 	end
 	local rig = getRig(model)
 	local now = os.clock()
-	rig.strike = { move = move, start = now, frozenFor = 0, freezeUntil = 0 }
+	rig.strike = { move = move, start = now, frozenFor = 0, freezeUntil = 0, freezeDur = 0 }
 	rig.predictedUntil = now + MarrowLash.MARROW_LINGER
 	rig.auraUntil = now + move.endAt + 0.25
-	if rig.grow < 0.6 then
-		rig.grow = 0.6 -- burst out fast when attacking from rest
-	end
 end
 
 function Tendrils.freeze(model: Model, duration: number)
@@ -1355,6 +1446,7 @@ function Tendrils.freeze(model: Model, duration: number)
 	local strike = rig and rig.strike
 	if strike then
 		strike.freezeUntil = math.max(strike.freezeUntil, os.clock() + duration)
+		strike.freezeDur = math.max(strike.freezeDur, duration)
 	end
 end
 
