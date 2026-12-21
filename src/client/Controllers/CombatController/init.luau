@@ -33,6 +33,7 @@ local Poses = require(Shared:WaitForChild("Poses"))
 local Fx = require(script:WaitForChild("Fx"))
 local Hud = require(script:WaitForChild("Hud"))
 local Tendrils = require(script:WaitForChild("Tendrils"))
+local Myriad = require(script:WaitForChild("Myriad"))
 
 local CombatController = {}
 
@@ -43,6 +44,7 @@ local AttackRemote: RemoteEvent
 local CastRemote: RemoteEvent
 local HitRemote: RemoteEvent
 local RejectRemote: RemoteEvent
+local FormRemote: RemoteEvent
 
 -- local timeline (os.clock)
 local cancelAt = 0
@@ -54,6 +56,21 @@ local buffered: { kind: string, at: number }? = nil
 local lashHeld = false
 local rotateToken = 0
 local predictedHits: { [Model]: number } = {}
+
+--- Which kagune renderer a character uses: the segmented Myriad form or the
+--- default Marrow tendrils (character attribute KaguneForm, set by the server).
+local function isMyriad(model: Model): boolean
+	local form = model:GetAttribute("KaguneForm")
+	if form == nil then
+		-- a fresh character after respawn: the player keeps the chosen form
+		local owner = Players:GetPlayerFromCharacter(model)
+		form = owner and owner:GetAttribute("KaguneForm")
+	end
+	return form == "Myriad"
+end
+local function kagune(model: Model): any
+	return if isMyriad(model) then Myriad else Tendrils
+end
 
 local AIM_RADIUS = 15
 local AIM_CONE = math.cos(math.rad(55))
@@ -163,7 +180,7 @@ local function impactAt(attacker: Model, victim: Model, move: MarrowLash.Move, a
 	Fx.sound("hitWet", pos, if move.heavy then 1.3 else 1)
 	victimReact(victim, move)
 	Poses.freeze(attacker, move.hitstop)
-	Tendrils.freeze(attacker, move.hitstop)
+	kagune(attacker).freeze(attacker, move.hitstop)
 	if mine then
 		-- combo escalation: level 1 for the light lashes, 2 for the third lash
 		-- and the skewer, 3 for the finisher (bigger cut, double air ring)
@@ -194,15 +211,21 @@ local function playMove(attacker: Model, moveId: string, aim: Vector3, predicted
 		return
 	end
 	Poses.play(attacker, moveId)
-	Tendrils.strike(attacker, moveId)
+	kagune(attacker).strike(attacker, moveId)
 	local root = attacker:FindFirstChild("HumanoidRootPart") :: BasePart?
 
 	-- smooth smear that follows each swinging hook through the fast part of the swing
 	local swooshFrom = math.max(move.hitAt - 0.2, 0)
+	-- the form is fixed for the whole move, so a switch can't jump the smear
+	local myriad = isMyriad(attacker)
+	local getTip = if myriad then Myriad.tip else Tendrils.tip
 	task.delay(swooshFrom, function()
 		if attacker.Parent then
 			for side in move.tendrils do
-				Fx.swoosh(attacker, side, Tendrils.tip :: any, move.hitAt - swooshFrom + 0.14, move.heavy)
+				Fx.swoosh(attacker, side, getTip :: any, move.hitAt - swooshFrom + 0.14, move.heavy)
+				if myriad then
+					break -- one head, one smear
+				end
 			end
 		end
 	end)
@@ -421,9 +444,19 @@ end
 -- --------------------------------------------------------------- character watch
 local function watchCharacter(char: Model)
 	local function sync()
-		Tendrils.setOut(char, char:GetAttribute("MarrowOut") == true)
+		local out = char:GetAttribute("MarrowOut") == true
+		local myriad = isMyriad(char)
+		-- the other form goes away at once (it may still be lingering after a strike)
+		if myriad then
+			Tendrils.hide(char)
+		else
+			Myriad.hide(char)
+		end
+		Tendrils.setOut(char, out and not myriad)
+		Myriad.setOut(char, out and myriad)
 	end
 	char:GetAttributeChangedSignal("MarrowOut"):Connect(sync)
+	char:GetAttributeChangedSignal("KaguneForm"):Connect(sync)
 	sync()
 end
 
@@ -452,6 +485,7 @@ function CombatController.init()
 	CastRemote = Deps.event("Combat", "Cast")
 	HitRemote = Deps.event("Combat", "Hit")
 	RejectRemote = Deps.event("Combat", "Reject")
+	FormRemote = Deps.event("Combat", "Form")
 
 	local camera: any = nil
 	local controllers = script.Parent
@@ -464,6 +498,18 @@ function CombatController.init()
 	end
 	Fx.init(fxFolder, camera)
 	Tendrils.init(fxFolder, Fx.emerge)
+	Myriad.init(fxFolder, Fx.emerge)
+end
+
+--- G / D-pad up: ask the server to switch between the Marrow and Myriad forms.
+local function onForm(_: string, state: Enum.UserInputState, _input: InputObject): Enum.ContextActionResult
+	if state == Enum.UserInputState.Begin then
+		local char = player.Character
+		if char then
+			FormRemote:FireServer(if isMyriad(char) then "Marrow" else "Myriad")
+		end
+	end
+	return Enum.ContextActionResult.Sink
 end
 
 function CombatController.start()
@@ -473,6 +519,9 @@ function CombatController.start()
 	ContextActionService:BindAction("Hollow_CombatSkewer", onSkewer, true, Enum.KeyCode.E, Enum.KeyCode.ButtonY)
 	ContextActionService:SetTitle("Hollow_CombatLash", "Lash")
 	ContextActionService:SetTitle("Hollow_CombatSkewer", "Skewer")
+	ContextActionService:BindAction("Hollow_KaguneForm", onForm, true, Enum.KeyCode.G, Enum.KeyCode.DPadUp)
+	ContextActionService:SetTitle("Hollow_KaguneForm", "Form")
+	ContextActionService:SetPosition("Hollow_KaguneForm", UDim2.new(1, -320, 1, -120))
 	ContextActionService:SetPosition("Hollow_CombatLash", UDim2.new(1, -250, 1, -120))
 	ContextActionService:SetPosition("Hollow_CombatSkewer", UDim2.new(1, -250, 1, -190))
 

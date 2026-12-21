@@ -253,3 +253,37 @@ Aaron didn't like the twitching, so the idle spasm is gone completely. A code au
 - **Chain frame-time correction.** It is clamped to 0.8–1.25 so uneven frames don't shimmer the loose middle of the tendril.
 
 Measured idle (8 s, all 182 segments, torso space): worst jerk 0.012 (was 0.495 before today's idle work, about 40× lower), and p90 0.0037 (was 0.048). The timeline is flat, with no spikes left.
+
+## Myriad form: the segmented kagune (Dec 21)
+
+A second kagune form, **Myriad**: one long armoured, many-legged tail that bursts from the lower back, rears up behind the body in an S and hooks forward over the right shoulder so its head watches the target. It is our own design and name, built from the same crimson sinew and black chitin as the Marrow tendrils. Press **G** (D-pad up on a gamepad) to switch forms. The server validates the switch (rate-limited, only when not attacking) and stores it on the character and the player, so it survives respawn. Moves, hitboxes and damage are the same for both forms; only the visual differs.
+
+![[kagune_myriad_day.jpg]]
+![[kagune_myriad_night.jpg]]
+![[kagune_myriad_rear.jpg]]
+
+**Anatomy** (numbers from real Scolopendra references: Diaz et al. 2023 JEB, CSIRO key, Kenning et al. PeerJ):
+- 22 trunk segments plus a head. Each segment is a wet red flesh core under a dark glossy tergite plate. The plates are wider than long, alternate long and short, and stop short of each other so a line of red membrane shows at every joint. Each plate has a darker rear rim and a thin median keel.
+- One leg pair per segment (femur, tibia, claw). The legs rake back toward the root and fold along the body during a lunge.
+- The head has a cephalic plate, two eye clusters, two pincers and two 3-part antennae that sweep slowly. The pincers open about 50° in the wind-up and snap shut at contact. A red glint inside the mouth grows as they open.
+- A glowing spiracle sits on alternate segments (tag `HollowNeon`). The wound has a `HollowNightLight` point light.
+
+**Motion**
+- **Chain:** a follow-the-leader Verlet chain of 24 nodes. The head is driven to the move's strike path, shared with the tendrils (`Tendrils.samplePath`). The body is pulled softly toward an S-shaped rest curve and kept at constant segment spacing, and the body carries the whole chain so walking adds no lag.
+- **Legs:** a retrograde metachronal wave with one master phase and each leg 0.06 cycle behind the one in front. Left and right legs move in antiphase. The rate eases from 0.55 Hz idle to 3.2 Hz in strikes, and the leg lift is a smooth cos² with no kink.
+- **Plate orientation:** a parallel-transported dorsal frame seeded from the outside of the arch (right × tangent), rotated between neighbouring tangents, and eased. It cannot flip. It snaps clean when the tail re-emerges.
+- **Strikes:** the body coils about 10% in the wind-up and releases a little long after contact, like a whip. Hit-stop is shared with the tendrils.
+- **Measured** (probe at 60 fps, studs per frame²):
+
+  | | max jerk | p90 jerk |
+  |---|---|---|
+  | Idle head | 0.004 | 0.003 |
+  | Idle mid-body | 0.001 | 0.001 |
+  | Plate orientation | 0 | 0 |
+
+**Budget:** about 245 anchored sphere-mesh parts per rig, placed with one `BulkMoveTo` per frame. Legs, antennae, rims and keels don't cast shadows.
+
+**Fixes found by the review** (they also apply to the tendrils):
+- switching form now hides the old form at once;
+- an old character's rig is dropped if the character is unparented on respawn;
+- the swoosh keeps the form it started with.

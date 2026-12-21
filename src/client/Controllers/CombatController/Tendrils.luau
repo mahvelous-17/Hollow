@@ -1424,6 +1424,16 @@ function Tendrils.setOut(model: Model, out: boolean)
 	getRig(model).wantOut = out
 end
 
+--- Put the tendrils away at once (the character switched to the other form).
+function Tendrils.hide(model: Model)
+	local rig = rigs[model]
+	if rig then
+		rig.wantOut = false
+		rig.predictedUntil = 0
+		rig.strike = nil
+	end
+end
+
 --- Play a strike path now. Keeps the tendrils out even before the server says so.
 function Tendrils.strike(model: Model, moveId: string)
 	local move = MarrowLash.Moves[moveId]
@@ -1445,6 +1455,10 @@ function Tendrils.freeze(model: Model, duration: number)
 		strike.freezeDur = math.max(strike.freezeDur, duration)
 	end
 end
+
+-- shared with the Myriad form so both kagune move on the same curves and timing
+Tendrils.samplePath = samplePath
+Tendrils.hitstopScale = hitstopScale
 
 --- World position of a tendril's hook (for impact VFX placement).
 function Tendrils.tip(model: Model, side: Side): Vector3?

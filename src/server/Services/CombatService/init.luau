@@ -57,6 +57,7 @@ local AttackRemote: RemoteEvent
 local CastRemote: RemoteEvent
 local HitRemote: RemoteEvent
 local RejectRemote: RemoteEvent
+local FormRemote: RemoteEvent
 
 local Movement: any = nil
 
@@ -410,6 +411,7 @@ function CombatService.init()
 	CastRemote = Deps.event("Combat", "Cast")
 	HitRemote = Deps.event("Combat", "Hit")
 	RejectRemote = Deps.event("Combat", "Reject")
+	FormRemote = Deps.event("Combat", "Form")
 end
 
 function CombatService.start()
@@ -428,6 +430,23 @@ function CombatService.start()
 		if not moveId then
 			RejectRemote:FireClient(player, kind, reason)
 		end
+	end)
+
+	-- kagune form switch (Marrow tendrils / segmented Myriad). Purely visual for
+	-- now: moves, hitboxes and damage are identical, so the client only picks a form.
+	FormRemote.OnServerEvent:Connect(function(player: Player, form: any)
+		if not Deps.allow(player, "Combat.Form", 2) then
+			return
+		end
+		if form ~= "Marrow" and form ~= "Myriad" then
+			return
+		end
+		local char = player.Character
+		if not char or char:GetAttribute("Attacking") == true or not aliveHumanoid(char) then
+			return
+		end
+		char:SetAttribute("KaguneForm", form)
+		player:SetAttribute("KaguneForm", form) -- kept across respawns
 	end)
 
 	local npc = script:FindFirstChild("NpcTarget")
