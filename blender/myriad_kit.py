@@ -467,6 +467,14 @@ def build_spear():
         rings.append(ring)
     verts, faces = loft(rings)
     ob = make_mesh("MyriadSpear", verts, faces, auto_smooth_deg=40)
+    # the loft's caps wind inward here; a closed solid, so recalc them outward
+    # (an inward collar cap is culled and the head reads as an empty cup)
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(ob.data)
+    bm.free()
+    ob.data.update()
     set_attr(ob, hi)
     return ob
 

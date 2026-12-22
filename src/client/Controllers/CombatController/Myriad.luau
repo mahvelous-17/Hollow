@@ -94,22 +94,10 @@ local KIT: { [string]: KitDef } = {
 		size = Vector3.new(0.72, 0.25889, 1.3),
 	},
 	Spear = {
-		mesh = "rbxassetid://118122933814055",
-		color = "rbxassetid://138695245029522",
+		mesh = "rbxassetid://70494345308429",
+		color = "rbxassetid://128174222882985",
 		center = Vector3.new(0, 0.02284, 0.85),
 		size = Vector3.new(1.04, 0.90925, 2.3),
-	},
-	Seam = { -- dark crack network over the glowing joint (no texture)
-		mesh = "rbxassetid://90846702400477",
-		color = "",
-		center = Vector3.new(-0.00195, 0, 0),
-		size = Vector3.new(1.04008, 1.04399, 1),
-	},
-	Joint = { -- the glowing flesh between plates: a spindle, widest in the gap (no texture)
-		mesh = "rbxassetid://98865792126547",
-		color = "",
-		center = Vector3.zero,
-		size = Vector3.one,
 	},
 }
 
@@ -183,8 +171,6 @@ local TAIL_DEFS: { TailDef } = {
 
 -- ------------------------------------------------------------------ types
 type Seg = {
-	core: BasePart, -- dark flesh filling the gap
-	ring: BasePart, -- the thin bright line at the middle of the gap
 	plate: BasePart,
 	blades: { BasePart }, -- [1] right, [2] left
 	spike: BasePart?,
@@ -196,7 +182,12 @@ type Tail = {
 	def: TailDef,
 	nodes: number,
 	segs: { Seg },
-	spear: { BasePart }, -- seam, head, seam cracks
+	spear: BasePart,
+	-- one continuous flesh core per tail: cylinders between ball joints along
+	-- a smooth curve through the nodes, slimmer than the plates, so every gap
+	-- shows the same bending red tube and never the end of a separate piece
+	coreLinks: { Part },
+	coreBalls: { Part },
 	wound: BasePart,
 	pos: { Vector3 },
 	prev: { Vector3 },
@@ -337,20 +328,34 @@ local function kitPart(name: string, kind: string, parent: Instance): BasePart
 	return p
 end
 
---- The glowing flesh tube between two plates: red by day, Neon at night.
-local function jointPart(name: string, parent: Instance): BasePart
-	local p = kitPart(name, "Joint", parent)
+--- One piece of the flesh core: red by day (shaded by the plate rims, so a
+--- gap is brightest in its middle), Neon at night via HollowDayNight.
+local CORE = Color3.fromRGB(214, 24, 40)
+local CORE_SUB = 3 -- core pieces per node interval
+local function corePart(name: string, shape: Enum.PartType, parent: Instance): Part
+	local p = Instance.new("Part")
+	p.Name = name
+	p.Shape = shape
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.Massless = true
+	p.CastShadow = false
+	p.Material = Enum.Material.SmoothPlastic
+	p.Color = CORE
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	p.Size = Vector3.new(0.05, 0.05, 0.05)
 	CollectionService:AddTag(p, "HollowNeon")
+	p.Parent = parent
 	return p
 end
 
---- The deep flesh inside the gap: a dark spindle that never glows, so when a
---- bend opens the gap wide it reads as shadow, not as a red ball.
-local FLESH = Color3.fromRGB(58, 6, 16)
-local function fleshPart(name: string, parent: Instance): BasePart
-	local p = kitPart(name, "Joint", parent)
-	p.Color = FLESH
-	return p
+local function setSize(p: BasePart, size: Vector3)
+	if (p.Size - size).Magnitude > 1e-3 then
+		p.Size = size
+	end
 end
 
 local bulkParts: { BasePart } = {}
@@ -431,8 +436,6 @@ local function buildTail(def: TailDef, index: number, folder: Model): Tail
 	for i = 1, def.segs do
 		local tag = index .. "_" .. i
 		local seg: Seg = {
-			core = fleshPart("Seam" .. tag, folder),
-			ring = jointPart("Ring" .. tag, folder),
 			-- clean glossy plates near the root, cracked ones on the far lengths
 			plate = kitPart("Plate" .. tag, if i > def.segs * 0.7 then "PlateCracked" else "Plate", folder),
 			blades = { kitPart("BladeR" .. tag, "Blade", folder), kitPart("BladeL" .. tag, "Blade", folder) },
@@ -440,16 +443,23 @@ local function buildTail(def: TailDef, index: number, folder: Model): Tail
 		}
 		segs[i] = seg
 	end
-	local spear = {
-		fleshPart("SpearSeam" .. index, folder),
-		kitPart("Spear" .. index, "Spear", folder),
-	}
 	local nodes = def.segs + 2
+	local links: { Part } = {}
+	local balls: { Part } = {}
+	local samples = (nodes - 1) * CORE_SUB + 1
+	for k = 1, samples do
+		balls[k] = corePart("CoreJoint" .. index .. "_" .. k, Enum.PartType.Ball, folder)
+		if k < samples then
+			links[k] = corePart("Core" .. index .. "_" .. k, Enum.PartType.Cylinder, folder)
+		end
+	end
 	return {
 		def = def,
 		nodes = nodes,
 		segs = segs,
-		spear = spear :: { BasePart },
+		spear = kitPart("Spear" .. index, "Spear", folder),
+		coreLinks = links,
+		coreBalls = balls,
 		wound = glow("Wound" .. index, SEAM, folder),
 		pos = table.create(nodes, Vector3.zero),
 		prev = table.create(nodes, Vector3.zero),
@@ -688,15 +698,9 @@ local function updateTail(
 		local B = T:Cross(N)
 		local u = (n - 1) / (nodes - 1)
 		local w = W * widthAt(u)
-		-- glowing flesh in the joint behind this plate: a narrow tube that runs
-		-- on into both plates (so a bend never shows a round end), with a dark
-		-- crack network over the visible band
-		local J = P - T * (spacing * 0.5)
-		-- the gap reads as a narrow V: dark flesh with one bright line in the middle
-		putKit(seg.core, J, B, T, Vector3.new(w * 0.7, spacing * 0.55, w * 0.7))
-		putKit(seg.ring, J, B, T, Vector3.new(w * 0.76, spacing * 0.1, w * 0.76))
-		-- the armour plate: a long sleeve with a raised centre ridge
-		putKit(seg.plate, P, B, T, Vector3.new(w, spacing * 0.9, w))
+		-- the armour plate: a long sleeve with a raised centre ridge, long
+		-- enough to overlap the next one so only a narrow gap of core shows
+		putKit(seg.plate, P, B, T, Vector3.new(w, spacing * 0.96, w))
 
 		-- a pair of chunky hooked talons out of the plate's flanks, each with
 		-- its own fixed size and angle so the rows never read as legs. A left
@@ -732,23 +736,66 @@ local function updateTail(
 		N = (N - T * N:Dot(T)).Unit
 		local B = T:Cross(N)
 		local w = W * widthAt(1)
-		local sp = tail.spear
-		-- the collar joint sits on the chord between the last plate and the head
-		local prevP = pos[nodes - 1]
-		local J = (prevP + P) * 0.5
-		local d = P - prevP
-		local Tj = if d.Magnitude > 1e-4 then d.Unit else T
-		local Bj = Tj:Cross(N)
-		Bj = if Bj.Magnitude > 1e-4 then Bj.Unit else B
-		putKit(sp[1], J, Bj, Tj, Vector3.new(w * 0.64, spacing * 0.4, w * 0.64))
-		-- fang head, as wide as the body at its collar and two plates long
+		-- fang head, as wide as the body at its collar and two plates long; its
+		-- collar seats against the front lip of the last plate (the core runs
+		-- on inside it, so the collar is never an empty opening)
 		local sx = w * 1.05
-		local back = spacing * 0.55
-		putKit(sp[2], P - T * back, B, T, Vector3.new(sx, sx, sx))
+		local back = spacing * 0.62
+		putKit(tail.spear, P - T * back, B, T, Vector3.new(sx, sx, sx))
 		tail.tipPos = P + T * (2 * sx - back)
 	end
 
-	-- 7. the wound this tail tears out of
+	-- 7. the flesh core: a Catmull-Rom curve through every node, from inside
+	-- the wound to just inside the spear collar
+	do
+		local links, balls = tail.coreLinks, tail.coreBalls
+		local k = 0
+		local prevQ: Vector3? = nil
+		local prevR = 0
+		for i = 1, nodes - 1 do
+			local p0 = pos[math.max(i - 1, 1)]
+			local p1 = pos[i]
+			local p2 = pos[i + 1]
+			local p3 = pos[math.min(i + 2, nodes)]
+			local last = if i == nodes - 1 then CORE_SUB else CORE_SUB - 1
+			for j = 0, last do
+				-- the last interval stops inside the spear's capped collar
+				local t = j / CORE_SUB * (if i == nodes - 1 then 0.75 else 1)
+				local t2, t3 = t * t, t * t * t
+				local q = 0.5
+					* (
+						2 * p1
+						+ (p2 - p0) * t
+						+ (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2
+						+ (3 * p1 - p0 - 3 * p2 + p3) * t3
+					)
+				local u = (i - 1 + t) / (nodes - 1)
+				-- slimmer than the plate's inner wall, thinnest where it leaves the wound
+				local r = W * widthAt(u) * 0.3 * (0.75 + 0.25 * smooth(u / 0.12))
+				k += 1
+				local ball = balls[k]
+				setSize(ball, Vector3.one * (2 * r))
+				table.insert(bulkParts, ball)
+				table.insert(bulkCFrames, CFrame.new(q))
+				if prevQ then
+					local link = links[k - 1]
+					local d = q - prevQ
+					local len = d.Magnitude
+					local rr = math.min(r, prevR)
+					setSize(link, Vector3.new(math.max(len, 0.01), 2 * rr, 2 * rr))
+					local x = if len > 1e-4 then d / len else Vector3.xAxis
+					local y = x:Cross(Vector3.yAxis)
+					y = if y.Magnitude > 1e-3 then y.Unit else x:Cross(Vector3.zAxis).Unit
+					table.insert(bulkParts, link)
+					table.insert(bulkCFrames, CFrame.fromMatrix((q + prevQ) * 0.5, x, y))
+				end
+				prevQ = q
+				prevR = r
+			end
+		end
+	end
+
+	-- 8. the wound this tail tears out of
 	put(tail.wound, anchor + back * 0.2, up, back, Vector3.new(0.75, 0.16, 0.8) * g)
 end
 

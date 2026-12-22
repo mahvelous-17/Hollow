@@ -409,3 +409,21 @@ Still different from the reference: in the strike wind-up the plates pull apart 
 ![[kagune_myriad_v4c_side.jpg]]
 ![[kagune_myriad_v4c_windup.jpg]]
 ![[kagune_myriad_v4c_night.jpg]]
+
+#### v5: one continuous flesh core
+
+Three passes of separate joint pieces (balls, then bands, then discs) all failed the same way: a hard bend exposes the shape of a rigid piece. v5 replaces them with **one continuous core per tail**.
+
+- **Core:** a Catmull-Rom curve through every tail node, built as cylinders with a ball at every sample (3 per node interval), so it reads as one smooth bending tube. Radius is 0.3 x the plate width, thinner where it leaves the wound. It is red by day and Neon at night (`HollowNeon`). The plates sit over it, so each gap shows a narrow strip of the same tube in every pose, with no ends, discs or balls.
+- **Plates:** 0.96 x spacing long (was 0.9), so gaps stay narrow but visible when idle.
+- **Spearhead:** the collar cap was wound inward and culled, which made the head read as an empty cup. The spear mesh now recalculates its normals outward. The head sits 0.62 x spacing back so it seats against the last plate, and the core stops inside it.
+- **Removed:** the `Joint` and `Seam` kit pieces and the separate gap parts.
+
+Still different from the reference: on the outside of hard bends (seen from behind, and in the strike) the gap opens wider than in the picture; at night the gaps bloom into soft glows rather than crisp lines.
+
+![[kagune_myriad_v5_front.jpg]]
+![[kagune_myriad_v5_side.jpg]]
+![[kagune_myriad_v5_rear.jpg]]
+![[kagune_myriad_v5_windup.jpg]]
+![[kagune_myriad_v5_strike.jpg]]
+![[kagune_myriad_v5_night.jpg]]
