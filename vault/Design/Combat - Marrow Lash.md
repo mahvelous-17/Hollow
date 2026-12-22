@@ -394,3 +394,18 @@ Still different from the reference: our violet is brighter and bluer in daylight
 ![[kagune_myriad_v4b_side.jpg]]
 ![[kagune_myriad_v4b_windup.jpg]]
 ![[kagune_myriad_v4b_night.jpg]]
+
+#### v4c: dark gaps with one bright line, clean front plates, wider coils
+
+- **Joints:** each gap now holds two parts. A dark flesh spindle (`MyriadJoint` mesh, widest in the middle, never glows) fills the gap so an opened bend reads as shadow. A thin bright ring (`HollowNeon`) sits at the middle of the gap, so the joint reads as a narrow line that is brightest in the middle. The dark crack shell over the joint and the spearhead's ring were removed (seen through the open collar they looked like red eyes).
+- **Plates:** front plates are clean glossy plum with only a few faint dark-red cracks. The last two plates of each tail use `PlateCracked` (same mesh, a colour map with denser dark-red cracking).
+- **Colour:** armour lifted from near-black towards plum so the near-black blades stand out. The spear collar no longer has a painted pink band.
+- **Removed:** the loose red sliver glows on even plates.
+- **Coils:** all three tails sit further out from the body; the main tail comes down further in front and to the right.
+
+Still different from the reference: in the strike wind-up the plates pull apart and the bright ring shows as red discs; from the left side the second tail still covers the body; the gap line is thinner and less continuous than in the picture.
+
+![[kagune_myriad_v4c_front.jpg]]
+![[kagune_myriad_v4c_side.jpg]]
+![[kagune_myriad_v4c_windup.jpg]]
+![[kagune_myriad_v4c_night.jpg]]

@@ -206,11 +206,13 @@ def build_seam():
 
 
 def build_joint():
-    """The glowing flesh between two plates: a plain closed tube, diameter 1,
-    length 1 along Y. Sits recessed inside the plate rims, never bulges."""
+    """The glowing flesh between two plates: a spindle, diameter 1 at the
+    middle tapering to half at both ends, length 1 along Y. Only the widest
+    middle shows in the gap (a narrow V-shaped band); the thin ends tuck into
+    the plates, so a hard bend never shows a round end."""
     A = 24
-    rings = [[(math.cos(2 * math.pi * a / A) * 0.5, y, math.sin(2 * math.pi * a / A) * 0.5) for a in range(A)]
-             for y in (-0.5, -0.17, 0.17, 0.5)]
+    rings = [[(math.cos(2 * math.pi * a / A) * r, y, math.sin(2 * math.pi * a / A) * r) for a in range(A)]
+             for y, r in ((-0.5, 0.26), (-0.25, 0.38), (0.0, 0.5), (0.25, 0.38), (0.5, 0.26))]
     verts, faces = loft(rings)
     return make_mesh("MyriadJoint", verts, faces, auto_smooth_deg=60)
 
@@ -461,7 +463,7 @@ def build_spear():
             pz = math.copysign(abs(sa) ** 1.1, sa) * rr * 0.82
             ring.append((px, y - 0.3 * pts * lip, pz + bend))
             side = math.exp(-(math.atan2(sa, abs(ca)) / 0.14) ** 2)
-            hi.append(max(ridge ** 1.5, 0.7 * side, pts * lip) * (0.6 + 0.4 * smooth(u / 0.3)))
+            hi.append(max(ridge ** 1.5, 0.7 * side) * smooth((u - 0.06) / 0.25))
         rings.append(ring)
     verts, faces = loft(rings)
     ob = make_mesh("MyriadSpear", verts, faces, auto_smooth_deg=40)
@@ -545,12 +547,14 @@ def nodes_material(name, veins, streaks, rough=(0.2, 0.45), tone=((0.022, 0.004,
     base = ramp.outputs["Color"]
     height = None
     if veins:
+        # veins: True for the old bright network, or (mask_lo, mask_hi, rgb, width)
+        v_lo, v_hi, v_rgb, v_w = veins if isinstance(veins, tuple) else (0.5, 0.62, (0.75, 0.015, 0.04), 0.035)
         vor = N.new("ShaderNodeTexVoronoi"); vor.feature = "DISTANCE_TO_EDGE"
         vor.inputs["Scale"].default_value = 5.5
         Lk.new(tc.outputs["Object"], vor.inputs["Vector"])
         edge = N.new("ShaderNodeMapRange")
         edge.inputs["From Min"].default_value = 0.0
-        edge.inputs["From Max"].default_value = 0.035
+        edge.inputs["From Max"].default_value = v_w
         edge.inputs["To Min"].default_value = 1.0
         edge.inputs["To Max"].default_value = 0.0
         Lk.new(vor.outputs["Distance"], edge.inputs["Value"])
@@ -558,13 +562,13 @@ def nodes_material(name, veins, streaks, rough=(0.2, 0.45), tone=((0.022, 0.004,
         mask_n = N.new("ShaderNodeTexNoise"); mask_n.inputs["Scale"].default_value = 2.2
         Lk.new(tc.outputs["Object"], mask_n.inputs["Vector"])
         mask = N.new("ShaderNodeMapRange")
-        mask.inputs["From Min"].default_value = 0.5
-        mask.inputs["From Max"].default_value = 0.62
+        mask.inputs["From Min"].default_value = v_lo
+        mask.inputs["From Max"].default_value = v_hi
         Lk.new(mask_n.outputs["Fac"], mask.inputs["Value"])
         crack = N.new("ShaderNodeMath"); crack.operation = "MULTIPLY"
         Lk.new(edge.outputs["Result"], crack.inputs[0]); Lk.new(mask.outputs["Result"], crack.inputs[1])
         mix = N.new("ShaderNodeMix"); mix.data_type = "RGBA"
-        mix.inputs["B"].default_value = (0.75, 0.015, 0.04, 1)
+        mix.inputs["B"].default_value = (*v_rgb, 1)
         Lk.new(crack.outputs["Value"], mix.inputs["Factor"])
         Lk.new(base, mix.inputs["A"])
         base = mix.outputs["Result"]
@@ -616,15 +620,16 @@ def nodes_material(name, veins, streaks, rough=(0.2, 0.45), tone=((0.022, 0.004,
     return m
 
 
-def bake_piece(ob, size, out_dir):
+def bake_piece(ob, size, out_dir, kinds=("color", "normal", "rough"), suffix=""):
     for o in scene.objects:
         o.select_set(False)
     ob.select_set(True)
     bpy.context.view_layer.objects.active = ob
-    bpy.ops.object.mode_set(mode="EDIT")
-    bpy.ops.mesh.select_all(action="SELECT")
-    bpy.ops.uv.smart_project(angle_limit=math.radians(60), island_margin=0.01)
-    bpy.ops.object.mode_set(mode="OBJECT")
+    if not ob.data.uv_layers:  # variant bakes reuse the first unwrap
+        bpy.ops.object.mode_set(mode="EDIT")
+        bpy.ops.mesh.select_all(action="SELECT")
+        bpy.ops.uv.smart_project(angle_limit=math.radians(60), island_margin=0.01)
+        bpy.ops.object.mode_set(mode="OBJECT")
     scene.render.engine = "CYCLES"
     scene.cycles.device = "CPU"
     scene.cycles.samples = 4
@@ -632,7 +637,9 @@ def bake_piece(ob, size, out_dir):
     results = {}
     for kind, btype, colorspace in (("color", "DIFFUSE", "sRGB"), ("normal", "NORMAL", "Non-Color"),
                                     ("rough", "ROUGHNESS", "Non-Color")):
-        img = bpy.data.images.new(f"{ob.name}_{kind}", size, size)
+        if kind not in kinds:
+            continue
+        img = bpy.data.images.new(f"{ob.name}{suffix}_{kind}", size, size)
         img.colorspace_settings.name = colorspace
         node = nt.nodes.new("ShaderNodeTexImage")
         node.image = img
@@ -643,7 +650,7 @@ def bake_piece(ob, size, out_dir):
             scene.render.bake.use_pass_color = True
         scene.render.bake.margin = 8
         bpy.ops.object.bake(type=btype)
-        path = os.path.join(out_dir, f"{ob.name}_{kind}.png")
+        path = os.path.join(out_dir, f"{ob.name}{suffix}_{kind}.png")
         img.filepath_raw = path
         img.file_format = "PNG"
         img.save()
@@ -655,11 +662,13 @@ def bake_piece(ob, size, out_dir):
 
 if BAKE:
     looks = {
-        # glossy violet armour, lighter on the ridge and lip points, red veins
-        "MyriadPlate": nodes_material("ArmorBake", veins=True, streaks=False, rough=(0.06, 0.2),
-                                      tone=((0.008, 0.002, 0.006), (0.05, 0.012, 0.035)), hi=(0.16, 0.06, 0.12)),
-        "MyriadSpear": nodes_material("SpearBake", veins=True, streaks=False, rough=(0.05, 0.16),
-                                      tone=((0.01, 0.002, 0.008), (0.06, 0.014, 0.042)), hi=(0.22, 0.09, 0.17)),
+        # clean glossy plum armour (front lengths): a few faint dark-red cracks
+        "MyriadPlate": nodes_material("ArmorBake", veins=(0.66, 0.72, (0.16, 0.006, 0.02), 0.018), streaks=False,
+                                      rough=(0.05, 0.16), tone=((0.022, 0.005, 0.02), (0.12, 0.032, 0.095)),
+                                      hi=(0.32, 0.13, 0.26)),
+        "MyriadSpear": nodes_material("SpearBake", veins=(0.68, 0.74, (0.16, 0.006, 0.02), 0.016), streaks=False,
+                                      rough=(0.04, 0.14), tone=((0.026, 0.006, 0.024), (0.14, 0.036, 0.11)),
+                                      hi=(0.36, 0.15, 0.3)),
         # near-black talons with a thin pale violet edge light
         "MyriadBlade": nodes_material("BladeBake", veins=False, streaks=False, rough=(0.06, 0.16),
                                       tone=((0.008, 0.002, 0.012), (0.03, 0.008, 0.042)), hi=(0.42, 0.3, 0.5)),
@@ -670,6 +679,13 @@ if BAKE:
         ob.data.materials.clear()
         ob.data.materials.append(looks[ob.name])
         bake_piece(ob, TEX[ob.name], OUT)
+    # the far lengths of each tail: same plate, a denser dark-red cracking
+    cracked = nodes_material("ArmorCrackedBake", veins=(0.47, 0.58, (0.24, 0.007, 0.025), 0.026), streaks=False,
+                             rough=(0.08, 0.22), tone=((0.018, 0.004, 0.016), (0.1, 0.026, 0.08)),
+                             hi=(0.26, 0.1, 0.2))
+    plate.data.materials.clear()
+    plate.data.materials.append(cracked)
+    bake_piece(plate, TEX["MyriadPlate"], OUT, kinds=("color",), suffix="Cracked")
 
 # one GLB per piece
 for ob in (plate, blade, spike, spear, seam, joint):

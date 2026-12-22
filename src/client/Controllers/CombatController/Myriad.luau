@@ -60,7 +60,6 @@ local WAVE_AMP_IDLE, WAVE_AMP_STRIKE = 0.1, 0.22
 
 -- glowing blood in every seam (the armour colours are baked into the kit maps)
 local SEAM = Color3.fromRGB(235, 28, 44)
-local CRACK = Color3.fromRGB(255, 48, 60)
 local KIT_TINT = Color3.fromRGB(62, 13, 40) -- FileMesh fallback only
 
 --[[ Blender kit (blender/myriad_kit.py, 1 unit = 1 stud). Each piece points
@@ -72,7 +71,13 @@ type KitDef = { mesh: string, color: string, center: Vector3, size: Vector3 }
 local KIT: { [string]: KitDef } = {
 	Plate = {
 		mesh = "rbxassetid://87439229245173",
-		color = "rbxassetid://96422547550314",
+		color = "rbxassetid://98461755309976",
+		center = Vector3.new(0, 0.0616, -0.25),
+		size = Vector3.new(1.16, 1.1528, 1.5),
+	},
+	PlateCracked = { -- same plate, denser dark-red cracking for the far lengths
+		mesh = "rbxassetid://87439229245173",
+		color = "rbxassetid://130180251816233",
 		center = Vector3.new(0, 0.0616, -0.25),
 		size = Vector3.new(1.16, 1.1528, 1.5),
 	},
@@ -90,7 +95,7 @@ local KIT: { [string]: KitDef } = {
 	},
 	Spear = {
 		mesh = "rbxassetid://118122933814055",
-		color = "rbxassetid://93989465130967",
+		color = "rbxassetid://138695245029522",
 		center = Vector3.new(0, 0.02284, 0.85),
 		size = Vector3.new(1.04, 0.90925, 2.3),
 	},
@@ -100,8 +105,8 @@ local KIT: { [string]: KitDef } = {
 		center = Vector3.new(-0.00195, 0, 0),
 		size = Vector3.new(1.04008, 1.04399, 1),
 	},
-	Joint = { -- the glowing flesh between plates: a plain tube (no texture)
-		mesh = "rbxassetid://95815034679985",
+	Joint = { -- the glowing flesh between plates: a spindle, widest in the gap (no texture)
+		mesh = "rbxassetid://98865792126547",
 		color = "",
 		center = Vector3.zero,
 		size = Vector3.one,
@@ -135,12 +140,12 @@ local TAIL_DEFS: { TailDef } = {
 	{ -- main tail: arches high over the right shoulder and comes down in
 		-- front, the spearhead pointing at the ground beside the right knee
 		segs = 7,
-		spacing = 1.95,
+		spacing = 2.1,
 		width = 2.3,
 		anchor = Vector3.new(0.28, 0.15, 0.25),
-		c1 = Vector3.new(0.6, 4.5, 3.4),
-		c2 = Vector3.new(4.4, 8.4, -1.8),
-		rest = Vector3.new(3.4, 2.6, -3.4),
+		c1 = Vector3.new(1.2, 5.0, 4.2),
+		c2 = Vector3.new(5.8, 8.8, -1.0),
+		rest = Vector3.new(5.0, 2.4, -5.0),
 		side = "R",
 		seed = "arch",
 		sway = Vector3.new(0.35, 0.25, 0.3),
@@ -149,12 +154,12 @@ local TAIL_DEFS: { TailDef } = {
 	{ -- second tail: sweeps out round the left side and curls up past the
 		-- head, spear pointing at the sky
 		segs = 7,
-		spacing = 1.7,
+		spacing = 1.85,
 		width = 1.95,
 		anchor = Vector3.new(-0.28, 0.15, 0.25),
-		c1 = Vector3.new(-2.8, 0.5, 3.0),
-		c2 = Vector3.new(-6.0, 4.0, -3.0),
-		rest = Vector3.new(-2.8, 7.0, -1.0),
+		c1 = Vector3.new(-3.6, 0.5, 3.4),
+		c2 = Vector3.new(-6.8, 4.2, -3.2),
+		rest = Vector3.new(-3.8, 7.2, -1.6),
 		side = "L",
 		seed = "up",
 		sway = Vector3.new(0.3, 0.3, 0.25),
@@ -163,12 +168,12 @@ local TAIL_DEFS: { TailDef } = {
 	{ -- third tail: a low loop round the right leg that crosses in front of
 		-- the shins, spear pointing left
 		segs = 7,
-		spacing = 1.8,
+		spacing = 1.95,
 		width = 1.85,
 		anchor = Vector3.new(0, -0.1, 0.3),
-		c1 = Vector3.new(2.8, -1.6, 3.0),
-		c2 = Vector3.new(5.2, -2.4, -4.6),
-		rest = Vector3.new(-2.8, -1.6, -5.0),
+		c1 = Vector3.new(3.4, -1.6, 3.4),
+		c2 = Vector3.new(6.0, -2.4, -5.0),
+		rest = Vector3.new(-3.2, -1.6, -5.6),
 		side = nil,
 		seed = "up",
 		sway = Vector3.new(0.3, 0.1, 0.25),
@@ -178,12 +183,11 @@ local TAIL_DEFS: { TailDef } = {
 
 -- ------------------------------------------------------------------ types
 type Seg = {
-	core: BasePart,
+	core: BasePart, -- dark flesh filling the gap
+	ring: BasePart, -- the thin bright line at the middle of the gap
 	plate: BasePart,
 	blades: { BasePart }, -- [1] right, [2] left
-	shell: BasePart, -- dark cracks over the glowing joint
 	spike: BasePart?,
-	crack: BasePart?,
 }
 
 type Strike = { move: MarrowLash.Move, start: number, frozenFor: number, freezeUntil: number }
@@ -340,6 +344,15 @@ local function jointPart(name: string, parent: Instance): BasePart
 	return p
 end
 
+--- The deep flesh inside the gap: a dark spindle that never glows, so when a
+--- bend opens the gap wide it reads as shadow, not as a red ball.
+local FLESH = Color3.fromRGB(58, 6, 16)
+local function fleshPart(name: string, parent: Instance): BasePart
+	local p = kitPart(name, "Joint", parent)
+	p.Color = FLESH
+	return p
+end
+
 local bulkParts: { BasePart } = {}
 local bulkCFrames: { CFrame } = {}
 
@@ -418,22 +431,18 @@ local function buildTail(def: TailDef, index: number, folder: Model): Tail
 	for i = 1, def.segs do
 		local tag = index .. "_" .. i
 		local seg: Seg = {
-			core = jointPart("Seam" .. tag, folder),
-			plate = kitPart("Plate" .. tag, "Plate", folder),
+			core = fleshPart("Seam" .. tag, folder),
+			ring = jointPart("Ring" .. tag, folder),
+			-- clean glossy plates near the root, cracked ones on the far lengths
+			plate = kitPart("Plate" .. tag, if i > def.segs * 0.7 then "PlateCracked" else "Plate", folder),
 			blades = { kitPart("BladeR" .. tag, "Blade", folder), kitPart("BladeL" .. tag, "Blade", folder) },
-			shell = kitPart("SeamCracks" .. tag, "Seam", folder),
 			spike = if i % 2 == 1 then kitPart("Spike" .. tag, "Spike", folder) else nil,
-			crack = nil,
 		}
-		if i % 2 == 0 then
-			seg.crack = glow("Crack" .. tag, CRACK, folder)
-		end
 		segs[i] = seg
 	end
 	local spear = {
-		jointPart("SpearSeam" .. index, folder),
+		fleshPart("SpearSeam" .. index, folder),
 		kitPart("Spear" .. index, "Spear", folder),
-		kitPart("SpearCracks" .. index, "Seam", folder),
 	}
 	local nodes = def.segs + 2
 	return {
@@ -683,15 +692,11 @@ local function updateTail(
 		-- on into both plates (so a bend never shows a round end), with a dark
 		-- crack network over the visible band
 		local J = P - T * (spacing * 0.5)
-		putKit(seg.core, J, B, T, Vector3.new(w * 0.76, spacing * 0.55, w * 0.76))
-		putKit(seg.shell, J, B, T, Vector3.new(w * 0.75, spacing * 0.32, w * 0.75))
+		-- the gap reads as a narrow V: dark flesh with one bright line in the middle
+		putKit(seg.core, J, B, T, Vector3.new(w * 0.7, spacing * 0.55, w * 0.7))
+		putKit(seg.ring, J, B, T, Vector3.new(w * 0.76, spacing * 0.1, w * 0.76))
 		-- the armour plate: a long sleeve with a raised centre ridge
 		putKit(seg.plate, P, B, T, Vector3.new(w, spacing * 0.9, w))
-		if seg.crack then
-			-- a glowing vein crack running diagonally over the plate
-			local dir = (T + B * 0.55).Unit
-			put(seg.crack, P + N * (w * 0.47) + B * (w * 0.08), dir, N, Vector3.new(0.09 * gw, 0.06 * gw, spacing * 0.5))
-		end
 
 		-- a pair of chunky hooked talons out of the plate's flanks, each with
 		-- its own fixed size and angle so the rows never read as legs. A left
@@ -735,8 +740,7 @@ local function updateTail(
 		local Tj = if d.Magnitude > 1e-4 then d.Unit else T
 		local Bj = Tj:Cross(N)
 		Bj = if Bj.Magnitude > 1e-4 then Bj.Unit else B
-		putKit(sp[1], J, Bj, Tj, Vector3.new(w * 0.68, spacing * 0.4, w * 0.68))
-		putKit(sp[3], J, Bj, Tj, Vector3.new(w * 0.67, spacing * 0.3, w * 0.67))
+		putKit(sp[1], J, Bj, Tj, Vector3.new(w * 0.64, spacing * 0.4, w * 0.64))
 		-- fang head, as wide as the body at its collar and two plates long
 		local sx = w * 1.05
 		local back = spacing * 0.55
