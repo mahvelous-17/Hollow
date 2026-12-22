@@ -51,6 +51,7 @@ type Side = "R" | "L"
 local GROW_TIME = 0.5
 local STRIKE_GROW_TIME = 0.16
 local RETRACT_TIME = 0.45
+local STRIKE_SCALE = 1.4
 
 -- blade ripple: a slow retrograde wave, one master phase per rig
 local WAVE_LAG = 0.07
@@ -70,34 +71,40 @@ local KIT_TINT = Color3.fromRGB(62, 13, 40) -- FileMesh fallback only
 type KitDef = { mesh: string, color: string, center: Vector3, size: Vector3 }
 local KIT: { [string]: KitDef } = {
 	Plate = {
-		mesh = "rbxassetid://96805778976413",
-		color = "rbxassetid://127884894940237",
-		center = Vector3.new(0, 0.0682, -0.25),
-		size = Vector3.new(1.52, 1.2276, 1.5),
+		mesh = "rbxassetid://87439229245173",
+		color = "rbxassetid://96422547550314",
+		center = Vector3.new(0, 0.0616, -0.25),
+		size = Vector3.new(1.16, 1.1528, 1.5),
 	},
 	Blade = {
-		mesh = "rbxassetid://120591758958123",
-		color = "rbxassetid://80215007833977",
-		center = Vector3.new(-0.43445, 0, -0.59294),
-		size = Vector3.new(1.16889, 0.29827, 1.71412),
+		mesh = "rbxassetid://136788965796681",
+		color = "rbxassetid://102958074017712",
+		center = Vector3.new(-0.355, 0, -0.75302),
+		size = Vector3.new(1.01, 0.27858, 1.99396),
 	},
 	Spike = {
-		mesh = "rbxassetid://132538765439512",
-		color = "rbxassetid://121439899470985",
-		center = Vector3.new(-0.30384, 0, -0.4),
-		size = Vector3.new(0.80767, 0.25889, 1.2),
+		mesh = "rbxassetid://85927593680967",
+		color = "rbxassetid://73476525820240",
+		center = Vector3.new(-0.26, 0, -0.45),
+		size = Vector3.new(0.72, 0.25889, 1.3),
 	},
 	Spear = {
-		mesh = "rbxassetid://97961285163559",
-		color = "rbxassetid://113410505288979",
-		center = Vector3.new(0, 0.02284, 0.91),
-		size = Vector3.new(1.04, 0.90925, 2.18),
+		mesh = "rbxassetid://118122933814055",
+		color = "rbxassetid://93989465130967",
+		center = Vector3.new(0, 0.02284, 0.85),
+		size = Vector3.new(1.04, 0.90925, 2.3),
 	},
 	Seam = { -- dark crack network over the glowing joint (no texture)
-		mesh = "rbxassetid://91394067676306",
+		mesh = "rbxassetid://90846702400477",
 		color = "",
-		center = Vector3.new(0.00256, -0.00052, 0),
-		size = Vector3.new(1.03387, 0.93022, 0.72),
+		center = Vector3.new(-0.00195, 0, 0),
+		size = Vector3.new(1.04008, 1.04399, 1),
+	},
+	Joint = { -- the glowing flesh between plates: a plain tube (no texture)
+		mesh = "rbxassetid://95815034679985",
+		color = "",
+		center = Vector3.zero,
+		size = Vector3.one,
 	},
 }
 
@@ -326,6 +333,13 @@ local function kitPart(name: string, kind: string, parent: Instance): BasePart
 	return p
 end
 
+--- The glowing flesh tube between two plates: red by day, Neon at night.
+local function jointPart(name: string, parent: Instance): BasePart
+	local p = kitPart(name, "Joint", parent)
+	CollectionService:AddTag(p, "HollowNeon")
+	return p
+end
+
 local bulkParts: { BasePart } = {}
 local bulkCFrames: { CFrame } = {}
 
@@ -404,7 +418,7 @@ local function buildTail(def: TailDef, index: number, folder: Model): Tail
 	for i = 1, def.segs do
 		local tag = index .. "_" .. i
 		local seg: Seg = {
-			core = glow("Seam" .. tag, SEAM, folder),
+			core = jointPart("Seam" .. tag, folder),
 			plate = kitPart("Plate" .. tag, "Plate", folder),
 			blades = { kitPart("BladeR" .. tag, "Blade", folder), kitPart("BladeL" .. tag, "Blade", folder) },
 			shell = kitPart("SeamCracks" .. tag, "Seam", folder),
@@ -417,7 +431,7 @@ local function buildTail(def: TailDef, index: number, folder: Model): Tail
 		segs[i] = seg
 	end
 	local spear = {
-		glow("SpearSeam" .. index, SEAM, folder),
+		jointPart("SpearSeam" .. index, folder),
 		kitPart("Spear" .. index, "Spear", folder),
 		kitPart("SpearCracks" .. index, "Seam", folder),
 	}
@@ -522,7 +536,9 @@ local function updateTail(
 	local tipLocal: Vector3
 	if strike and path then
 		local lt = clock - strike.start - strike.frozenFor
-		tipLocal = Tendrils.samplePath(path, lt)
+		-- the paths were drawn for the shorter tendrils: scale them out so the
+		-- long tails wind up clear of the body instead of folding over it
+		tipLocal = Tendrils.samplePath(path, lt) * STRIKE_SCALE
 		windup = lt < strike.move.hitAt + 0.04
 	else
 		local w = clock * 0.62 + rig.phase + def.phase
@@ -663,12 +679,12 @@ local function updateTail(
 		local B = T:Cross(N)
 		local u = (n - 1) / (nodes - 1)
 		local w = W * widthAt(u)
-		-- glowing flesh in the joint behind this plate, with a dark crack
-		-- network over it; the plate's pointed rear lips sweep back across it so
-		-- the glow shows as jagged V-shaped notches
+		-- glowing flesh in the joint behind this plate: a narrow tube that runs
+		-- on into both plates (so a bend never shows a round end), with a dark
+		-- crack network over the visible band
 		local J = P - T * (spacing * 0.5)
-		put(seg.core, J, T, N, Vector3.new(w * 0.8, w * 0.72, spacing * 0.3))
-		putKit(seg.shell, J, B, T, Vector3.new(w * 0.81, spacing * 0.3, w * 0.81))
+		putKit(seg.core, J, B, T, Vector3.new(w * 0.76, spacing * 0.55, w * 0.76))
+		putKit(seg.shell, J, B, T, Vector3.new(w * 0.75, spacing * 0.32, w * 0.75))
 		-- the armour plate: a long sleeve with a raised centre ridge
 		putKit(seg.plate, P, B, T, Vector3.new(w, spacing * 0.9, w))
 		if seg.crack then
@@ -712,10 +728,15 @@ local function updateTail(
 		local B = T:Cross(N)
 		local w = W * widthAt(1)
 		local sp = tail.spear
-		local J = P - T * (spacing * 0.5)
-		-- a narrower band than the body joints: it sits inside the collar lips
-		put(sp[1], J, T, N, Vector3.new(w * 0.66, w * 0.6, spacing * 0.3))
-		putKit(sp[3], J, B, T, Vector3.new(w * 0.67, spacing * 0.3, w * 0.67))
+		-- the collar joint sits on the chord between the last plate and the head
+		local prevP = pos[nodes - 1]
+		local J = (prevP + P) * 0.5
+		local d = P - prevP
+		local Tj = if d.Magnitude > 1e-4 then d.Unit else T
+		local Bj = Tj:Cross(N)
+		Bj = if Bj.Magnitude > 1e-4 then Bj.Unit else B
+		putKit(sp[1], J, Bj, Tj, Vector3.new(w * 0.68, spacing * 0.4, w * 0.68))
+		putKit(sp[3], J, Bj, Tj, Vector3.new(w * 0.67, spacing * 0.3, w * 0.67))
 		-- fang head, as wide as the body at its collar and two plates long
 		local sx = w * 1.05
 		local back = spacing * 0.55

@@ -381,3 +381,16 @@ Still different from the reference: our violet is brighter and bluer in daylight
 ![[kagune_myriad_v4_night.jpg]]
 ![[kagune_myriad_v4_strike.jpg]]
 ![[myriad_v4_kit_maps.jpg]]
+
+#### v4b: recessed joints, plum armour, clean plates
+
+- **Joints:** the glowing flesh is now a plain tube (`MyriadJoint`, Neon by night via `HollowNeon`) placed with `putKit` and running on into both plates, so a bend never shows a round end. The dark crack mesh is now cylindrical to match. The spearhead's collar joint sits on the chord between the last plate and the head.
+- **Colour:** armour baked as dark desaturated plum falling to near-black (tone 0.008..0.05 linear), red veins kept; blades near-black with a muted violet edge.
+- **Plates:** one main point over the spine and a small one under the belly; the rest of the rim is a clean flare. The spearhead collar has one dorsal point.
+- **Blades:** leave the plate, turn sharply once at a corner, then run long and nearly straight to the tip.
+- **Strikes:** strike paths (drawn for the shorter tendrils) are scaled by `STRIKE_SCALE` 1.4 so the wind-up holds the tails clear of the body.
+
+![[kagune_myriad_v4b_front.jpg]]
+![[kagune_myriad_v4b_side.jpg]]
+![[kagune_myriad_v4b_windup.jpg]]
+![[kagune_myriad_v4b_night.jpg]]
