@@ -355,3 +355,12 @@ Aaron: the thorn claws still read as legs, not scythes. What changed:
 - **Layout:** one blade per segment on alternating sides, each with a fixed size (±10 %), lift and rake, so they stand apart instead of forming a row of legs.
 - **Body:** tails are about 25 % thicker. The glowing flesh is now a short wide disc in each joint, so it shows as a band through the jagged plate flanges instead of a red ball; same for the spear socket.
 - **Idle jerk:** spear p90 0.0007, blade p90 0.0011.
+
+#### v3d: crescent scythes
+
+The v3c blades read as broad fins. `build_crescent` draws the blade from two edge polylines (Chaikin-smoothed, with the heel kept as a sharp corner): a short neck out of the plate, a pointed heel, then a long narrow concave crescent curling back to a needle. The section has a bevel band along each edge so it catches a highlight line. The spike uses the same builder. Blades are baked a lighter, glossier violet (roughness 0.08-0.18) and placed with the neck raked out, up and forward so the crescent stands clear of the plates behind it.
+
+![[myriad_crescent_blade_blender.png]]
+![[kagune_myriad_v3d_side.jpg]]
+![[kagune_myriad_v3d_rear.jpg]]
+![[kagune_myriad_v3d_night.jpg]]

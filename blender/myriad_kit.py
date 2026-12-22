@@ -289,6 +289,68 @@ def build_scythe(name, outer, inner, thick, S=64, C=14, spine=0.62, edge=0.06):
     return make_mesh(name, verts, faces, auto_smooth_deg=40)
 
 
+def _chaikin(pts, it=2, keep=()):
+    """Corner-cutting smoothing; indices in `keep` stay sharp corners."""
+    pts = [tuple(p) for p in pts]
+    sharp = set(keep)
+    for _ in range(it):
+        out, sh = [pts[0]], set()
+        for i in range(len(pts) - 1):
+            a, b = pts[i], pts[i + 1]
+            q = (0.75 * a[0] + 0.25 * b[0], 0.75 * a[1] + 0.25 * b[1])
+            r = (0.25 * a[0] + 0.75 * b[0], 0.25 * a[1] + 0.75 * b[1])
+            if i in sharp and i > 0:
+                sh.add(len(out)); out.append(a)
+            if i > 0:
+                out.append(q)
+            out.append(r) if i + 1 < len(pts) - 1 else None
+        out.append(pts[-1])
+        pts, sharp = out, sh
+    return pts
+
+
+def _resample(pts, n):
+    d = [0.0]
+    for i in range(1, len(pts)):
+        d.append(d[-1] + math.dist(pts[i - 1], pts[i]))
+    out, j = [], 0
+    for k in range(n):
+        t = d[-1] * k / (n - 1)
+        while j < len(d) - 2 and d[j + 1] < t:
+            j += 1
+        f = (t - d[j]) / max(d[j + 1] - d[j], 1e-9)
+        a, b = pts[j], pts[j + 1]
+        out.append((a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f))
+    return out
+
+
+def build_crescent(name, outer, inner, thick, heel=2, S=80, C=14, spine=0.55, bevel=0.22):
+    """A scythe in the XY plane (Z thin): `outer` and `inner` are edge polylines
+    from the root to the shared tip. Point `heel` of the outer edge stays a
+    sharp corner (the pointed heel where the neck turns into the crescent).
+    The section is a lens with a bevel band along both edges, so each edge
+    catches a highlight line."""
+    po = _resample(_chaikin(outer, 3, keep=(heel,)), S + 1)
+    pi = _resample(_chaikin(inner, 3), S + 1)
+    rings = []
+    for s_ in range(S + 1):
+        u = s_ / S
+        th = thick * (1 - u) ** 0.7 + 0.003
+        top, bot = [], []
+        for c in range(C + 1):
+            v = c / C
+            x = pi[s_][0] + (po[s_][0] - pi[s_][0]) * v
+            y = pi[s_][1] + (po[s_][1] - pi[s_][1]) * v
+            d = v / spine if v <= spine else (1 - v) / (1 - spine)
+            # bevel: a steep facet near each edge, then a flatter face to the spine
+            h = (d / bevel) * 0.55 if d < bevel else 0.55 + 0.45 * (d - bevel) / (1 - bevel)
+            z = 0.5 * th * h
+            top.append((x, y, z)); bot.append((x, y, -z))
+        rings.append(top + bot[-2:0:-1])
+    verts, faces = loft(rings, closed_start=True, closed_end=True)
+    return make_mesh(name, verts, faces, auto_smooth_deg=35)
+
+
 # ------------------------------------------------------------------ spear
 def build_spear():
     """Leaf spearhead along +Y from y=0 (socket) to the needle tip, with a socket
@@ -364,9 +426,11 @@ import os as _os
 plate = build_plate()
 BO = [tuple(float(a) for a in p.split(":")) for p in _os.environ.get("BO", "-0.15:0.36 1.0:0.42 1.0:-0.5 0.4:-1.6").split()]
 BI = [tuple(float(a) for a in p.split(":")) for p in _os.environ.get("BI", "-0.15:-0.4 0.3:-0.4 0.62:-0.8 0.4:-1.6").split()]
-blade = build_scythe("MyriadBlade", BO, BI, float(_os.environ.get("BT", "0.2")))
-spike = build_scythe("MyriadSpike", [(-0.12, 0.3), (0.62, 0.34), (0.66, -0.3), (0.26, -0.95)],
-                     [(-0.12, -0.32), (0.2, -0.32), (0.4, -0.55), (0.26, -0.95)], 0.24)
+CO = [tuple(float(a) for a in p.split(":")) for p in _os.environ.get("CO", "-0.15:0.15 0.26:0.16 0.74:0.48 0.92:-0.2 0.9:-0.95 0.62:-1.55 0.12:-1.95").split()]
+CI = [tuple(float(a) for a in p.split(":")) for p in _os.environ.get("CI", "-0.15:-0.15 0.26:-0.15 0.5:-0.3 0.66:-0.8 0.56:-1.3 0.3:-1.7 0.12:-1.95").split()]
+blade = build_crescent("MyriadBlade", CO, CI, float(_os.environ.get("BT", "0.17")))
+spike = build_crescent("MyriadSpike", [(-0.1, 0.12), (0.16, 0.13), (0.44, 0.3), (0.56, -0.12), (0.52, -0.6), (0.08, -1.1)],
+                       [(-0.1, -0.12), (0.16, -0.12), (0.3, -0.2), (0.38, -0.5), (0.26, -0.85), (0.08, -1.1)], 0.18)
 spear = build_spear()
 
 ARMOR = material("Armor", (0.06, 0.012, 0.04), 0.32)
@@ -393,7 +457,7 @@ BAKE = "--nobake" not in sys.argv
 TEX = {"MyriadPlate": 1024, "MyriadSpear": 1024, "MyriadBlade": 512, "MyriadSpike": 512}
 
 
-def nodes_material(name, veins, streaks, rough=(0.2, 0.45)):
+def nodes_material(name, veins, streaks, rough=(0.2, 0.45), tone=((0.022, 0.004, 0.02), (0.085, 0.016, 0.065))):
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     nt = m.node_tree
@@ -405,8 +469,8 @@ def nodes_material(name, veins, streaks, rough=(0.2, 0.45)):
     noise.inputs["Detail"].default_value = 6
     Lk.new(tc.outputs["Object"], noise.inputs["Vector"])
     ramp = N.new("ShaderNodeValToRGB")
-    ramp.color_ramp.elements[0].color = (0.022, 0.004, 0.02, 1)
-    ramp.color_ramp.elements[1].color = (0.085, 0.016, 0.065, 1)
+    ramp.color_ramp.elements[0].color = (*tone[0], 1)
+    ramp.color_ramp.elements[1].color = (*tone[1], 1)
     Lk.new(noise.outputs["Fac"], ramp.inputs["Fac"])
     base = ramp.outputs["Color"]
     height = None
@@ -516,8 +580,8 @@ if BAKE:
     looks = {
         "MyriadPlate": nodes_material("ArmorBake", veins=True, streaks=False),
         "MyriadSpear": nodes_material("SpearBake", veins=True, streaks=False),
-        "MyriadBlade": nodes_material("BladeBake", veins=False, streaks=False, rough=(0.1, 0.24)),
-        "MyriadSpike": nodes_material("SpikeBake", veins=False, streaks=False, rough=(0.1, 0.24)),
+        "MyriadBlade": nodes_material("BladeBake", veins=False, streaks=False, rough=(0.08, 0.18), tone=((0.06, 0.012, 0.05), (0.15, 0.03, 0.12))),
+        "MyriadSpike": nodes_material("SpikeBake", veins=False, streaks=False, rough=(0.08, 0.18), tone=((0.06, 0.012, 0.05), (0.15, 0.03, 0.12))),
     }
     for ob in (plate, blade, spike, spear):
         ob.data.materials.clear()

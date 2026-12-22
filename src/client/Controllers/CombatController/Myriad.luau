@@ -77,16 +77,16 @@ local KIT: { [string]: KitDef } = {
 		size = Vector3.new(1.42, 1.1682, 1.38),
 	},
 	Blade = {
-		mesh = "rbxassetid://124230920322840",
-		color = "rbxassetid://73172333164881",
-		center = Vector3.new(-0.32385, 0, -0.61862),
-		size = Vector3.new(0.9477, 0.19775, 1.96277),
+		mesh = "rbxassetid://111883253789186",
+		color = "rbxassetid://138694994223917",
+		center = Vector3.new(-0.38059, 0, -0.73549),
+		size = Vector3.new(1.06118, 0.16825, 2.42902),
 	},
 	Spike = {
-		mesh = "rbxassetid://75491316432423",
-		color = "rbxassetid://82116356163407",
-		center = Vector3.new(-0.19609, 0, -0.32411),
-		size = Vector3.new(0.63218, 0.23671, 1.25178),
+		mesh = "rbxassetid://81877826846976",
+		color = "rbxassetid://92519941088773",
+		center = Vector3.new(-0.2225, 0, -0.40367),
+		size = Vector3.new(0.645, 0.17797, 1.39266),
 	},
 	Spear = {
 		mesh = "rbxassetid://134534168761166",
@@ -663,8 +663,8 @@ local function updateTail(
 			put(seg.crack, P + N * (w * 0.47) + B * (w * 0.08), dir, N, Vector3.new(0.09 * gw, 0.06 * gw, spacing * 0.6))
 		end
 
-		-- scythe blade: a broad base fused into the plate, a hard convex sweep
-		-- out and back, and a hooked needle running back toward the root. One
+		-- scythe blade: a short neck out of the plate, a pointed heel, then a
+		-- long narrow concave crescent running back toward the root. One
 		-- per segment on alternating sides, each with its own fixed size, lift
 		-- and rake, so they never line up like a row of legs. A left blade is
 		-- the right one turned about T (it is symmetric through its thickness,
@@ -678,11 +678,13 @@ local function updateTail(
 			local s = if side == 0 then 1 else -1
 			local L = B * s
 			local j = ((i * 7 + side * 3 + #tail.segs * 5) % 5) / 4 - 0.5 -- fixed -0.5..0.5
-			local sb = bs * 1.3 * (1 + 0.2 * j)
+			local sb = bs * 1.1 * (1 + 0.2 * j)
 			local ph = (rig.wavePhase + WAVE_LAG * (nodes - n) + side * 0.5) * math.pi * 2
 			local sw = math.sin(ph) * rig.waveAmp - 0.3 * tsb -- fold back in a lunge
 			local base = P + L * (w * 0.3) + N * (w * (0.1 + 0.06 * j))
-			local out = L + N * (0.32 + 0.3 * j) + T * (0.12 - 0.18 * j + sw)
+			-- neck straight out and up, raked forward so the crescent swings clear
+			-- of the plates behind instead of lying along them
+			local out = L + N * (0.45 + 0.25 * j) + T * (0.3 - 0.15 * j + sw)
 			putKit(blade, base, out, T, Vector3.new(sb, sb, sb))
 		end
 		-- hooked dorsal spike on every other segment
