@@ -198,14 +198,15 @@ def build_sickle(name, length, width, thick, hook, sweep, spine=0.35, root_r=Non
 
 
 def build_thorn(name, length, base_w, thick, bend, knee=0.3, knee_w=0.07,
-                tilt=0.2, flick=0.12, S=72, C=22):
+                tilt=0.2, flick=0.12, S=72, C=22, knee_frac=0.5, taper=1.35,
+                sink=0.0, bias=0.18):
     """A thorn / scythe claw in the XY plane (Z is its thin axis). It grows out
     of the origin along +X from a broad, thick base, bends sharply at `knee`
     (fraction of the length) by `bend` radians toward -Y, then runs out into a
     long, needle-sharp point with a slight outward flick. Lens cross-section:
     a rounded outer spine and a crisp inner cutting edge."""
     pts, tans = [], []
-    x = y = 0.0
+    x, y = -sink, 0.0  # start a little inside the plate so the base is fused
     step = length / S
     for s in range(S + 1):
         u = s / S
@@ -222,16 +223,16 @@ def build_thorn(name, length, base_w, thick, bend, knee=0.3, knee_w=0.07,
         # broad root that narrows to the knee, then a long concave taper
         if u < knee:
             k = u / knee
-            w = base_w * (1 - 0.5 * k ** 0.8)
+            w = base_w * (1 - (1 - knee_frac) * k ** 0.8)
             th = thick * (1 - 0.35 * k)
         else:
             v = (u - knee) / (1 - knee)
-            w = base_w * 0.5 * (1 - v) ** 1.35
+            w = base_w * knee_frac * (1 - v) ** taper
             th = thick * 0.65 * (1 - v) ** 1.1
         w = max(w, 0.003)
         th = max(th, 0.003)
         # shift the width toward the outer side so the inner edge stays crisp
-        shift = 0.18 * w
+        shift = bias * w
         ring = []
         for c in range(C):
             a = 2 * math.pi * c / C
@@ -243,6 +244,49 @@ def build_thorn(name, length, base_w, thick, bend, knee=0.3, knee_w=0.07,
         rings.append(ring)
     verts, faces = loft(rings, closed_start=True, closed_end=True)
     return make_mesh(name, verts, faces, auto_smooth_deg=50)
+
+
+def _bez(p0, p1, p2, p3, t):
+    s = 1 - t
+    return tuple(s * s * s * a + 3 * s * s * t * b + 3 * s * t * t * c + t * t * t * d
+                 for a, b, c, d in zip(p0, p1, p2, p3))
+
+
+def build_scythe(name, outer, inner, thick, S=64, C=14, spine=0.62, edge=0.06):
+    """A flat scythe blade in the XY plane (Z is its thin axis), drawn from its
+    outline: `outer` and `inner` are cubic Bezier control points (x out from
+    the plate, y forward) from the root to the shared tip. The outer edge is a
+    full convex arc, the inner edge a tight concave hook. The cross-section is
+    a lens whose spine sits toward the outer edge (`spine` 0..1 across), so the
+    inner edge stays a thin, crisp cutting edge. Rows are lofted root to tip,
+    root closed so it can sink into the plate."""
+    rings = []
+    for s_ in range(S + 1):
+        u = s_ / S
+        ue = u ** 0.85  # a little more density toward the tip
+        po = _bez(*outer, ue)
+        pi = _bez(*inner, ue)
+        th = thick * (1 - ue) ** 0.8 + 0.003
+        ring = []
+        # walk the section: inner edge -> top -> outer edge -> bottom
+        top, bot = [], []
+        for c in range(C + 1):
+            v = c / C  # 0 inner edge, 1 outer edge
+            x = pi[0] + (po[0] - pi[0]) * v
+            y = pi[1] + (po[1] - pi[1]) * v
+            # lens: zero at both edges, peak at `spine`, sharper on the inner side
+            if v <= spine:
+                h = (v / spine) ** 0.75
+            else:
+                h = ((1 - v) / (1 - spine)) ** 0.45
+            h = max(h, 0.0) * (1 - edge) + edge * (1 if 0 < c < C else 0)
+            z = 0.5 * th * h
+            top.append((x, y, z))
+            bot.append((x, y, -z))
+        ring = top + bot[-2:0:-1]
+        rings.append(ring)
+    verts, faces = loft(rings, closed_start=True, closed_end=True)
+    return make_mesh(name, verts, faces, auto_smooth_deg=40)
 
 
 # ------------------------------------------------------------------ spear
@@ -275,7 +319,8 @@ def build_spear():
     spear = make_mesh("MyriadSpearBody", verts, faces, auto_smooth_deg=45)
     barbs = []
     for side in (1, -1):
-        b = build_thorn("barb", 0.8, 0.24, 0.1, 1.6, knee=0.3, knee_w=0.05)
+        b = build_scythe("barb", [(-0.05, 0.16), (0.42, 0.2), (0.45, -0.2), (0.18, -0.62)],
+                          [(-0.05, -0.16), (0.14, -0.16), (0.3, -0.32), (0.18, -0.62)], 0.12)
         # point outward then back: rotate so it starts sideways and sweeps to -Y
         b.location = (side * 0.3, 0.7, 0.0)
         if side < 0:
@@ -315,9 +360,13 @@ def material(name, rgb, rough):
     return m
 
 
+import os as _os
 plate = build_plate()
-blade = build_thorn("MyriadBlade", 2.2, 0.56, 0.24, 1.75, knee=0.3, knee_w=0.05)
-spike = build_thorn("MyriadSpike", 1.2, 0.5, 0.22, 1.5, knee=0.34, tilt=0.1, flick=0.08)
+BO = [tuple(float(a) for a in p.split(":")) for p in _os.environ.get("BO", "-0.15:0.36 1.0:0.42 1.0:-0.5 0.4:-1.6").split()]
+BI = [tuple(float(a) for a in p.split(":")) for p in _os.environ.get("BI", "-0.15:-0.4 0.3:-0.4 0.62:-0.8 0.4:-1.6").split()]
+blade = build_scythe("MyriadBlade", BO, BI, float(_os.environ.get("BT", "0.2")))
+spike = build_scythe("MyriadSpike", [(-0.12, 0.3), (0.62, 0.34), (0.66, -0.3), (0.26, -0.95)],
+                     [(-0.12, -0.32), (0.2, -0.32), (0.4, -0.55), (0.26, -0.95)], 0.24)
 spear = build_spear()
 
 ARMOR = material("Armor", (0.06, 0.012, 0.04), 0.32)
@@ -344,7 +393,7 @@ BAKE = "--nobake" not in sys.argv
 TEX = {"MyriadPlate": 1024, "MyriadSpear": 1024, "MyriadBlade": 512, "MyriadSpike": 512}
 
 
-def nodes_material(name, veins, streaks):
+def nodes_material(name, veins, streaks, rough=(0.2, 0.45)):
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     nt = m.node_tree
@@ -407,7 +456,7 @@ def nodes_material(name, veins, streaks):
     rough_n = N.new("ShaderNodeTexNoise"); rough_n.inputs["Scale"].default_value = 9
     Lk.new(tc.outputs["Object"], rough_n.inputs["Vector"])
     rr = N.new("ShaderNodeMapRange")
-    rr.inputs["To Min"].default_value = 0.2; rr.inputs["To Max"].default_value = 0.45
+    rr.inputs["To Min"].default_value = rough[0]; rr.inputs["To Max"].default_value = rough[1]
     Lk.new(rough_n.outputs["Fac"], rr.inputs["Value"])
     Lk.new(rr.outputs["Result"], bsdf.inputs["Roughness"])
     grain = N.new("ShaderNodeTexNoise"); grain.inputs["Scale"].default_value = 40
@@ -467,8 +516,8 @@ if BAKE:
     looks = {
         "MyriadPlate": nodes_material("ArmorBake", veins=True, streaks=False),
         "MyriadSpear": nodes_material("SpearBake", veins=True, streaks=False),
-        "MyriadBlade": nodes_material("BladeBake", veins=False, streaks=True),
-        "MyriadSpike": nodes_material("SpikeBake", veins=False, streaks=True),
+        "MyriadBlade": nodes_material("BladeBake", veins=False, streaks=False, rough=(0.1, 0.24)),
+        "MyriadSpike": nodes_material("SpikeBake", veins=False, streaks=False, rough=(0.1, 0.24)),
     }
     for ob in (plate, blade, spike, spear):
         ob.data.materials.clear()

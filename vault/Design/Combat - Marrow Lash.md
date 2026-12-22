@@ -340,3 +340,18 @@ Aaron wanted the blades hooked, not evenly curved. The blade, dorsal spike and s
 ![[kagune_myriad_v3b_day.jpg]]
 ![[kagune_myriad_v3b_claws.jpg]]
 ![[kagune_myriad_v3b_night.jpg]]
+
+#### v3c: scythe blades
+
+Aaron: the thorn claws still read as legs, not scythes. What changed:
+
+![[myriad_scythe_blade_blender.png]]
+![[kagune_myriad_v3c_side.jpg]]
+![[kagune_myriad_v3c_rear.jpg]]
+![[kagune_myriad_v3c_night.jpg]]
+
+- **Blade shape:** new `build_scythe` in `blender/myriad_kit.py` draws the blade from its outline (two cubic Béziers, root to tip): a broad base sunk into the plate, a full convex outer arc, a tight concave inner hook and a needle tip. The section is a lens with the spine toward the outer edge, so the inner edge is a crisp cutting edge. The dorsal spike and the spear barbs use the same builder.
+- **Surface:** blades are smooth and glossy (no streak bands; roughness 0.1-0.24).
+- **Layout:** one blade per segment on alternating sides, each with a fixed size (±10 %), lift and rake, so they stand apart instead of forming a row of legs.
+- **Body:** tails are about 25 % thicker. The glowing flesh is now a short wide disc in each joint, so it shows as a band through the jagged plate flanges instead of a red ball; same for the spear socket.
+- **Idle jerk:** spear p90 0.0007, blade p90 0.0011.
