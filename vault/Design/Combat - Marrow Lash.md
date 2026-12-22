@@ -287,3 +287,29 @@ A second kagune form, **Myriad**: one long armoured, many-legged tail that burst
 - switching form now hides the old form at once;
 - an old character's rig is dropped if the character is unparented on respawn;
 - the swoosh keeps the form it started with.
+
+### Myriad v2: armoured, bladed, three tails (Dec 22)
+
+Aaron wanted it heavier and more like an armoured blade-tail than a bug. Same name, same controls (G), our own build and colours.
+
+![[kagune_myriad_v2_day.jpg]]
+![[kagune_myriad_v2_night.jpg]]
+
+- **Three tails** instead of one, each its own Verlet chain with a coil curve:
+  - the main tail rears behind the back and hangs its spear over the right shoulder, and strikes on the R paths;
+  - the second wraps around the left side to the front at waist height, and strikes on the L paths;
+  - the third sweeps low around the right leg and never strikes.
+  
+  `Myriad.tip(model, side)` returns the spear point of the tail for that side, so the swoosh follows both striking tails.
+- **Long barrel armour:** each segment is a cylinder-mesh sleeve in dark wine-violet with a darker flared band at its front edge. Glowing red flesh shows in every gap. Every other barrel has a glowing vein crack. Seams and cracks are tagged `HollowNeon`, so they are bright red by day and Neon at night.
+- **Broad hooked blades:** one per side per segment. They are flat (thin across the blade plane), rake back toward the root, curl into a hook, and ripple in a slow head-to-root wave. A hooked dorsal spike sits on every other segment.
+- **Spearhead tip** with two back-hooked barbs instead of a pincer head.
+- **Budget:** about 330 parts per rig (33 segments in total). It uses one `BulkMoveTo` per frame and no Highlight, so it no longer counts toward the 31-Highlight client cap.
+- **Measured idle jerk:**
+
+  | Part | p90 | max |
+  |---|---|---|
+  | Spear tips | 0.001 | 0.007 |
+  | Blades | 0.001 | 0.011 |
+
+  The max is a single frame-time hitch.

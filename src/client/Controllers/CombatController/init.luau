@@ -223,9 +223,6 @@ local function playMove(attacker: Model, moveId: string, aim: Vector3, predicted
 		if attacker.Parent then
 			for side in move.tendrils do
 				Fx.swoosh(attacker, side, getTip :: any, move.hitAt - swooshFrom + 0.14, move.heavy)
-				if myriad then
-					break -- one head, one smear
-				end
 			end
 		end
 	end)
