@@ -48,6 +48,15 @@ def make_mesh(name, verts, faces, shade_smooth=True, auto_smooth_deg=None):
     return ob
 
 
+def set_attr(ob, vals, name="hi"):
+    """Per-vertex float (0..1) read by the bake material: 1 = edge / ridge light."""
+    me = ob.data
+    vals = list(vals) + [0.0] * (len(me.vertices) - len(vals))
+    a = me.attributes.new(name, "FLOAT", "POINT")
+    for i, v in enumerate(vals[:len(me.vertices)]):
+        a.data[i].value = max(0.0, min(1.0, v))
+
+
 def loft(rings, closed_start=True, closed_end=True):
     """Rings: list of lists of (x, y, z), all the same length (closed loops).
     Returns verts, faces with caps fanned to the ring centroids."""
@@ -79,22 +88,27 @@ def loft(rings, closed_start=True, closed_end=True):
 # ------------------------------------------------------------------ plate
 def build_plate():
     """Armour sleeve, unit size: length 1 along Y (-0.5 rear .. +0.5 front),
-    radius ~0.5. Rear rim flares into a crown of six swept points; a raised
-    front lip; a panel groove; wall thickness so the open ends read as armour."""
-    A = 64  # around
-    L = 36  # along
-    flat = 0.9  # dorsal-ventral squash
-    rings_out, rings_in = [], []
+    radius ~0.5. The rear rim flares into eight pointed lips that sweep back
+    over the glowing seam (the gaps between them read as jagged V-shaped
+    glowing notches); a raised centre ridge runs the length of the back; a
+    rolled front lip. Wall thickness so the open ends read as armour."""
+    A = 48  # around
+    L = 28  # along
+    flat = 0.88
+    rings_out, rings_in, hi = [], [], []
+    LIPS = ((0.0, 1.0, 0.3), (math.pi, 1.0, 0.3), (math.pi / 2, 0.85, 0.26),
+            (math.pi / 4, 0.75, 0.24), (3 * math.pi / 4, 0.75, 0.24),
+            (5 * math.pi / 4, 0.6, 0.24), (7 * math.pi / 4, 0.6, 0.24), (3 * math.pi / 2, 0.45, 0.26))
 
     def crown(th):
-        # six points, the side ones longest (they read as the "pointed edges")
         k = 0.0
-        # big swept flanges on each side, a smaller one on top, a low one under
-        for c, amp, wid in ((0.0, 1.0, 0.55), (math.pi, 1.0, 0.55), (math.pi / 2, 0.7, 0.4),
-                            (math.pi / 4, 0.45, 0.3), (3 * math.pi / 4, 0.45, 0.3), (3 * math.pi / 2, 0.35, 0.45)):
+        for c, amp, wid in LIPS:
             d = math.atan2(math.sin(th - c), math.cos(th - c))
-            k = max(k, amp * max(0.0, 1 - abs(d) / wid) ** 1.8)
+            k = max(k, amp * max(0.0, 1 - abs(d) / wid) ** 1.15)  # sharp V points
         return k
+
+    def ang(th, c):
+        return math.atan2(math.sin(th - c), math.cos(th - c))
 
     for li in range(L + 1):
         t = li / L  # 0 = rear, 1 = front
@@ -102,23 +116,20 @@ def build_plate():
         for ai in range(A):
             th = 2 * math.pi * ai / A
             ck = crown(th)
-            # radius profile: flared rear crown, barrel belly, groove, front lip
-            # cone: the rear end is wider and flares over the next segment
-            r = 0.5 - 0.1 * t
-            r += 0.05 * smooth(1 - t / 0.25) + 0.16 * ck * smooth(1 - t / 0.3) ** 1.5  # rear flare + flanges
-            r += 0.02 * math.sin(math.pi * t)                          # belly
-            r += 0.03 * math.exp(-(math.atan2(math.sin(th - math.pi / 2), math.cos(th - math.pi / 2)) / 0.12) ** 2) * (1 - t)  # dorsal keel
-            r -= 0.012 * math.exp(-((t - 0.56) / 0.025) ** 2)          # panel groove
-            r += 0.028 * math.exp(-((t - 0.93) / 0.035) ** 2)          # front lip
-            r -= 0.05 * smooth((t - 0.97) / 0.03)                      # lip rolls in
-            # the crown points sweep back past the rim
-            y = -0.5 + t
-            y -= 0.38 * ck * (1 - t) ** 5
-            x = math.cos(th) * r
-            z = math.sin(th) * r * flat
-            ring_o.append((x, y, z))
-            ri = r - 0.045
+            rear = smooth(1 - t / 0.32)
+            ridge = math.exp(-(ang(th, math.pi / 2) / 0.11) ** 2)
+            r = 0.47 - 0.05 * t
+            r += 0.06 * rear + 0.2 * ck * rear ** 1.6           # flared rear + pointed lips
+            r += 0.025 * math.sin(math.pi * t)                  # belly
+            r += 0.075 * ridge * (0.4 + 0.6 * (1 - t))          # raised centre ridge
+            r += 0.03 * math.exp(-(ang(th, 0) / 0.1) ** 2) + 0.03 * math.exp(-(ang(th, math.pi) / 0.1) ** 2)  # side keels
+            r += 0.03 * math.exp(-((t - 0.92) / 0.04) ** 2)     # front lip
+            r -= 0.06 * smooth((t - 0.965) / 0.035)             # lip rolls in
+            y = -0.5 + t - 0.5 * ck * (1 - t) ** 6               # lips sweep back past the rim
+            ring_o.append((math.cos(th) * r, y, math.sin(th) * r * flat))
+            ri = r - 0.04
             ring_i.append((math.cos(th) * ri, y + 0.01 * (1 - t), math.sin(th) * ri * flat))
+            hi.append(max(ridge ** 2 * 0.9, ck * rear ** 2, 0.6 * math.exp(-((t - 0.92) / 0.03) ** 2)))
         rings_out.append(ring_o)
         rings_in.append(ring_i)
 
@@ -133,16 +144,65 @@ def build_plate():
         for i in range(n):
             j = (i + 1) % n
             a, b = r * n, (r + 1) * n
-            faces.append((a + i, a + j, b + j, b + i))  # outer
+            faces.append((a + i, a + j, b + j, b + i))
             a2, b2 = off_in + r * n, off_in + (r + 1) * n
-            faces.append((a2 + i, b2 + i, b2 + j, a2 + j))  # inner (reversed)
-    # close both rims (outer to inner)
+            faces.append((a2 + i, b2 + i, b2 + j, a2 + j))
     for i in range(n):
         j = (i + 1) % n
-        faces.append((i, off_in + i, off_in + j, j))  # rear rim
+        faces.append((i, off_in + i, off_in + j, j))
         a, b = L * n, off_in + L * n
-        faces.append((a + i, a + j, b + j, b + i))  # front rim
-    return make_mesh("MyriadPlate", verts, faces, auto_smooth_deg=50)
+        faces.append((a + i, a + j, b + j, b + i))
+    ob = make_mesh("MyriadPlate", verts, faces, auto_smooth_deg=45)
+    set_attr(ob, hi + [0.0] * len(hi))
+    return ob
+
+
+def build_seam():
+    """Dark crack network that sits on the glowing seam ellipsoid (unit sphere
+    of diameter 1, squashed like the core): zig-zag fissures running across
+    the band with a few forks, so the glow reads as cracked flesh."""
+    import random
+    rnd = random.Random(7)
+    flat = 0.9
+    verts, faces = [], []
+
+    def surf(th, y, lift):
+        r = 0.5 * math.sqrt(max(0.04, 1 - (2 * y) ** 2)) + lift
+        return (math.cos(th) * r, y, math.sin(th) * r * flat)
+
+    def ribbon(poly, w):
+        base = len(verts)
+        for th, y in poly:
+            for dth, lift in ((-w, 0.004), (w, 0.004), (w, 0.022), (-w, 0.022)):
+                verts.append(surf(th + dth, y, lift))
+        for k in range(len(poly) - 1):
+            a, b = base + 4 * k, base + 4 * (k + 1)
+            for q in range(4):
+                q2 = (q + 1) % 4
+                faces.append((a + q, a + q2, b + q2, b + q))
+        faces.append((base + 3, base + 2, base + 1, base))
+        e = base + 4 * (len(poly) - 1)
+        faces.append((e, e + 1, e + 2, e + 3))
+
+    K = 11
+    for k in range(K):
+        th = 2 * math.pi * (k + rnd.uniform(-0.3, 0.3)) / K
+        poly, y = [], -0.36
+        while y < 0.36:
+            poly.append((th, y))
+            th += rnd.uniform(-0.22, 0.22)
+            y += rnd.uniform(0.09, 0.15)
+        poly.append((th, 0.36))
+        ribbon(poly, rnd.uniform(0.03, 0.05))
+        if rnd.random() < 0.6:
+            th2, y2 = poly[len(poly) // 2]
+            fork = [(th2, y2)]
+            for _ in range(3):
+                th2 += rnd.choice((-1, 1)) * rnd.uniform(0.12, 0.25)
+                y2 += rnd.uniform(-0.1, 0.1)
+                fork.append((th2, max(-0.36, min(0.36, y2))))
+            ribbon(fork, 0.025)
+    return make_mesh("MyriadSeam", verts, faces, shade_smooth=False)
 
 
 # ------------------------------------------------------------------ blade
@@ -330,13 +390,13 @@ def build_crescent(name, outer, inner, thick, heel=2, S=80, C=14, spine=0.55, be
     sharp corner (the pointed heel where the neck turns into the crescent).
     The section is a lens with a bevel band along both edges, so each edge
     catches a highlight line."""
-    po = _resample(_chaikin(outer, 3, keep=(heel,)), S + 1)
+    po = _resample(_chaikin(outer, 3, keep=(heel,) if heel is not None else ()), S + 1)
     pi = _resample(_chaikin(inner, 3), S + 1)
-    rings = []
+    rings, hi = [], []
     for s_ in range(S + 1):
         u = s_ / S
-        th = thick * (1 - u) ** 0.7 + 0.003
-        top, bot = [], []
+        th = thick * (1 - u) ** 0.85 + 0.003
+        top, bot, ht, hb = [], [], [], []
         for c in range(C + 1):
             v = c / C
             x = pi[s_][0] + (po[s_][0] - pi[s_][0]) * v
@@ -346,62 +406,60 @@ def build_crescent(name, outer, inner, thick, heel=2, S=80, C=14, spine=0.55, be
             h = (d / bevel) * 0.55 if d < bevel else 0.55 + 0.45 * (d - bevel) / (1 - bevel)
             z = 0.5 * th * h
             top.append((x, y, z)); bot.append((x, y, -z))
+            # thin pale edge light on the outer (convex) edge and the tip
+            e = (1 - smooth(d / (bevel * 0.7))) * (1.0 if v > spine else 0.35)
+            e = max(e, smooth((u - 0.88) / 0.12) * 0.6) * smooth(u / 0.12)
+            ht.append(e); hb.append(e)
         rings.append(top + bot[-2:0:-1])
+        hi.extend(ht + hb[-2:0:-1])
     verts, faces = loft(rings, closed_start=True, closed_end=True)
-    return make_mesh(name, verts, faces, auto_smooth_deg=35)
+    ob = make_mesh(name, verts, faces, auto_smooth_deg=35)
+    set_attr(ob, hi)
+    return ob
 
 
 # ------------------------------------------------------------------ spear
 def build_spear():
-    """Leaf spearhead along +Y from y=0 (socket) to the needle tip, with a socket
-    collar and two back-hooked barbs merged in."""
-    L = 3.2
-    S = 70
-    C = 32
-    rings = []
-    for s in range(S + 1):
-        u = s / S
-        y = u * L
-        # leaf profile: socket, swell, long concave taper to a needle
-        r = 0.3 + 0.1 * smooth(u / 0.16) - 0.05 * math.exp(-((u - 0.07) / 0.025) ** 2)
-        if u > 0.2:
-            v = (u - 0.2) / 0.8
-            r *= (1 - v) ** 1.1 * (1 + 0.25 * math.sin(math.pi * v))
-        r = max(r, 0.003)
+    """Fang spearhead along +Y from y=0 (collar) to the needle tip, unit width
+    (diameter 1), length 2. A flared collar of pointed lips like the plates,
+    a fat body that runs into a long concave taper with a slight ventral hook,
+    and a faceted section with a raised dorsal ridge and side edges for long
+    highlight lines."""
+    Lh = 2.0
+    S = 64
+    C = 40
+    rings, hi = [], []
+    for s_ in range(S + 1):
+        u = s_ / S
+        y = u * Lh
+        r = 0.44 + 0.08 * smooth(u / 0.14)
+        lip = smooth(1 - u / 0.07)
+        if u > 0.16:
+            v = (u - 0.16) / 0.84
+            r *= (1 - v) ** 1.3 * (1 + 0.22 * math.sin(math.pi * v * 0.7))
+        r = max(r, 0.004)
+        bend = -0.32 * u ** 2.2  # tip hooks a little ventrally
         ring = []
         for c in range(C):
             a = 2 * math.pi * c / C
             ca, sa = math.cos(a), math.sin(a)
-            # rounded diamond: ridges on top/bottom and sharp side edges
-            px = math.copysign(abs(ca) ** 0.8, ca) * r
-            pz = math.copysign(abs(sa) ** 1.25, sa) * r * 0.55
-            ring.append((px, y, pz))
+            dr = math.atan2(math.sin(a - math.pi / 2), math.cos(a - math.pi / 2))
+            ridge = math.exp(-(dr / 0.16) ** 2)
+            pts = 0.0
+            for k in range(8):
+                d = math.atan2(math.sin(a - k * math.pi / 4), math.cos(a - k * math.pi / 4))
+                pts = max(pts, max(0.0, 1 - abs(d) / 0.3))
+            rr = r * (1 + 0.16 * pts * lip) + 0.07 * ridge * r / 0.5 * (1 - u) ** 0.5
+            px = math.copysign(abs(ca) ** 0.75, ca) * rr
+            pz = math.copysign(abs(sa) ** 1.1, sa) * rr * 0.82
+            ring.append((px, y - 0.18 * pts * lip, pz + bend))
+            side = math.exp(-(math.atan2(sa, abs(ca)) / 0.14) ** 2)
+            hi.append(max(ridge ** 1.5, 0.7 * side, pts * lip) * (0.6 + 0.4 * smooth(u / 0.3)))
         rings.append(ring)
     verts, faces = loft(rings)
-    spear = make_mesh("MyriadSpearBody", verts, faces, auto_smooth_deg=45)
-    barbs = []
-    for side in (1, -1):
-        b = build_scythe("barb", [(-0.05, 0.16), (0.42, 0.2), (0.45, -0.2), (0.18, -0.62)],
-                          [(-0.05, -0.16), (0.14, -0.16), (0.3, -0.32), (0.18, -0.62)], 0.12)
-        # point outward then back: rotate so it starts sideways and sweeps to -Y
-        b.location = (side * 0.3, 0.7, 0.0)
-        if side < 0:
-            b.scale = (-1, 1, 1)
-        barbs.append(b)
-    for o in barbs:
-        o.select_set(True)
-    spear.select_set(True)
-    bpy.context.view_layer.objects.active = spear
-    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
-    bpy.ops.object.join()
-    spear.name = "MyriadSpear"
-    # flipped barb has inverted normals after the mirror scale; recalc
-    bpy.ops.object.mode_set(mode="EDIT")
-    bpy.ops.mesh.select_all(action="SELECT")
-    bpy.ops.mesh.normals_make_consistent(inside=False)
-    bpy.ops.object.mode_set(mode="OBJECT")
-    spear.select_set(False)
-    return spear
+    ob = make_mesh("MyriadSpear", verts, faces, auto_smooth_deg=40)
+    set_attr(ob, hi)
+    return ob
 
 
 # ------------------------------------------------------------------ build all
@@ -426,21 +484,24 @@ import os as _os
 plate = build_plate()
 BO = [tuple(float(a) for a in p.split(":")) for p in _os.environ.get("BO", "-0.15:0.36 1.0:0.42 1.0:-0.5 0.4:-1.6").split()]
 BI = [tuple(float(a) for a in p.split(":")) for p in _os.environ.get("BI", "-0.15:-0.4 0.3:-0.4 0.62:-0.8 0.4:-1.6").split()]
-CO = [tuple(float(a) for a in p.split(":")) for p in _os.environ.get("CO", "-0.15:0.15 0.26:0.16 0.74:0.48 0.92:-0.2 0.9:-0.95 0.62:-1.55 0.12:-1.95").split()]
-CI = [tuple(float(a) for a in p.split(":")) for p in _os.environ.get("CI", "-0.15:-0.15 0.26:-0.15 0.5:-0.3 0.66:-0.8 0.56:-1.3 0.3:-1.7 0.12:-1.95").split()]
-blade = build_crescent("MyriadBlade", CO, CI, float(_os.environ.get("BT", "0.17")))
-spike = build_crescent("MyriadSpike", [(-0.1, 0.12), (0.16, 0.13), (0.44, 0.3), (0.56, -0.12), (0.52, -0.6), (0.08, -1.1)],
-                       [(-0.1, -0.12), (0.16, -0.12), (0.3, -0.2), (0.38, -0.5), (0.26, -0.85), (0.08, -1.1)], 0.18)
+CO = [tuple(float(a) for a in p.split(":")) for p in _os.environ.get("CO", "-0.15:0.26 0.3:0.27 0.72:0.12 0.98:-0.25 1.04:-0.7 0.9:-1.15 0.58:-1.45").split()]
+CI = [tuple(float(a) for a in p.split(":")) for p in _os.environ.get("CI", "-0.15:-0.26 0.2:-0.25 0.42:-0.4 0.55:-0.72 0.6:-1.1 0.58:-1.45").split()]
+# chunky talon: a thick root out of the plate, a hard bend, a tapering hook
+blade = build_crescent("MyriadBlade", CO, CI, float(_os.environ.get("BT", "0.3")), heel=None, S=48, C=12, spine=0.6, bevel=0.2)
+spike = build_crescent("MyriadSpike", [(-0.1, 0.2), (0.3, 0.2), (0.62, 0.0), (0.74, -0.4), (0.6, -0.8), (0.3, -1.0)],
+                       [(-0.1, -0.2), (0.2, -0.2), (0.36, -0.34), (0.42, -0.56), (0.38, -0.8), (0.3, -1.0)], 0.26,
+                       heel=None, S=40, C=12, spine=0.6, bevel=0.2)
 spear = build_spear()
+seam = build_seam()
 
 ARMOR = material("Armor", (0.06, 0.012, 0.04), 0.32)
 BLADEM = material("Blade", (0.02, 0.005, 0.012), 0.28)
-for ob, m in ((plate, ARMOR), (blade, BLADEM), (spike, BLADEM), (spear, ARMOR)):
+for ob, m in ((plate, ARMOR), (blade, BLADEM), (spike, BLADEM), (spear, ARMOR), (seam, BLADEM)):
     ob.data.materials.clear()
     ob.data.materials.append(m)
 
 stats = {}
-for ob in (plate, blade, spike, spear):
+for ob in (plate, blade, spike, spear, seam):
     apply_and_center(ob)
     tris = sum(len(p.vertices) - 2 for p in ob.data.polygons)
     bb = [ob.matrix_world @ __import__("mathutils").Vector(c) for c in ob.bound_box]
@@ -454,10 +515,11 @@ for ob in (plate, blade, spike, spear):
 # armour with a mottled sheen, thin red vein cracks on the armour, long streaks
 # on the blades, and a normal map with the crack grooves and fine grain.
 BAKE = "--nobake" not in sys.argv
-TEX = {"MyriadPlate": 1024, "MyriadSpear": 1024, "MyriadBlade": 512, "MyriadSpike": 512}
+TEX = {"MyriadPlate": 1024, "MyriadSpear": 1024, "MyriadBlade": 1024, "MyriadSpike": 512}
 
 
-def nodes_material(name, veins, streaks, rough=(0.2, 0.45), tone=((0.022, 0.004, 0.02), (0.085, 0.016, 0.065))):
+def nodes_material(name, veins, streaks, rough=(0.2, 0.45), tone=((0.022, 0.004, 0.02), (0.085, 0.016, 0.065)),
+                   hi=None):
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     nt = m.node_tree
@@ -515,6 +577,13 @@ def nodes_material(name, veins, streaks, rough=(0.2, 0.45), tone=((0.022, 0.004,
         Lk.new(base, mix.inputs["A"])
         base = mix.outputs["Result"]
         height = wave.outputs["Fac"]
+    if hi is not None:
+        at = N.new("ShaderNodeAttribute"); at.attribute_name = "hi"
+        mixh = N.new("ShaderNodeMix"); mixh.data_type = "RGBA"
+        mixh.inputs["B"].default_value = (*hi, 1)
+        Lk.new(at.outputs["Fac"], mixh.inputs["Factor"])
+        Lk.new(base, mixh.inputs["A"])
+        base = mixh.outputs["Result"]
     Lk.new(base, bsdf.inputs["Base Color"])
     bsdf.inputs["Roughness"].default_value = 0.3
     rough_n = N.new("ShaderNodeTexNoise"); rough_n.inputs["Scale"].default_value = 9
@@ -578,10 +647,16 @@ def bake_piece(ob, size, out_dir):
 
 if BAKE:
     looks = {
-        "MyriadPlate": nodes_material("ArmorBake", veins=True, streaks=False),
-        "MyriadSpear": nodes_material("SpearBake", veins=True, streaks=False),
-        "MyriadBlade": nodes_material("BladeBake", veins=False, streaks=False, rough=(0.08, 0.18), tone=((0.06, 0.012, 0.05), (0.15, 0.03, 0.12))),
-        "MyriadSpike": nodes_material("SpikeBake", veins=False, streaks=False, rough=(0.08, 0.18), tone=((0.06, 0.012, 0.05), (0.15, 0.03, 0.12))),
+        # glossy violet armour, lighter on the ridge and lip points, red veins
+        "MyriadPlate": nodes_material("ArmorBake", veins=True, streaks=False, rough=(0.06, 0.2),
+                                      tone=((0.035, 0.008, 0.05), (0.13, 0.04, 0.19)), hi=(0.3, 0.16, 0.45)),
+        "MyriadSpear": nodes_material("SpearBake", veins=True, streaks=False, rough=(0.05, 0.16),
+                                      tone=((0.05, 0.012, 0.07), (0.16, 0.05, 0.23)), hi=(0.42, 0.26, 0.6)),
+        # near-black talons with a thin pale violet edge light
+        "MyriadBlade": nodes_material("BladeBake", veins=False, streaks=False, rough=(0.06, 0.16),
+                                      tone=((0.008, 0.002, 0.012), (0.03, 0.008, 0.042)), hi=(0.62, 0.5, 0.9)),
+        "MyriadSpike": nodes_material("SpikeBake", veins=False, streaks=False, rough=(0.06, 0.16),
+                                      tone=((0.008, 0.002, 0.012), (0.03, 0.008, 0.042)), hi=(0.62, 0.5, 0.9)),
     }
     for ob in (plate, blade, spike, spear):
         ob.data.materials.clear()
@@ -589,7 +664,7 @@ if BAKE:
         bake_piece(ob, TEX[ob.name], OUT)
 
 # one GLB per piece
-for ob in (plate, blade, spike, spear):
+for ob in (plate, blade, spike, spear, seam):
     for o in scene.objects:
         o.select_set(False)
     ob.select_set(True)

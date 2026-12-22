@@ -364,3 +364,20 @@ The v3c blades read as broad fins. `build_crescent` draws the blade from two edg
 ![[kagune_myriad_v3d_side.jpg]]
 ![[kagune_myriad_v3d_rear.jpg]]
 ![[kagune_myriad_v3d_night.jpg]]
+
+#### v4: closer to the reference silhouette
+
+Pass driven by a side-by-side with Aaron's reference picture (kept out of the repo).
+
+- **Pose:** the main tail arches high over the right shoulder and comes down in front, spearhead pointing at the ground; the second sweeps round the left and curls up past the head; the third loops low round the legs and crosses in front of the shins.
+- **Mass:** widths 2.3 / 1.95 / 1.85 (about torso width), seven segments each, near-even thickness (`widthAt` 0.72 at the root to 1.0).
+- **Kit (blender/myriad_kit.py):** plates are longer sleeves with eight pointed rear lips that sweep back over the joint and a raised centre ridge; the spearhead is a fat faceted fang (unit width, 2 long) with a pointed-lip collar and no barbs; blades are chunky near-black talons with a thin pale violet edge light, two per segment; a new `MyriadSeam` mesh lays a dark crack network over each glowing joint. Highlights come from a per-vertex `hi` attribute baked into the colour map. Tris: plate 5.6k, blade 2.4k, spike 2.0k, spear 5.2k, seam 0.8k (about 250k for the whole form).
+- **Joints:** cores are narrower (0.8 w) and shorter so they sit recessed between the plates; the spearhead follows the last plate halfway so the collar does not gape on a tight bend.
+- **Strikes:** when a strike path is shorter than the resting coil the plates telescope (spacing down to 62 %) instead of the chain kinking.
+
+Still different from the reference: our violet is brighter and bluer in daylight, the red seams show mostly at bends rather than as full rings, the tails sit closer to the body, and the tails bunch during the strike wind-up.
+
+![[kagune_myriad_v4_front.jpg]]
+![[kagune_myriad_v4_night.jpg]]
+![[kagune_myriad_v4_strike.jpg]]
+![[myriad_v4_kit_maps.jpg]]

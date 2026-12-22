@@ -51,7 +51,6 @@ type Side = "R" | "L"
 local GROW_TIME = 0.5
 local STRIKE_GROW_TIME = 0.16
 local RETRACT_TIME = 0.45
-local SPEAR_REACH = 1.7 -- the strike point sits this far ahead of the last node
 
 -- blade ripple: a slow retrograde wave, one master phase per rig
 local WAVE_LAG = 0.07
@@ -71,28 +70,34 @@ local KIT_TINT = Color3.fromRGB(62, 13, 40) -- FileMesh fallback only
 type KitDef = { mesh: string, color: string, center: Vector3, size: Vector3 }
 local KIT: { [string]: KitDef } = {
 	Plate = {
-		mesh = "rbxassetid://99243842144045",
-		color = "rbxassetid://133888119669486",
-		center = Vector3.new(0, 0.0387, -0.19),
-		size = Vector3.new(1.42, 1.1682, 1.38),
+		mesh = "rbxassetid://96805778976413",
+		color = "rbxassetid://127884894940237",
+		center = Vector3.new(0, 0.0682, -0.25),
+		size = Vector3.new(1.52, 1.2276, 1.5),
 	},
 	Blade = {
-		mesh = "rbxassetid://111883253789186",
-		color = "rbxassetid://138694994223917",
-		center = Vector3.new(-0.38059, 0, -0.73549),
-		size = Vector3.new(1.06118, 0.16825, 2.42902),
+		mesh = "rbxassetid://120591758958123",
+		color = "rbxassetid://80215007833977",
+		center = Vector3.new(-0.43445, 0, -0.59294),
+		size = Vector3.new(1.16889, 0.29827, 1.71412),
 	},
 	Spike = {
-		mesh = "rbxassetid://81877826846976",
-		color = "rbxassetid://92519941088773",
-		center = Vector3.new(-0.2225, 0, -0.40367),
-		size = Vector3.new(0.645, 0.17797, 1.39266),
+		mesh = "rbxassetid://132538765439512",
+		color = "rbxassetid://121439899470985",
+		center = Vector3.new(-0.30384, 0, -0.4),
+		size = Vector3.new(0.80767, 0.25889, 1.2),
 	},
 	Spear = {
-		mesh = "rbxassetid://134534168761166",
-		color = "rbxassetid://115612040983993",
-		center = Vector3.new(0, 0, 1.6),
-		size = Vector3.new(1.30226, 0.44, 3.2),
+		mesh = "rbxassetid://97961285163559",
+		color = "rbxassetid://113410505288979",
+		center = Vector3.new(0, 0.02284, 0.91),
+		size = Vector3.new(1.04, 0.90925, 2.18),
+	},
+	Seam = { -- dark crack network over the glowing joint (no texture)
+		mesh = "rbxassetid://91394067676306",
+		color = "",
+		center = Vector3.new(0.00256, -0.00052, 0),
+		size = Vector3.new(1.03387, 0.93022, 0.72),
 	},
 }
 
@@ -120,43 +125,46 @@ type TailDef = {
 }
 
 local TAIL_DEFS: { TailDef } = {
-	{ -- main tail: rears behind the back, spear hangs over the right shoulder
+	{ -- main tail: arches high over the right shoulder and comes down in
+		-- front, the spearhead pointing at the ground beside the right knee
 		segs = 7,
-		spacing = 1.36,
-		width = 1.8,
+		spacing = 1.95,
+		width = 2.3,
 		anchor = Vector3.new(0.28, 0.15, 0.25),
-		c1 = Vector3.new(0.3, 1.2, 3.2),
-		c2 = Vector3.new(1.8, 8.0, 2.6),
-		rest = Vector3.new(2.3, 7.2, -2.4),
+		c1 = Vector3.new(0.6, 4.5, 3.4),
+		c2 = Vector3.new(4.4, 8.4, -1.8),
+		rest = Vector3.new(3.4, 2.6, -3.4),
 		side = "R",
 		seed = "arch",
-		sway = Vector3.new(0.5, 0.28, 0.32),
+		sway = Vector3.new(0.35, 0.25, 0.3),
 		phase = 0,
 	},
-	{ -- second tail: wraps around the left side to the front at waist height
-		segs = 6,
-		spacing = 1.3,
-		width = 1.62,
+	{ -- second tail: sweeps out round the left side and curls up past the
+		-- head, spear pointing at the sky
+		segs = 7,
+		spacing = 1.7,
+		width = 1.95,
 		anchor = Vector3.new(-0.28, 0.15, 0.25),
-		c1 = Vector3.new(-2.0, 0.2, 3.2),
-		c2 = Vector3.new(-5.0, 1.0, -0.5),
-		rest = Vector3.new(-2.2, 2.0, -3.8),
+		c1 = Vector3.new(-2.8, 0.5, 3.0),
+		c2 = Vector3.new(-6.0, 4.0, -3.0),
+		rest = Vector3.new(-2.8, 7.0, -1.0),
 		side = "L",
 		seed = "up",
-		sway = Vector3.new(0.3, 0.35, 0.25),
+		sway = Vector3.new(0.3, 0.3, 0.25),
 		phase = 2.1,
 	},
-	{ -- third tail: sweeps low around the right leg, spear near the ground
-		segs = 6,
-		spacing = 1.3,
-		width = 1.5,
+	{ -- third tail: a low loop round the right leg that crosses in front of
+		-- the shins, spear pointing left
+		segs = 7,
+		spacing = 1.8,
+		width = 1.85,
 		anchor = Vector3.new(0, -0.1, 0.3),
-		c1 = Vector3.new(1.5, -1.0, 3.2),
-		c2 = Vector3.new(4.6, -2.6, 0.5),
-		rest = Vector3.new(2.0, -2.5, -3.6),
+		c1 = Vector3.new(2.8, -1.6, 3.0),
+		c2 = Vector3.new(5.2, -2.4, -4.6),
+		rest = Vector3.new(-2.8, -1.6, -5.0),
 		side = nil,
 		seed = "up",
-		sway = Vector3.new(0.35, 0.12, 0.3),
+		sway = Vector3.new(0.3, 0.1, 0.25),
 		phase = 4.4,
 	},
 }
@@ -165,7 +173,8 @@ local TAIL_DEFS: { TailDef } = {
 type Seg = {
 	core: BasePart,
 	plate: BasePart,
-	blades: { [number]: BasePart }, -- [1] right, [2] left; segments alternate sides
+	blades: { BasePart }, -- [1] right, [2] left
+	shell: BasePart, -- dark cracks over the glowing joint
 	spike: BasePart?,
 	crack: BasePart?,
 }
@@ -176,7 +185,7 @@ type Tail = {
 	def: TailDef,
 	nodes: number,
 	segs: { Seg },
-	spear: { BasePart }, -- seam, head
+	spear: { BasePart }, -- seam, head, seam cracks
 	wound: BasePart,
 	pos: { Vector3 },
 	prev: { Vector3 },
@@ -386,7 +395,7 @@ end
 --- Barrel width along the tail (u: 0 = root, 1 = spear): narrow where it leaves
 --- the wound, heaviest through the first third, tapering toward the spear.
 local function widthAt(u: number): number
-	return 0.6 + 0.4 * smooth(u / 0.22) - 0.3 * smooth((u - 0.45) / 0.55)
+	return 0.72 + 0.28 * smooth(u / 0.3) - 0.06 * smooth((u - 0.8) / 0.2)
 end
 
 -- ------------------------------------------------------------------ build
@@ -397,10 +406,8 @@ local function buildTail(def: TailDef, index: number, folder: Model): Tail
 		local seg: Seg = {
 			core = glow("Seam" .. tag, SEAM, folder),
 			plate = kitPart("Plate" .. tag, "Plate", folder),
-			-- one scythe per segment, alternating sides, so they stand apart
-			blades = if i % 2 == 1
-				then { [1] = kitPart("BladeR" .. tag, "Blade", folder) }
-				else { [2] = kitPart("BladeL" .. tag, "Blade", folder) },
+			blades = { kitPart("BladeR" .. tag, "Blade", folder), kitPart("BladeL" .. tag, "Blade", folder) },
+			shell = kitPart("SeamCracks" .. tag, "Seam", folder),
 			spike = if i % 2 == 1 then kitPart("Spike" .. tag, "Spike", folder) else nil,
 			crack = nil,
 		}
@@ -412,6 +419,7 @@ local function buildTail(def: TailDef, index: number, folder: Model): Tail
 	local spear = {
 		glow("SpearSeam" .. index, SEAM, folder),
 		kitPart("Spear" .. index, "Spear", folder),
+		kitPart("SpearCracks" .. index, "Seam", folder),
 	}
 	local nodes = def.segs + 2
 	return {
@@ -597,7 +605,11 @@ local function updateTail(
 	-- wind-up coils the tail a little, contact releases it a touch long (a whip)
 	local coilTarget = if windup then 1 elseif path then -0.6 else 0
 	tail.coil += (coilTarget - tail.coil) * ease(if windup then 10 else 7, dt)
-	local spacing = math.max(def.spacing * (1 - 0.1 * tail.coil), reach * 1.03 / (nodes - 1)) * (0.15 + 0.85 * g)
+	-- a strike path is shorter than the resting coil: the plates telescope
+	-- (shorter spacing) rather than the chain folding up into kinks
+	local tight = math.clamp(reach * 1.2 / (nodes - 1), def.spacing * 0.62, def.spacing)
+	local natural = def.spacing + (tight - def.spacing) * tsb
+	local spacing = math.max(natural * (1 - 0.1 * tail.coil), reach * 1.03 / (nodes - 1)) * (0.15 + 0.85 * g)
 	for _ = 1, 4 do
 		for i = 2, nodes do
 			local a, b = pos[i - 1], pos[i]
@@ -651,62 +663,64 @@ local function updateTail(
 		local B = T:Cross(N)
 		local u = (n - 1) / (nodes - 1)
 		local w = W * widthAt(u)
-		-- glowing flesh in the joint behind this plate: a short wide disc, so it
-		-- shows as a band through the jagged rear flanges, never as a ball
-		put(seg.core, P - T * (spacing * 0.5), T, N, Vector3.new(w * 0.86, w * 0.78, spacing * 0.34))
-		-- the armour plate: tapering sleeve, flanged rear edge overlapping the
-		-- plate behind it, a sliver of glowing flesh before the next one
+		-- glowing flesh in the joint behind this plate, with a dark crack
+		-- network over it; the plate's pointed rear lips sweep back across it so
+		-- the glow shows as jagged V-shaped notches
+		local J = P - T * (spacing * 0.5)
+		put(seg.core, J, T, N, Vector3.new(w * 0.8, w * 0.72, spacing * 0.3))
+		putKit(seg.shell, J, B, T, Vector3.new(w * 0.81, spacing * 0.3, w * 0.81))
+		-- the armour plate: a long sleeve with a raised centre ridge
 		putKit(seg.plate, P, B, T, Vector3.new(w, spacing * 0.9, w))
 		if seg.crack then
 			-- a glowing vein crack running diagonally over the plate
 			local dir = (T + B * 0.55).Unit
-			put(seg.crack, P + N * (w * 0.47) + B * (w * 0.08), dir, N, Vector3.new(0.09 * gw, 0.06 * gw, spacing * 0.6))
+			put(seg.crack, P + N * (w * 0.47) + B * (w * 0.08), dir, N, Vector3.new(0.09 * gw, 0.06 * gw, spacing * 0.5))
 		end
 
-		-- scythe blade: a short neck out of the plate, a pointed heel, then a
-		-- long narrow concave crescent running back toward the root. One
-		-- per segment on alternating sides, each with its own fixed size, lift
-		-- and rake, so they never line up like a row of legs. A left blade is
-		-- the right one turned about T (it is symmetric through its thickness,
-		-- so that is a true mirror).
-		local bs = W * (0.7 + 0.5 * math.sin(math.pi * math.clamp(u * 1.15, 0, 1))) -- biggest mid-tail
+		-- a pair of chunky hooked talons out of the plate's flanks, each with
+		-- its own fixed size and angle so the rows never read as legs. A left
+		-- talon is the right one turned about T (it is symmetric through its
+		-- thickness, so that is a true mirror).
 		for side = 0, 1 do
 			local blade = seg.blades[side + 1]
-			if not blade then
-				continue
-			end
 			local s = if side == 0 then 1 else -1
 			local L = B * s
 			local j = ((i * 7 + side * 3 + #tail.segs * 5) % 5) / 4 - 0.5 -- fixed -0.5..0.5
-			local sb = bs * 1.1 * (1 + 0.2 * j)
+			local sb = w * (0.62 + 0.14 * j)
 			local ph = (rig.wavePhase + WAVE_LAG * (nodes - n) + side * 0.5) * math.pi * 2
 			local sw = math.sin(ph) * rig.waveAmp - 0.3 * tsb -- fold back in a lunge
-			local base = P + L * (w * 0.3) + N * (w * (0.1 + 0.06 * j))
-			-- neck straight out and up, raked forward so the crescent swings clear
-			-- of the plates behind instead of lying along them
-			local out = L + N * (0.45 + 0.25 * j) + T * (0.3 - 0.15 * j + sw)
+			local base = P + L * (w * 0.4) + N * (w * (0.06 + 0.05 * j)) - T * (spacing * 0.05)
+			local out = L + N * (0.3 + 0.25 * j) + T * (0.2 - 0.12 * j + sw)
 			putKit(blade, base, out, T, Vector3.new(sb, sb, sb))
 		end
 		-- hooked dorsal spike on every other segment
 		local spike = seg.spike
 		if spike then
-			local base = P + N * (w * 0.4) - T * (spacing * 0.08)
-			local ss = 0.85 * bs
-			putKit(spike, base, N * 0.9 - T * 0.25, T, Vector3.new(ss, ss, ss))
+			local base = P + N * (w * 0.46) - T * (spacing * 0.05)
+			local ss = 0.55 * w
+			putKit(spike, base, N * 0.9 - T * 0.2, T, Vector3.new(ss, ss, ss))
 		end
 	end
 
 	-- 6. spearhead --------------------------------------------------------------
 	do
-		local P, T, N = pos[nodes], tangents[nodes], tail.dorsal[nodes]
+		-- the head follows the last plate's line halfway, so the collar joint
+		-- never gapes open on a tight bend
+		local P, N = pos[nodes], tail.dorsal[nodes]
+		local T = (tangents[nodes] + tangents[nodes - 1]).Unit
+		N = (N - T * N:Dot(T)).Unit
 		local B = T:Cross(N)
 		local w = W * widthAt(1)
 		local sp = tail.spear
-		put(sp[1], P - T * (spacing * 0.45), T, N, Vector3.new(w * 0.8, w * 0.72, spacing * 0.32))
-		-- leaf head: socket just behind the last node, needle at the strike point
-		local sx = w * 1.1
-		putKit(sp[2], P - T * (0.35 * gw), B, T, Vector3.new(sx, 0.64 * gw, sx))
-		tail.tipPos = P + T * (SPEAR_REACH * gw)
+		local J = P - T * (spacing * 0.5)
+		-- a narrower band than the body joints: it sits inside the collar lips
+		put(sp[1], J, T, N, Vector3.new(w * 0.66, w * 0.6, spacing * 0.3))
+		putKit(sp[3], J, B, T, Vector3.new(w * 0.67, spacing * 0.3, w * 0.67))
+		-- fang head, as wide as the body at its collar and two plates long
+		local sx = w * 1.05
+		local back = spacing * 0.55
+		putKit(sp[2], P - T * back, B, T, Vector3.new(sx, sx, sx))
+		tail.tipPos = P + T * (2 * sx - back)
 	end
 
 	-- 7. the wound this tail tears out of
