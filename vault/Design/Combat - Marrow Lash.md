@@ -441,3 +441,19 @@ Still different from the reference: the core has no gradient or fine cracks yet;
 ![[kagune_myriad_v5b_side.jpg]]
 ![[kagune_myriad_v5b_windup.jpg]]
 ![[kagune_myriad_v5b_night.jpg]]
+
+#### v5c: cracks, crisp night lines, sharper armour
+
+- **Fine cracks in the red:** each core link wears a thin dark crack shell (the `Seam` kit piece, sleeved just outside the link), so every gap shows red flesh broken by black crack lines instead of flat red.
+- **Crisp night lines:** the core switches to a darker red (112, 8, 20) at night (ClockTime 18 to 6.3). Neon blooms with brightness, so the darker red keeps each gap a sharp line instead of a soft glow.
+- **Plates:** stronger dorsal ridge, a bigger pointed lip on top that overhangs the next plate, and long glossy streaks baked into the colour map (wide wave bands, sharpened, along the plate length).
+- **Spearhead:** same stronger ridge and long streaks; still sits snug on its last plate.
+- New kit assets: plate mesh 126674256551180 (maps 133139725929355 / 107064692420458 / 119757664600794, cracked colour 102149631988885), spear mesh 80344690266316 (maps 79294393001264 / 76333879104523 / 92195875617378).
+
+Checked from the front, the gameplay camera, the side (spearhead), wind-up and at night: no discs or balls, the spearhead is snug, gaps stay narrow red lines with cracks.
+
+![[kagune_myriad_v5c_front.jpg]]
+![[kagune_myriad_v5c_gameplay.jpg]]
+![[kagune_myriad_v5c_spear.jpg]]
+![[kagune_myriad_v5c_windup.jpg]]
+![[kagune_myriad_v5c_night.jpg]]

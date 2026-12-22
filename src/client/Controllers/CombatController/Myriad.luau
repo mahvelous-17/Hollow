@@ -36,6 +36,7 @@
 ]]
 
 local CollectionService = game:GetService("CollectionService")
+local Lighting = game:GetService("Lighting")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
@@ -74,16 +75,16 @@ local KIT_TINT = Color3.fromRGB(62, 13, 40) -- FileMesh fallback only
 type KitDef = { mesh: string, color: string, center: Vector3, size: Vector3 }
 local KIT: { [string]: KitDef } = {
 	Plate = {
-		mesh = "rbxassetid://87439229245173",
-		color = "rbxassetid://98461755309976",
-		center = Vector3.new(0, 0.0616, -0.25),
-		size = Vector3.new(1.16, 1.1528, 1.5),
+		mesh = "rbxassetid://126674256551180",
+		color = "rbxassetid://133139725929355",
+		center = Vector3.new(0, 0.0965, -0.344),
+		size = Vector3.new(1.16, 1.2232, 1.6875),
 	},
 	PlateCracked = { -- same plate, denser dark-red cracking for the far lengths
-		mesh = "rbxassetid://87439229245173",
-		color = "rbxassetid://130180251816233",
-		center = Vector3.new(0, 0.0616, -0.25),
-		size = Vector3.new(1.16, 1.1528, 1.5),
+		mesh = "rbxassetid://126674256551180",
+		color = "rbxassetid://102149631988885",
+		center = Vector3.new(0, 0.0965, -0.344),
+		size = Vector3.new(1.16, 1.2232, 1.6875),
 	},
 	Blade = {
 		mesh = "rbxassetid://136788965796681",
@@ -98,10 +99,17 @@ local KIT: { [string]: KitDef } = {
 		size = Vector3.new(0.72, 0.25889, 1.3),
 	},
 	Spear = {
-		mesh = "rbxassetid://70494345308429",
-		color = "rbxassetid://128174222882985",
-		center = Vector3.new(0, 0.02284, 0.85),
-		size = Vector3.new(1.04, 0.90925, 2.3),
+		mesh = "rbxassetid://80344690266316",
+		color = "rbxassetid://79294393001264",
+		center = Vector3.new(0, 0.0425, 0.85),
+		size = Vector3.new(1.04, 0.94878, 2.3),
+	},
+	-- a thin dark crack shell, sleeved over each core link (no colour map)
+	Seam = {
+		mesh = "rbxassetid://90846702400477",
+		color = "",
+		center = Vector3.new(-0.00195, 0, 0),
+		size = Vector3.new(1.04008, 1.04399, 1),
 	},
 }
 
@@ -192,6 +200,8 @@ type Tail = {
 	-- shows the same bending red tube and never the end of a separate piece
 	coreLinks: { Part },
 	coreBalls: { Part },
+	coreCracks: { BasePart },
+	coreNight: boolean?,
 	wound: BasePart,
 	pos: { Vector3 },
 	prev: { Vector3 },
@@ -335,6 +345,9 @@ end
 --- One piece of the flesh core: red by day (shaded by the plate rims, so a
 --- gap is brightest in its middle), Neon at night via HollowDayNight.
 local CORE = Color3.fromRGB(168, 16, 30)
+-- Neon blooms with brightness: a darker red at night keeps each gap a crisp line
+local CORE_NIGHT = Color3.fromRGB(112, 8, 20)
+local isNight = false
 local CORE_SUB = 3 -- core pieces per node interval
 local function corePart(name: string, shape: Enum.PartType, parent: Instance): Part
 	local p = Instance.new("Part")
@@ -450,11 +463,13 @@ local function buildTail(def: TailDef, index: number, folder: Model): Tail
 	local nodes = def.segs + 2
 	local links: { Part } = {}
 	local balls: { Part } = {}
+	local cracks: { BasePart } = {}
 	local samples = (nodes - 1) * CORE_SUB + 1
 	for k = 1, samples do
 		balls[k] = corePart("CoreJoint" .. index .. "_" .. k, Enum.PartType.Ball, folder)
 		if k < samples then
 			links[k] = corePart("Core" .. index .. "_" .. k, Enum.PartType.Cylinder, folder)
+			cracks[k] = kitPart("CoreCracks" .. index .. "_" .. k, "Seam", folder)
 		end
 	end
 	return {
@@ -464,6 +479,8 @@ local function buildTail(def: TailDef, index: number, folder: Model): Tail
 		spear = kitPart("Spear" .. index, "Spear", folder),
 		coreLinks = links,
 		coreBalls = balls,
+		coreCracks = cracks,
+		coreNight = nil,
 		wound = glow("Wound" .. index, SEAM, folder),
 		pos = table.create(nodes, Vector3.zero),
 		prev = table.create(nodes, Vector3.zero),
@@ -769,7 +786,17 @@ local function updateTail(
 	-- 7. the flesh core: a Catmull-Rom curve through every node, from inside
 	-- the wound to just inside the spear collar
 	do
-		local links, balls = tail.coreLinks, tail.coreBalls
+		local links, balls, cracks = tail.coreLinks, tail.coreBalls, tail.coreCracks
+		if tail.coreNight ~= isNight then
+			tail.coreNight = isNight
+			local c = if isNight then CORE_NIGHT else CORE
+			for _, b in balls do
+				b.Color = c
+			end
+			for _, l in links do
+				l.Color = c
+			end
+		end
 		local k = 0
 		local prevQ: Vector3? = nil
 		local prevR = 0
@@ -809,6 +836,8 @@ local function updateTail(
 					y = if y.Magnitude > 1e-3 then y.Unit else x:Cross(Vector3.zAxis).Unit
 					table.insert(bulkParts, link)
 					table.insert(bulkCFrames, CFrame.fromMatrix((q + prevQ) * 0.5, x, y))
+					-- fine dark cracks over the red, just proud of the link
+					putKit(cracks[k - 1], (q + prevQ) * 0.5, y, x, Vector3.new(2 * rr, math.max(len, 0.01) * 1.02, 2 * rr))
 				end
 				prevQ = q
 				prevR = r
@@ -838,6 +867,8 @@ local lastDt = 1 / 60
 local function step()
 	local clock = os.clock()
 	local dt = math.clamp(clock - lastClock, 1 / 240, 1 / 15)
+	local ct = Lighting.ClockTime
+	isNight = ct >= 18 or ct < 6.3
 	lastClock = clock
 	dtRatio = math.clamp(dt / lastDt, 0.8, 1.25)
 	lastDt = dt

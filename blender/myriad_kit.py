@@ -98,7 +98,7 @@ def build_plate():
     rings_out, rings_in, hi = [], [], []
     # one main point over the spine, a low one under the belly; the rest of
     # the rim is a clean flare
-    LIPS = ((math.pi / 2, 1.0, 0.55), (3 * math.pi / 2, 0.35, 0.5))
+    LIPS = ((math.pi / 2, 1.25, 0.45), (3 * math.pi / 2, 0.35, 0.5))
 
     def crown(th):
         k = 0.0
@@ -117,15 +117,15 @@ def build_plate():
             th = 2 * math.pi * ai / A
             ck = crown(th)
             rear = smooth(1 - t / 0.32)
-            ridge = math.exp(-(ang(th, math.pi / 2) / 0.11) ** 2)
+            ridge = math.exp(-(ang(th, math.pi / 2) / 0.085) ** 2)
             r = 0.47 - 0.05 * t
             r += 0.08 * rear ** 1.4 + 0.1 * ck * rear ** 1.6    # flared rim + the point lifts
             r += 0.025 * math.sin(math.pi * t)                  # belly
-            r += 0.075 * ridge * (0.4 + 0.6 * (1 - t))          # raised centre ridge
+            r += 0.13 * ridge * (0.5 + 0.5 * (1 - t))           # raised centre ridge
             r += 0.03 * math.exp(-(ang(th, 0) / 0.1) ** 2) + 0.03 * math.exp(-(ang(th, math.pi) / 0.1) ** 2)  # side keels
             r += 0.03 * math.exp(-((t - 0.92) / 0.04) ** 2)     # front lip
             r -= 0.06 * smooth((t - 0.965) / 0.035)             # lip rolls in
-            y = -0.5 + t - 0.5 * ck * (1 - t) ** 6               # lips sweep back past the rim
+            y = -0.5 + t - 0.55 * ck * (1 - t) ** 6               # lips sweep back over the gap
             ring_o.append((math.cos(th) * r, y, math.sin(th) * r * flat))
             ri = r - 0.04
             ring_i.append((math.cos(th) * ri, y + 0.01 * (1 - t), math.sin(th) * ri * flat))
@@ -456,9 +456,9 @@ def build_spear():
             a = 2 * math.pi * c / C
             ca, sa = math.cos(a), math.sin(a)
             dr = math.atan2(math.sin(a - math.pi / 2), math.cos(a - math.pi / 2))
-            ridge = math.exp(-(dr / 0.16) ** 2)
+            ridge = math.exp(-(dr / 0.12) ** 2)
             pts = max(0.0, 1 - abs(dr) / 0.55) ** 1.3  # one point over the spine
-            rr = r * (1 + 0.08 * lip + 0.08 * pts * lip) + 0.07 * ridge * r / 0.5 * (1 - u) ** 0.5
+            rr = r * (1 + 0.08 * lip + 0.08 * pts * lip) + 0.12 * ridge * r / 0.5 * (1 - u) ** 0.5
             px = math.copysign(abs(ca) ** 0.75, ca) * rr
             pz = math.copysign(abs(sa) ** 1.1, sa) * rr * 0.82
             ring.append((px, y - 0.3 * pts * lip, pz + bend))
@@ -536,7 +536,7 @@ BAKE = "--nobake" not in sys.argv
 TEX = {"MyriadPlate": 1024, "MyriadSpear": 1024, "MyriadBlade": 1024, "MyriadSpike": 512}
 
 
-def nodes_material(name, veins, streaks, rough=(0.2, 0.45), tone=((0.022, 0.004, 0.02), (0.085, 0.016, 0.065)),
+def nodes_material(name, veins, streaks, shine=None, rough=(0.2, 0.45), tone=((0.022, 0.004, 0.02), (0.085, 0.016, 0.065)),
                    hi=None):
     m = bpy.data.materials.new(name)
     m.use_nodes = True
@@ -597,6 +597,20 @@ def nodes_material(name, veins, streaks, rough=(0.2, 0.45), tone=((0.022, 0.004,
         Lk.new(base, mix.inputs["A"])
         base = mix.outputs["Result"]
         height = wave.outputs["Fac"]
+    if shine is not None:
+        # long, thin light streaks running down the length (anime-style sheen)
+        sw = N.new("ShaderNodeTexWave"); sw.wave_type = "BANDS"; sw.bands_direction = "X"
+        sw.inputs["Scale"].default_value = 1.1
+        sw.inputs["Distortion"].default_value = 0.8
+        sw.inputs["Detail"].default_value = 1.0
+        Lk.new(tc.outputs["Object"], sw.inputs["Vector"])
+        sp = N.new("ShaderNodeMath"); sp.operation = "POWER"; sp.inputs[1].default_value = 24.0
+        Lk.new(sw.outputs["Fac"], sp.inputs[0])
+        mixs = N.new("ShaderNodeMix"); mixs.data_type = "RGBA"
+        mixs.inputs["B"].default_value = (*shine, 1)
+        Lk.new(sp.outputs["Value"], mixs.inputs["Factor"])
+        Lk.new(base, mixs.inputs["A"])
+        base = mixs.outputs["Result"]
     if hi is not None:
         at = N.new("ShaderNodeAttribute"); at.attribute_name = "hi"
         mixh = N.new("ShaderNodeMix"); mixh.data_type = "RGBA"
@@ -671,10 +685,10 @@ def bake_piece(ob, size, out_dir, kinds=("color", "normal", "rough"), suffix="")
 if BAKE:
     looks = {
         # clean glossy plum armour (front lengths): a few faint dark-red cracks
-        "MyriadPlate": nodes_material("ArmorBake", veins=(0.66, 0.72, (0.16, 0.006, 0.02), 0.018), streaks=False,
+        "MyriadPlate": nodes_material("ArmorBake", veins=(0.66, 0.72, (0.16, 0.006, 0.02), 0.018), streaks=False, shine=(0.3, 0.16, 0.3),
                                       rough=(0.05, 0.16), tone=((0.022, 0.005, 0.02), (0.12, 0.032, 0.095)),
                                       hi=(0.32, 0.13, 0.26)),
-        "MyriadSpear": nodes_material("SpearBake", veins=(0.68, 0.74, (0.16, 0.006, 0.02), 0.016), streaks=False,
+        "MyriadSpear": nodes_material("SpearBake", veins=(0.68, 0.74, (0.16, 0.006, 0.02), 0.016), streaks=False, shine=(0.34, 0.18, 0.34),
                                       rough=(0.04, 0.14), tone=((0.026, 0.006, 0.024), (0.14, 0.036, 0.11)),
                                       hi=(0.36, 0.15, 0.3)),
         # near-black talons with a thin pale violet edge light
@@ -688,7 +702,7 @@ if BAKE:
         ob.data.materials.append(looks[ob.name])
         bake_piece(ob, TEX[ob.name], OUT)
     # the far lengths of each tail: same plate, a denser dark-red cracking
-    cracked = nodes_material("ArmorCrackedBake", veins=(0.47, 0.58, (0.24, 0.007, 0.025), 0.026), streaks=False,
+    cracked = nodes_material("ArmorCrackedBake", veins=(0.47, 0.58, (0.24, 0.007, 0.025), 0.026), streaks=False, shine=(0.26, 0.13, 0.24),
                              rough=(0.08, 0.22), tone=((0.018, 0.004, 0.016), (0.1, 0.026, 0.08)),
                              hi=(0.26, 0.1, 0.2))
     plate.data.materials.clear()
