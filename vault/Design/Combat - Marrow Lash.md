@@ -332,3 +332,11 @@ Aaron asked for real Blender models instead of Roblox shapes. Before this, Blend
 - **Axes:** Roblox imports each piece turned 180° about Y, so the MeshPart frame is X = -right, Y = up, Z = forward. `putKit` takes the Blender origin, right and forward vectors and a per-axis scale, and handles the bounding-box centre offset.
 - **Unchanged:** the motion (Verlet chains, transport frames, ripple), the glowing seams and cracks (still `HollowNeon`), the strike paths and the G switch.
 - **Measured idle jerk:** spear p90 0.001 / max 0.004, blade p90 0.001 / max 0.016 (one frame hitch).
+
+#### v3b: hooked thorn claws
+
+Aaron wanted the blades hooked, not evenly curved. The blade, dorsal spike and spear barbs are now `build_thorn` pieces: a thick, broad base sticks out of the plate, bends sharply at about 30 % of the length (about 100°), then runs back toward the root as a long needle with a slight outward flick. The base is placed tilted forward so the needle angles away from the body instead of lying flat on it.
+
+![[kagune_myriad_v3b_day.jpg]]
+![[kagune_myriad_v3b_claws.jpg]]
+![[kagune_myriad_v3b_night.jpg]]

@@ -197,6 +197,54 @@ def build_sickle(name, length, width, thick, hook, sweep, spine=0.35, root_r=Non
     return make_mesh(name, verts, faces, auto_smooth_deg=60)
 
 
+def build_thorn(name, length, base_w, thick, bend, knee=0.3, knee_w=0.07,
+                tilt=0.2, flick=0.12, S=72, C=22):
+    """A thorn / scythe claw in the XY plane (Z is its thin axis). It grows out
+    of the origin along +X from a broad, thick base, bends sharply at `knee`
+    (fraction of the length) by `bend` radians toward -Y, then runs out into a
+    long, needle-sharp point with a slight outward flick. Lens cross-section:
+    a rounded outer spine and a crisp inner cutting edge."""
+    pts, tans = [], []
+    x = y = 0.0
+    step = length / S
+    for s in range(S + 1):
+        u = s / S
+        # angle: slight forward tilt, a sharp knee, a small outward flick at the tip
+        ang = tilt - bend * smooth((u - knee + knee_w) / (2 * knee_w)) + flick * smooth((u - 0.7) / 0.3)
+        pts.append((x, y))
+        tans.append((math.cos(ang), math.sin(ang)))
+        x += math.cos(ang) * step
+        y += math.sin(ang) * step
+    rings = []
+    for s, ((px, py), (tx, ty)) in enumerate(zip(pts, tans)):
+        u = s / S
+        nx, ny = -ty, tx  # +n is the outer (convex) side
+        # broad root that narrows to the knee, then a long concave taper
+        if u < knee:
+            k = u / knee
+            w = base_w * (1 - 0.5 * k ** 0.8)
+            th = thick * (1 - 0.35 * k)
+        else:
+            v = (u - knee) / (1 - knee)
+            w = base_w * 0.5 * (1 - v) ** 1.35
+            th = thick * 0.65 * (1 - v) ** 1.1
+        w = max(w, 0.003)
+        th = max(th, 0.003)
+        # shift the width toward the outer side so the inner edge stays crisp
+        shift = 0.18 * w
+        ring = []
+        for c in range(C):
+            a = 2 * math.pi * c / C
+            ca, sa = math.cos(a), math.sin(a)
+            ox = ca * w * 0.5 + shift
+            lens = (1 - ca * ca) ** 0.5 if ca > 0 else (1 - abs(ca)) ** 1.15
+            oz = sa * th * 0.5 * lens
+            ring.append((px + nx * ox, py + ny * ox, oz))
+        rings.append(ring)
+    verts, faces = loft(rings, closed_start=True, closed_end=True)
+    return make_mesh(name, verts, faces, auto_smooth_deg=50)
+
+
 # ------------------------------------------------------------------ spear
 def build_spear():
     """Leaf spearhead along +Y from y=0 (socket) to the needle tip, with a socket
@@ -227,7 +275,7 @@ def build_spear():
     spear = make_mesh("MyriadSpearBody", verts, faces, auto_smooth_deg=45)
     barbs = []
     for side in (1, -1):
-        b = build_sickle("barb", 0.7, 0.2, 0.07, 3.6, 1.4)
+        b = build_thorn("barb", 0.8, 0.24, 0.1, 1.6, knee=0.3, knee_w=0.05)
         # point outward then back: rotate so it starts sideways and sweeps to -Y
         b.location = (side * 0.3, 0.7, 0.0)
         if side < 0:
@@ -268,8 +316,8 @@ def material(name, rgb, rough):
 
 
 plate = build_plate()
-blade = build_sickle("MyriadBlade", 2.3, 0.62, 0.13, 5.0, 0.9, root_r=0.12)
-spike = build_sickle("MyriadSpike", 1.2, 0.34, 0.16, 3.4, 0.5, root_r=0.14, round_xs=True)
+blade = build_thorn("MyriadBlade", 2.2, 0.56, 0.24, 1.75, knee=0.3, knee_w=0.05)
+spike = build_thorn("MyriadSpike", 1.2, 0.5, 0.22, 1.5, knee=0.34, tilt=0.1, flick=0.08)
 spear = build_spear()
 
 ARMOR = material("Armor", (0.06, 0.012, 0.04), 0.32)

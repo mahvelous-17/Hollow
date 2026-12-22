@@ -77,22 +77,22 @@ local KIT: { [string]: KitDef } = {
 		size = Vector3.new(1.42, 1.1682, 1.38),
 	},
 	Blade = {
-		mesh = "rbxassetid://76933130533341",
-		color = "rbxassetid://82956140334308",
-		center = Vector3.new(-0.76275, 0, -0.51584),
-		size = Vector3.new(1.5255, 0.2188, 1.53607),
+		mesh = "rbxassetid://112093200763984",
+		color = "rbxassetid://104909813737827",
+		center = Vector3.new(-0.39613, 0, -0.51985),
+		size = Vector3.new(0.94356, 0.23514, 1.78612),
 	},
 	Spike = {
-		mesh = "rbxassetid://73555102166680",
-		color = "rbxassetid://104961248130390",
-		center = Vector3.new(-0.48383, 0, -0.18819),
-		size = Vector3.new(0.96766, 0.2568, 0.66276),
+		mesh = "rbxassetid://111060982940318",
+		color = "rbxassetid://123554602682510",
+		center = Vector3.new(-0.27791, 0, -0.20189),
+		size = Vector3.new(0.62371, 0.21554, 1.08038),
 	},
 	Spear = {
-		mesh = "rbxassetid://105587878617020",
-		color = "rbxassetid://133503023575174",
+		mesh = "rbxassetid://126231725531272",
+		color = "rbxassetid://96280002459810",
 		center = Vector3.new(0, 0, 1.6),
-		size = Vector3.new(1.433, 0.44, 3.2),
+		size = Vector3.new(1.32082, 0.44, 3.2),
 	},
 }
 
@@ -662,25 +662,26 @@ local function updateTail(
 			put(seg.crack, P + N * (w * 0.47) + B * (w * 0.08), dir, N, Vector3.new(0.09 * gw, 0.06 * gw, spacing * 0.6))
 		end
 
-		-- hooked sickle blades, one each side, raked back toward the root and
-		-- rippling. The left blade is the right one turned about T (it is
-		-- symmetric through its thickness, so that is a true mirror).
+		-- hooked thorn claws, one each side: a thick base sticks out, bends
+		-- sharply and runs back toward the root as a long needle; rippling.
+		-- The left claw is the right one turned about T (it is symmetric
+		-- through its thickness, so that is a true mirror).
 		local bs = W * (0.7 + 0.5 * math.sin(math.pi * math.clamp(u * 1.15, 0, 1))) -- biggest mid-tail
-		local sb = 1.1 * bs
+		local sb = 1.25 * bs
 		for side = 0, 1 do
 			local s = if side == 0 then 1 else -1
 			local L = B * s
 			local ph = (rig.wavePhase + WAVE_LAG * (nodes - n) + side * 0.5) * math.pi * 2
 			local sw = math.sin(ph) * rig.waveAmp - 0.3 * tsb -- fold back in a lunge
 			local base = P + L * (w * 0.36) + N * (w * 0.06)
-			local out = L + N * 0.24 - T * (0.12 - sw)
+			local out = L + N * 0.3 + T * (0.35 + sw) -- tilted forward so the needle angles out
 			putKit(seg.blades[side + 1], base, out, T, Vector3.new(sb, sb, sb))
 		end
 		-- hooked dorsal spike on every other segment
 		local spike = seg.spike
 		if spike then
 			local base = P + N * (w * 0.4) - T * (spacing * 0.08)
-			local ss = 0.95 * bs
+			local ss = 1.1 * bs
 			putKit(spike, base, N * 0.9 - T * 0.25, T, Vector3.new(ss, ss, ss))
 		end
 	end
