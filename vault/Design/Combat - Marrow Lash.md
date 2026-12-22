@@ -427,3 +427,17 @@ Still different from the reference: on the outside of hard bends (seen from behi
 ![[kagune_myriad_v5_windup.jpg]]
 ![[kagune_myriad_v5_strike.jpg]]
 ![[kagune_myriad_v5_night.jpg]]
+
+#### v5b: bend limit
+
+- **Bend limit:** after the distance constraints, each link (from the second joint on; the root joint stays free) is turned back toward the one before it so no joint bends more than 36 degrees (`MAX_BEND`). Gaps on the outside of a bend stay narrow, which matters most from the normal gameplay camera behind the player.
+- **Core colour:** deeper red (168, 16, 30) so it reads as flesh rather than bright plastic by day.
+- The coils are a little more open now, because the tails can no longer fold as tightly.
+
+Still different from the reference: the core has no gradient or fine cracks yet; at night the Neon gaps bloom into soft glows; the plates and spearhead read smoother and plainer than the picture (ridge, gap lips and long highlight streaks).
+
+![[kagune_myriad_v5b_gameplay.jpg]]
+![[kagune_myriad_v5b_front.jpg]]
+![[kagune_myriad_v5b_side.jpg]]
+![[kagune_myriad_v5b_windup.jpg]]
+![[kagune_myriad_v5b_night.jpg]]

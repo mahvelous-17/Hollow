@@ -52,6 +52,10 @@ local GROW_TIME = 0.5
 local STRIKE_GROW_TIME = 0.16
 local RETRACT_TIME = 0.45
 local STRIKE_SCALE = 1.4
+-- most a tail may turn at one joint: past this the gap on the outside of the
+-- bend opens wide and the flesh core shows as a tube instead of a narrow line
+local MAX_BEND = math.rad(36)
+local COS_BEND, SIN_BEND = math.cos(MAX_BEND), math.sin(MAX_BEND)
 
 -- blade ripple: a slow retrograde wave, one master phase per rig
 local WAVE_LAG = 0.07
@@ -330,7 +334,7 @@ end
 
 --- One piece of the flesh core: red by day (shaded by the plate rims, so a
 --- gap is brightest in its middle), Neon at night via HollowDayNight.
-local CORE = Color3.fromRGB(214, 24, 40)
+local CORE = Color3.fromRGB(168, 16, 30)
 local CORE_SUB = 3 -- core pieces per node interval
 local function corePart(name: string, shape: Enum.PartType, parent: Instance): Part
 	local p = Instance.new("Part")
@@ -657,6 +661,23 @@ local function updateTail(
 				else
 					pos[i - 1] = a + corr * 0.5
 					pos[i] = b - corr * 0.5
+				end
+			end
+		end
+		-- bend limit: turn each link back toward the one before it (the root
+		-- joint, where the tail leaves the body, is left free)
+		for i = 4, nodes do
+			local d1 = pos[i - 1] - pos[i - 2]
+			local d2 = pos[i] - pos[i - 1]
+			local m1, m2 = d1.Magnitude, d2.Magnitude
+			if m1 > 1e-4 and m2 > 1e-4 then
+				local u1, u2 = d1 / m1, d2 / m2
+				if u1:Dot(u2) < COS_BEND then
+					local ax = u1:Cross(u2)
+					if ax.Magnitude > 1e-4 then
+						ax = ax.Unit
+						pos[i] = pos[i - 1] + (u1 * COS_BEND + ax:Cross(u1) * SIN_BEND) * m2
+					end
 				end
 			end
 		end
