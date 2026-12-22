@@ -9,13 +9,18 @@
 	the game's blood-and-bone palette.
 
 	Each tail segment:
-	  * a thick barrel of glossy dark armour (a full sleeve, not just a top
-	    plate) with a darker flared collar at its front edge;
-	  * raw flesh between the barrels that glows red (Neon at night through the
+	  * a sculpted armour plate (a tapering sleeve whose rear edge flares into
+	    a crown of swept-back flanges, with a dorsal keel);
+	  * raw flesh between the plates that glows red (Neon at night through the
 	    HollowNeon tag), plus glowing vein cracks on some plates;
-	  * a large curved, hooked blade on each side that sweeps back toward the
+	  * a large hooked sickle blade on each side that sweeps back toward the
 	    root, and a hooked dorsal spike on every other segment;
-	The tip is a long smooth spearhead with two back-hooked barbs.
+	The tip is a leaf spearhead with two back-hooked barbs.
+
+	The plate, blade, spike and spear are Blender meshes (blender/myriad_kit.py)
+	with baked colour, normal and roughness maps. Their MeshParts live in
+	ReplicatedStorage.Hollow.Combat.MyriadKit; if that folder is missing the
+	same meshes load as FileMesh parts with the colour map only.
 
 	Motion: each tail is a follow-the-leader Verlet chain. The spear tip is
 	driven to its target (idle pose, or the move's R / L strike path, shared with
@@ -24,8 +29,8 @@
 	walking adds no lag. The blades ripple in a slow head-to-root wave; every
 	rate is eased and nothing in the idle is random, so it never twitches.
 
-	Rendering: anchored sphere-mesh parts sized through SpecialMesh.Scale and
-	placed with one Workspace:BulkMoveTo per frame (no EditableMesh needed).
+	Rendering: anchored parts (kit MeshParts plus sphere-mesh glow parts) placed
+	with one Workspace:BulkMoveTo per frame; sizes change only while growing.
 
 	API mirrors Tendrils: init, setOut, hide, strike, freeze, tip.
 ]]
@@ -53,17 +58,43 @@ local WAVE_LAG = 0.07
 local WAVE_HZ_IDLE, WAVE_HZ_STRIKE = 0.45, 2.4
 local WAVE_AMP_IDLE, WAVE_AMP_STRIKE = 0.1, 0.22
 
--- palette: dark wine-violet armour, black blades, glowing blood in every seam
-local ARMOR = Color3.fromRGB(68, 14, 42)
-local ARMOR_ALT = Color3.fromRGB(54, 11, 34)
-local COLLAR = Color3.fromRGB(24, 5, 14)
-local BLADE_ROOT = Color3.fromRGB(48, 11, 32)
-local BLADE_TIP = Color3.fromRGB(12, 4, 8)
+-- glowing blood in every seam (the armour colours are baked into the kit maps)
 local SEAM = Color3.fromRGB(235, 28, 44)
 local CRACK = Color3.fromRGB(255, 48, 60)
-local SPEAR = Color3.fromRGB(62, 13, 40)
-local GLOSS = 0.08 -- glossy but low: higher mirrors the blue sky
-local BLADE_GLOSS = 0.06
+local KIT_TINT = Color3.fromRGB(62, 13, 40) -- FileMesh fallback only
+
+--[[ Blender kit (blender/myriad_kit.py, 1 unit = 1 stud). Each piece points
+	along Blender +Y, dorsal +Z, right +X. Roblox imports it turned 180 degrees
+	about Y, so a piece's MeshPart frame is (X = -right, Y = up, Z = forward).
+	center: bounding-box centre relative to the Blender origin (MeshPart space)
+	size:   bounding-box size at scale 1 ]]
+type KitDef = { mesh: string, color: string, center: Vector3, size: Vector3 }
+local KIT: { [string]: KitDef } = {
+	Plate = {
+		mesh = "rbxassetid://99243842144045",
+		color = "rbxassetid://133888119669486",
+		center = Vector3.new(0, 0.0387, -0.19),
+		size = Vector3.new(1.42, 1.1682, 1.38),
+	},
+	Blade = {
+		mesh = "rbxassetid://76933130533341",
+		color = "rbxassetid://82956140334308",
+		center = Vector3.new(-0.76275, 0, -0.51584),
+		size = Vector3.new(1.5255, 0.2188, 1.53607),
+	},
+	Spike = {
+		mesh = "rbxassetid://73555102166680",
+		color = "rbxassetid://104961248130390",
+		center = Vector3.new(-0.48383, 0, -0.18819),
+		size = Vector3.new(0.96766, 0.2568, 0.66276),
+	},
+	Spear = {
+		mesh = "rbxassetid://105587878617020",
+		color = "rbxassetid://133503023575174",
+		center = Vector3.new(0, 0, 1.6),
+		size = Vector3.new(1.433, 0.44, 3.2),
+	},
+}
 
 --[[ Tail layouts. Offsets:
 	anchor: in LowerTorso space (x right, y up, z back)
@@ -133,10 +164,9 @@ local TAIL_DEFS: { TailDef } = {
 -- ------------------------------------------------------------------ types
 type Seg = {
 	core: BasePart,
-	barrel: BasePart,
-	collar: BasePart,
-	blades: { BasePart }, -- [side*3 + j]: root, mid, hook for right then left
-	spike: { BasePart }?,
+	plate: BasePart,
+	blades: { BasePart }, -- right, left
+	spike: BasePart?,
 	crack: BasePart?,
 }
 
@@ -146,7 +176,7 @@ type Tail = {
 	def: TailDef,
 	nodes: number,
 	segs: { Seg },
-	spear: { BasePart }, -- seam, base, blade, needle, barb R, barb L
+	spear: { BasePart }, -- seam, head
 	wound: BasePart,
 	pos: { Vector3 },
 	prev: { Vector3 },
@@ -237,6 +267,56 @@ local function glow(name: string, color: Color3, parent: Instance): Part
 	return p
 end
 
+type KitState = { center: Vector3, size: Vector3, mesh: SpecialMesh?, scale: Vector3 }
+local kitState: { [BasePart]: KitState } = setmetatable({}, { __mode = "k" }) :: any
+local kitFolder: Instance? = nil
+local kitWarned = false
+
+--- A part showing one Blender kit piece. Clones the textured MeshPart template
+--- when it is there, otherwise falls back to a FileMesh with the colour map.
+local function kitPart(name: string, kind: string, parent: Instance): BasePart
+	local def = KIT[kind]
+	local folder = kitFolder
+	if not folder then
+		local combat = ReplicatedStorage:FindFirstChild("Hollow")
+		combat = combat and combat:FindFirstChild("Combat")
+		folder = combat and combat:FindFirstChild("MyriadKit")
+		kitFolder = folder
+	end
+	local tpl = folder and folder:FindFirstChild(kind)
+	local p: BasePart
+	local mesh: SpecialMesh? = nil
+	if tpl and tpl:IsA("MeshPart") then
+		p = tpl:Clone()
+	else
+		if not kitWarned then
+			kitWarned = true
+			warn("[Myriad] MyriadKit templates missing; using FileMesh fallback")
+		end
+		local q = Instance.new("Part")
+		q.Material = Enum.Material.SmoothPlastic
+		q.Color = KIT_TINT
+		q.Size = Vector3.one
+		q.Anchored = true
+		q.CanCollide = false
+		q.CanQuery = false
+		q.CanTouch = false
+		q.Massless = true
+		local m = Instance.new("SpecialMesh")
+		m.MeshType = Enum.MeshType.FileMesh
+		m.MeshId = def.mesh
+		m.TextureId = def.color
+		m.Scale = Vector3.new(0.01, 0.01, 0.01)
+		m.Parent = q
+		mesh = m
+		p = q
+	end
+	p.Name = name
+	kitState[p] = { center = def.center, size = def.size, mesh = mesh, scale = Vector3.zero }
+	p.Parent = parent
+	return p
+end
+
 local bulkParts: { BasePart } = {}
 local bulkCFrames: { CFrame } = {}
 
@@ -261,31 +341,28 @@ local function put(p: BasePart, at: Vector3, fwd: Vector3, up: Vector3, size: Ve
 	table.insert(bulkCFrames, CFrame.fromMatrix(at, x, y, z))
 end
 
---- Place a cylinder-mesh part (its axis is the part's X): centre, axis, up,
---- length along the axis, diameter along up, diameter across.
-local function putCyl(p: BasePart, at: Vector3, axis: Vector3, up: Vector3, length: number, dUp: number, dAcross: number)
-	local m = meshOf[p]
-	local size = Vector3.new(length, dUp, dAcross)
-	if m and (m.Scale - size).Magnitude > 1e-3 then
-		m.Scale = size
+--- Place a kit piece by its Blender origin. `right` is where the piece's +X
+--- goes, `fwd` where its +Y goes (made orthogonal to right); `scale` is per
+--- Blender axis (x = right, y = forward/length, z = up/thickness).
+local function putKit(p: BasePart, origin: Vector3, right: Vector3, fwd: Vector3, scale: Vector3)
+	local st = kitState[p]
+	local rx = right.Unit
+	local fy = fwd - rx * fwd:Dot(rx)
+	fy = if fy.Magnitude > 1e-4 then fy.Unit else rx:Cross(Vector3.yAxis).Unit
+	local up = rx:Cross(fy)
+	local s = Vector3.new(scale.X, scale.Z, scale.Y) -- into MeshPart axes
+	if (st.scale - s).Magnitude > 1e-3 then
+		st.scale = s
+		local m = st.mesh
+		if m then
+			m.Scale = s
+		else
+			p.Size = st.size * s
+		end
 	end
-	local y = up - axis * up:Dot(axis)
-	y = if y.Magnitude > 1e-4 then y.Unit else axis:Cross(Vector3.xAxis).Unit
+	local rot = CFrame.fromMatrix(Vector3.zero, -rx, up) -- Z comes out as fy
 	table.insert(bulkParts, p)
-	table.insert(bulkCFrames, CFrame.fromMatrix(at, axis, y, axis:Cross(y)))
-end
-
---- An ellipsoid stretched between two points (a blade or spike section).
---- `thick` is measured along `up`; `flat` > 1 widens it across, so with `up`
---- normal to the blade's plane it reads as a broad flat blade, not a rod.
-local function bone(p: BasePart, a: Vector3, b: Vector3, thick: number, up: Vector3, flat: number?)
-	local d = b - a
-	local len = d.Magnitude
-	if len < 1e-4 then
-		put(p, a, Vector3.zAxis, up, Vector3.new(0.01, 0.01, 0.01))
-		return
-	end
-	put(p, (a + b) * 0.5, d / len, up, Vector3.new(thick * (flat or 1), thick, len * 1.16 + thick * 0.25))
+	table.insert(bulkCFrames, rot + (origin + rot:VectorToWorldSpace(st.center * s)))
 end
 
 --- Rotate v by the rotation that takes unit vector a onto unit vector b
@@ -317,26 +394,16 @@ local function buildTail(def: TailDef, index: number, folder: Model): Tail
 	local segs: { Seg } = {}
 	for i = 1, def.segs do
 		local tag = index .. "_" .. i
-		local armor = if i % 2 == 0 then ARMOR_ALT else ARMOR
 		local seg: Seg = {
 			core = glow("Seam" .. tag, SEAM, folder),
-			barrel = blob("Barrel" .. tag, armor, folder, GLOSS, false, Enum.MeshType.Cylinder),
-			collar = blob("Collar" .. tag, COLLAR, folder, GLOSS * 0.6, true, Enum.MeshType.Cylinder),
-			blades = {},
-			spike = nil,
+			plate = kitPart("Plate" .. tag, "Plate", folder),
+			blades = {
+				kitPart("BladeR" .. tag, "Blade", folder),
+				kitPart("BladeL" .. tag, "Blade", folder),
+			},
+			spike = if i % 2 == 1 then kitPart("Spike" .. tag, "Spike", folder) else nil,
 			crack = nil,
 		}
-		for side = 0, 1 do
-			seg.blades[side * 3 + 1] = blob("BladeRoot" .. tag .. side, BLADE_ROOT, folder, BLADE_GLOSS, true)
-			seg.blades[side * 3 + 2] = blob("BladeMid" .. tag .. side, BLADE_ROOT:Lerp(BLADE_TIP, 0.55), folder, BLADE_GLOSS, true)
-			seg.blades[side * 3 + 3] = blob("BladeHook" .. tag .. side, BLADE_TIP, folder, BLADE_GLOSS, true)
-		end
-		if i % 2 == 1 then
-			seg.spike = {
-				blob("SpikeBase" .. tag, BLADE_ROOT, folder, BLADE_GLOSS, true),
-				blob("SpikeHook" .. tag, BLADE_TIP, folder, BLADE_GLOSS, true),
-			}
-		end
 		if i % 2 == 0 then
 			seg.crack = glow("Crack" .. tag, CRACK, folder)
 		end
@@ -344,11 +411,7 @@ local function buildTail(def: TailDef, index: number, folder: Model): Tail
 	end
 	local spear = {
 		glow("SpearSeam" .. index, SEAM, folder),
-		blob("SpearBase" .. index, SPEAR, folder, GLOSS * 1.3),
-		blob("SpearBlade" .. index, SPEAR:Lerp(BLADE_TIP, 0.4), folder, GLOSS * 1.5),
-		blob("SpearNeedle" .. index, BLADE_TIP, folder, GLOSS, true),
-		blob("SpearBarbR" .. index, BLADE_TIP, folder, BLADE_GLOSS, true),
-		blob("SpearBarbL" .. index, BLADE_TIP, folder, BLADE_GLOSS, true),
+		kitPart("Spear" .. index, "Spear", folder),
 	}
 	local nodes = def.segs + 2
 	return {
@@ -589,46 +652,36 @@ local function updateTail(
 		local u = (n - 1) / (nodes - 1)
 		local w = W * widthAt(u)
 		-- glowing flesh tube, only visible in the seams between barrels
-		put(seg.core, P, T, N, Vector3.new(w * 0.74, w * 0.7, spacing * 1.15))
-		-- the barrel: a heavy armour sleeve (a cylinder, slightly flattened), with
-		-- a gap of glowing flesh before the next one
-		putCyl(seg.barrel, P - T * (spacing * 0.02), T, N, spacing * 0.74, w * 0.9, w)
-		-- darker flared band on the barrel's front edge
-		putCyl(seg.collar, P + T * (spacing * 0.33), T, N, spacing * 0.12, w * 0.98, w * 1.08)
+		put(seg.core, P, T, N, Vector3.new(w * 0.62, w * 0.56, spacing * 1.1))
+		-- the armour plate: tapering sleeve, flanged rear edge overlapping the
+		-- plate behind it, a sliver of glowing flesh before the next one
+		putKit(seg.plate, P, B, T, Vector3.new(w, spacing * 0.9, w))
 		if seg.crack then
 			-- a glowing vein crack running diagonally over the plate
 			local dir = (T + B * 0.55).Unit
-			put(seg.crack, P + N * (w * 0.45) + B * (w * 0.08), dir, N, Vector3.new(0.09 * gw, 0.06 * gw, spacing * 0.7))
+			put(seg.crack, P + N * (w * 0.47) + B * (w * 0.08), dir, N, Vector3.new(0.09 * gw, 0.06 * gw, spacing * 0.6))
 		end
 
-		-- hooked blades, one each side, raked back toward the root and rippling
+		-- hooked sickle blades, one each side, raked back toward the root and
+		-- rippling. The left blade is the right one turned about T (it is
+		-- symmetric through its thickness, so that is a true mirror).
 		local bs = W * (0.7 + 0.5 * math.sin(math.pi * math.clamp(u * 1.15, 0, 1))) -- biggest mid-tail
+		local sb = 1.1 * bs
 		for side = 0, 1 do
 			local s = if side == 0 then 1 else -1
 			local L = B * s
 			local ph = (rig.wavePhase + WAVE_LAG * (nodes - n) + side * 0.5) * math.pi * 2
 			local sw = math.sin(ph) * rig.waveAmp - 0.3 * tsb -- fold back in a lunge
-			local base = P + L * (w * 0.4) + N * (w * 0.06)
-			local d1 = (L * 0.92 - T * (0.18 - sw) + N * 0.22).Unit
-			local m1 = base + d1 * (0.7 * bs)
-			local d2 = (L * 0.45 - T * (0.8 - sw * 0.6) + N * 0.1).Unit
-			local m2 = m1 + d2 * (0.8 * bs)
-			local d3 = (-L * 0.15 - T * 0.8 - N * 0.25).Unit -- hook curls back and in
-			local tip = m2 + d3 * (0.65 * bs)
-			-- the blade's plane holds L and T, so N is its thin axis
-			local bn = (N - d2 * N:Dot(d2)).Unit
-			bone(seg.blades[side * 3 + 1], base, m1, 0.12 * bs, bn, 3.2)
-			bone(seg.blades[side * 3 + 2], m1, m2, 0.09 * bs, bn, 3.0)
-			bone(seg.blades[side * 3 + 3], m2, tip, 0.05 * bs, bn, 2.6)
+			local base = P + L * (w * 0.36) + N * (w * 0.06)
+			local out = L + N * 0.24 - T * (0.12 - sw)
+			putKit(seg.blades[side + 1], base, out, T, Vector3.new(sb, sb, sb))
 		end
 		-- hooked dorsal spike on every other segment
 		local spike = seg.spike
 		if spike then
-			local base = P + N * (w * 0.4) - T * (spacing * 0.05)
-			local m1 = base + (N * 0.85 - T * 0.5).Unit * (0.6 * bs)
-			local tip = m1 + (N * 0.1 - T).Unit * (0.55 * bs)
-			bone(spike[1], base, m1, 0.1 * bs, B, 2.6)
-			bone(spike[2], m1, tip, 0.05 * bs, B, 2.2)
+			local base = P + N * (w * 0.4) - T * (spacing * 0.08)
+			local ss = 0.95 * bs
+			putKit(spike, base, N * 0.9 - T * 0.25, T, Vector3.new(ss, ss, ss))
 		end
 	end
 
@@ -638,16 +691,10 @@ local function updateTail(
 		local B = T:Cross(N)
 		local w = W * widthAt(1)
 		local sp = tail.spear
-		put(sp[1], P - T * (spacing * 0.15), T, N, Vector3.new(w * 0.82, w * 0.78, spacing * 0.7))
-		put(sp[2], P + T * (0.45 * gw), T, N, Vector3.new(w * 1.05, w * 0.82, 1.5 * gw))
-		put(sp[3], P + T * (1.25 * gw), T, N, Vector3.new(w * 0.62, w * 0.36, 1.7 * gw))
-		put(sp[4], P + T * (1.95 * gw), T, N, Vector3.new(0.16 * gw, 0.12 * gw, 1.1 * gw))
-		for side = 0, 1 do
-			local s = if side == 0 then 1 else -1
-			local a = P + T * (0.5 * gw) + B * (s * w * 0.42)
-			local b = a + (B * s * 0.55 - T * 0.85 + N * 0.1).Unit * (0.7 * gw)
-			bone(sp[5 + side], a, b, 0.07 * gw, N, 2.4)
-		end
+		put(sp[1], P - T * (spacing * 0.3), T, N, Vector3.new(w * 0.56, w * 0.5, spacing * 0.6))
+		-- leaf head: socket just behind the last node, needle at the strike point
+		local sx = w * 1.1
+		putKit(sp[2], P - T * (0.35 * gw), B, T, Vector3.new(sx, 0.64 * gw, sx))
 		tail.tipPos = P + T * (SPEAR_REACH * gw)
 	end
 

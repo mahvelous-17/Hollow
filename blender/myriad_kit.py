@@ -1,0 +1,439 @@
+# Builds the Myriad kagune mesh kit (armour plate, hooked blade, spearhead,
+# dorsal spike) and exports one GLB per piece plus preview renders.
+#
+#   blender -b -P blender/myriad_kit.py -- blender/out/myriad
+#   (or: python -c "import bpy" with the bpy wheel, same script)
+#
+# Axes (1 unit = 1 stud): every piece points along Blender +Y (the tail's
+# forward direction), its dorsal side is +Z and its right side +X. Exported
+# with glTF Y-up this lands in Roblox as forward = -Z (LookVector),
+# up = +Y, right = +X, so a MeshPart placed with
+# CFrame.fromMatrix(pos, right, up) lines up with no extra rotation.
+#
+# Original design for Hollow: heavy violet-black armour sleeves with a crown of
+# swept points on the rear rim, flat sickle blades with a sharpened edge, a
+# leaf-shaped spearhead with back-hooked barbs. Each piece is one mesh with one
+# material (Roblox budget: one material per mesh, < 20k tris).
+import bpy, bmesh, math, os, sys
+
+OUT = sys.argv[sys.argv.index("--") + 1] if "--" in sys.argv else "/tmp/myriad"
+os.makedirs(OUT, exist_ok=True)
+
+bpy.ops.wm.read_factory_settings(use_empty=True)
+scene = bpy.context.scene
+
+
+def smooth(x):
+    x = max(0.0, min(1.0, x))
+    return x * x * (3 - 2 * x)
+
+
+def make_mesh(name, verts, faces, shade_smooth=True, auto_smooth_deg=None):
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(verts, [], faces)
+    me.validate()
+    me.update()
+    ob = bpy.data.objects.new(name, me)
+    scene.collection.objects.link(ob)
+    for p in me.polygons:
+        p.use_smooth = shade_smooth
+    if auto_smooth_deg is not None:
+        bpy.context.view_layer.objects.active = ob
+        ob.select_set(True)
+        try:
+            bpy.ops.object.shade_auto_smooth(angle=math.radians(auto_smooth_deg))
+        except Exception:
+            pass
+        ob.select_set(False)
+    return ob
+
+
+def loft(rings, closed_start=True, closed_end=True):
+    """Rings: list of lists of (x, y, z), all the same length (closed loops).
+    Returns verts, faces with caps fanned to the ring centroids."""
+    n = len(rings[0])
+    verts, faces = [], []
+    for ring in rings:
+        verts.extend(ring)
+    for r in range(len(rings) - 1):
+        a0, b0 = r * n, (r + 1) * n
+        for i in range(n):
+            j = (i + 1) % n
+            faces.append((a0 + i, a0 + j, b0 + j, b0 + i))
+    if closed_start:
+        c = [sum(p[k] for p in rings[0]) / n for k in range(3)]
+        verts.append(tuple(c))
+        ci = len(verts) - 1
+        for i in range(n):
+            faces.append((ci, (i + 1) % n, i))
+    if closed_end:
+        c = [sum(p[k] for p in rings[-1]) / n for k in range(3)]
+        verts.append(tuple(c))
+        ci = len(verts) - 1
+        base = (len(rings) - 1) * n
+        for i in range(n):
+            faces.append((ci, base + i, base + (i + 1) % n))
+    return verts, faces
+
+
+# ------------------------------------------------------------------ plate
+def build_plate():
+    """Armour sleeve, unit size: length 1 along Y (-0.5 rear .. +0.5 front),
+    radius ~0.5. Rear rim flares into a crown of six swept points; a raised
+    front lip; a panel groove; wall thickness so the open ends read as armour."""
+    A = 64  # around
+    L = 36  # along
+    flat = 0.9  # dorsal-ventral squash
+    rings_out, rings_in = [], []
+
+    def crown(th):
+        # six points, the side ones longest (they read as the "pointed edges")
+        k = 0.0
+        # big swept flanges on each side, a smaller one on top, a low one under
+        for c, amp, wid in ((0.0, 1.0, 0.55), (math.pi, 1.0, 0.55), (math.pi / 2, 0.7, 0.4),
+                            (math.pi / 4, 0.45, 0.3), (3 * math.pi / 4, 0.45, 0.3), (3 * math.pi / 2, 0.35, 0.45)):
+            d = math.atan2(math.sin(th - c), math.cos(th - c))
+            k = max(k, amp * max(0.0, 1 - abs(d) / wid) ** 1.8)
+        return k
+
+    for li in range(L + 1):
+        t = li / L  # 0 = rear, 1 = front
+        ring_o, ring_i = [], []
+        for ai in range(A):
+            th = 2 * math.pi * ai / A
+            ck = crown(th)
+            # radius profile: flared rear crown, barrel belly, groove, front lip
+            # cone: the rear end is wider and flares over the next segment
+            r = 0.5 - 0.1 * t
+            r += 0.05 * smooth(1 - t / 0.25) + 0.16 * ck * smooth(1 - t / 0.3) ** 1.5  # rear flare + flanges
+            r += 0.02 * math.sin(math.pi * t)                          # belly
+            r += 0.03 * math.exp(-(math.atan2(math.sin(th - math.pi / 2), math.cos(th - math.pi / 2)) / 0.12) ** 2) * (1 - t)  # dorsal keel
+            r -= 0.012 * math.exp(-((t - 0.56) / 0.025) ** 2)          # panel groove
+            r += 0.028 * math.exp(-((t - 0.93) / 0.035) ** 2)          # front lip
+            r -= 0.05 * smooth((t - 0.97) / 0.03)                      # lip rolls in
+            # the crown points sweep back past the rim
+            y = -0.5 + t
+            y -= 0.38 * ck * (1 - t) ** 5
+            x = math.cos(th) * r
+            z = math.sin(th) * r * flat
+            ring_o.append((x, y, z))
+            ri = r - 0.045
+            ring_i.append((math.cos(th) * ri, y + 0.01 * (1 - t), math.sin(th) * ri * flat))
+        rings_out.append(ring_o)
+        rings_in.append(ring_i)
+
+    verts, faces = [], []
+    n = A
+    for ring in rings_out:
+        verts.extend(ring)
+    off_in = len(verts)
+    for ring in rings_in:
+        verts.extend(ring)
+    for r in range(L):
+        for i in range(n):
+            j = (i + 1) % n
+            a, b = r * n, (r + 1) * n
+            faces.append((a + i, a + j, b + j, b + i))  # outer
+            a2, b2 = off_in + r * n, off_in + (r + 1) * n
+            faces.append((a2 + i, b2 + i, b2 + j, a2 + j))  # inner (reversed)
+    # close both rims (outer to inner)
+    for i in range(n):
+        j = (i + 1) % n
+        faces.append((i, off_in + i, off_in + j, j))  # rear rim
+        a, b = L * n, off_in + L * n
+        faces.append((a + i, a + j, b + j, b + i))  # front rim
+    return make_mesh("MyriadPlate", verts, faces, auto_smooth_deg=50)
+
+
+# ------------------------------------------------------------------ blade
+def build_sickle(name, length, width, thick, hook, sweep, spine=0.35, root_r=None, round_xs=False):
+    """A flat curved blade in the XY plane (Z is its thin axis). It starts at the
+    origin pointing +X and curls back toward -Y. width = in-plane chord width,
+    thick = spine thickness. Cross-section is a lens with the spine biased toward
+    the outer (convex) edge, so the inner edge is a sharp cutting edge."""
+    S = 60   # along
+    C = 20   # around the cross-section
+    # centreline: angle grows faster near the tip (a hook)
+    pts, tans = [], []
+    x = y = 0.0
+    ang = 0.0
+    step = length / S
+    for s in range(S + 1):
+        u = s / S
+        pts.append((x, y))
+        tans.append((math.cos(ang), math.sin(ang)))
+        dang = (sweep + hook * u ** 2.2) * step / length * 1.0
+        ang -= dang  # turn clockwise: from +X toward -Y
+        x += math.cos(ang) * step
+        y += math.sin(ang) * step
+    rings = []
+    for s, ((px, py), (tx, ty)) in enumerate(zip(pts, tans)):
+        u = s / S
+        nx, ny = -ty, tx  # in-plane normal (toward the concave/inner side is -n)
+        w = width * ((1 - u) ** 0.85) * (0.75 + 0.25 * smooth(u / 0.15))
+        w = max(w, 0.004)
+        th = thick * (1 - u) ** 0.7 + 0.004
+        if root_r is not None and u < 0.12:
+            k = smooth(1 - u / 0.12)
+            w = w + (root_r * 2 - w) * k * 0.8
+            th = th + (root_r * 2 - th) * k * 0.8
+        ring = []
+        for c in range(C):
+            a = 2 * math.pi * c / C
+            ca, sa = math.cos(a), math.sin(a)
+            if round_xs:
+                ox = ca * w * 0.5
+                oz = sa * th * 0.5
+            else:
+                # lens: spine (thickest) toward +n (outer edge), sharp inner edge
+                ox = ca * w * 0.5
+                bias = spine * w * 0.5
+                ox = ox + bias * (1 - ca * ca) * 0.0
+                lens = (1 - abs(ca)) ** 0.9 if ca < 0 else (1 - ca ** 2) ** 0.5
+                oz = sa * th * 0.5 * lens
+            ring.append((px + nx * ox, py + ny * ox, oz))
+        rings.append(ring)
+    verts, faces = loft(rings, closed_start=True, closed_end=True)
+    return make_mesh(name, verts, faces, auto_smooth_deg=60)
+
+
+# ------------------------------------------------------------------ spear
+def build_spear():
+    """Leaf spearhead along +Y from y=0 (socket) to the needle tip, with a socket
+    collar and two back-hooked barbs merged in."""
+    L = 3.2
+    S = 70
+    C = 32
+    rings = []
+    for s in range(S + 1):
+        u = s / S
+        y = u * L
+        # leaf profile: socket, swell, long concave taper to a needle
+        r = 0.3 + 0.1 * smooth(u / 0.16) - 0.05 * math.exp(-((u - 0.07) / 0.025) ** 2)
+        if u > 0.2:
+            v = (u - 0.2) / 0.8
+            r *= (1 - v) ** 1.1 * (1 + 0.25 * math.sin(math.pi * v))
+        r = max(r, 0.003)
+        ring = []
+        for c in range(C):
+            a = 2 * math.pi * c / C
+            ca, sa = math.cos(a), math.sin(a)
+            # rounded diamond: ridges on top/bottom and sharp side edges
+            px = math.copysign(abs(ca) ** 0.8, ca) * r
+            pz = math.copysign(abs(sa) ** 1.25, sa) * r * 0.55
+            ring.append((px, y, pz))
+        rings.append(ring)
+    verts, faces = loft(rings)
+    spear = make_mesh("MyriadSpearBody", verts, faces, auto_smooth_deg=45)
+    barbs = []
+    for side in (1, -1):
+        b = build_sickle("barb", 0.7, 0.2, 0.07, 3.6, 1.4)
+        # point outward then back: rotate so it starts sideways and sweeps to -Y
+        b.location = (side * 0.3, 0.7, 0.0)
+        if side < 0:
+            b.scale = (-1, 1, 1)
+        barbs.append(b)
+    for o in barbs:
+        o.select_set(True)
+    spear.select_set(True)
+    bpy.context.view_layer.objects.active = spear
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    bpy.ops.object.join()
+    spear.name = "MyriadSpear"
+    # flipped barb has inverted normals after the mirror scale; recalc
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.mesh.normals_make_consistent(inside=False)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    spear.select_set(False)
+    return spear
+
+
+# ------------------------------------------------------------------ build all
+def apply_and_center(ob):
+    bpy.context.view_layer.objects.active = ob
+    for o in scene.objects:
+        o.select_set(False)
+    ob.select_set(True)
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+
+
+def material(name, rgb, rough):
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    b = m.node_tree.nodes.get("Principled BSDF")
+    b.inputs["Base Color"].default_value = (*rgb, 1)
+    b.inputs["Roughness"].default_value = rough
+    return m
+
+
+plate = build_plate()
+blade = build_sickle("MyriadBlade", 2.3, 0.62, 0.13, 5.0, 0.9, root_r=0.12)
+spike = build_sickle("MyriadSpike", 1.2, 0.34, 0.16, 3.4, 0.5, root_r=0.14, round_xs=True)
+spear = build_spear()
+
+ARMOR = material("Armor", (0.06, 0.012, 0.04), 0.32)
+BLADEM = material("Blade", (0.02, 0.005, 0.012), 0.28)
+for ob, m in ((plate, ARMOR), (blade, BLADEM), (spike, BLADEM), (spear, ARMOR)):
+    ob.data.materials.clear()
+    ob.data.materials.append(m)
+
+stats = {}
+for ob in (plate, blade, spike, spear):
+    apply_and_center(ob)
+    tris = sum(len(p.vertices) - 2 for p in ob.data.polygons)
+    bb = [ob.matrix_world @ __import__("mathutils").Vector(c) for c in ob.bound_box]
+    mn = [min(v[i] for v in bb) for i in range(3)]
+    mx = [max(v[i] for v in bb) for i in range(3)]
+    stats[ob.name] = (tris, [round(a, 3) for a in mn], [round(a, 3) for a in mx])
+    print("PIECE", ob.name, "tris", tris, "min", stats[ob.name][1], "max", stats[ob.name][2])
+
+# ------------------------------------------------------------------ textures
+# Procedural look baked to images for a Roblox SurfaceAppearance: dark violet
+# armour with a mottled sheen, thin red vein cracks on the armour, long streaks
+# on the blades, and a normal map with the crack grooves and fine grain.
+BAKE = "--nobake" not in sys.argv
+TEX = {"MyriadPlate": 1024, "MyriadSpear": 1024, "MyriadBlade": 512, "MyriadSpike": 512}
+
+
+def nodes_material(name, veins, streaks):
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    nt = m.node_tree
+    N, Lk = nt.nodes, nt.links
+    bsdf = N.get("Principled BSDF")
+    tc = N.new("ShaderNodeTexCoord")
+    # mottled base
+    noise = N.new("ShaderNodeTexNoise"); noise.inputs["Scale"].default_value = 3.5
+    noise.inputs["Detail"].default_value = 6
+    Lk.new(tc.outputs["Object"], noise.inputs["Vector"])
+    ramp = N.new("ShaderNodeValToRGB")
+    ramp.color_ramp.elements[0].color = (0.022, 0.004, 0.02, 1)
+    ramp.color_ramp.elements[1].color = (0.085, 0.016, 0.065, 1)
+    Lk.new(noise.outputs["Fac"], ramp.inputs["Fac"])
+    base = ramp.outputs["Color"]
+    height = None
+    if veins:
+        vor = N.new("ShaderNodeTexVoronoi"); vor.feature = "DISTANCE_TO_EDGE"
+        vor.inputs["Scale"].default_value = 5.5
+        Lk.new(tc.outputs["Object"], vor.inputs["Vector"])
+        edge = N.new("ShaderNodeMapRange")
+        edge.inputs["From Min"].default_value = 0.0
+        edge.inputs["From Max"].default_value = 0.035
+        edge.inputs["To Min"].default_value = 1.0
+        edge.inputs["To Max"].default_value = 0.0
+        Lk.new(vor.outputs["Distance"], edge.inputs["Value"])
+        # only some of the cell edges crack
+        mask_n = N.new("ShaderNodeTexNoise"); mask_n.inputs["Scale"].default_value = 2.2
+        Lk.new(tc.outputs["Object"], mask_n.inputs["Vector"])
+        mask = N.new("ShaderNodeMapRange")
+        mask.inputs["From Min"].default_value = 0.5
+        mask.inputs["From Max"].default_value = 0.62
+        Lk.new(mask_n.outputs["Fac"], mask.inputs["Value"])
+        crack = N.new("ShaderNodeMath"); crack.operation = "MULTIPLY"
+        Lk.new(edge.outputs["Result"], crack.inputs[0]); Lk.new(mask.outputs["Result"], crack.inputs[1])
+        mix = N.new("ShaderNodeMix"); mix.data_type = "RGBA"
+        mix.inputs["B"].default_value = (0.75, 0.015, 0.04, 1)
+        Lk.new(crack.outputs["Value"], mix.inputs["Factor"])
+        Lk.new(base, mix.inputs["A"])
+        base = mix.outputs["Result"]
+        inv = N.new("ShaderNodeMath"); inv.operation = "SUBTRACT"
+        inv.inputs[0].default_value = 1.0
+        Lk.new(crack.outputs["Value"], inv.inputs[1])
+        height = inv.outputs["Value"]
+    if streaks:
+        wave = N.new("ShaderNodeTexWave"); wave.wave_type = "BANDS"
+        wave.inputs["Scale"].default_value = 9
+        wave.inputs["Distortion"].default_value = 6
+        Lk.new(tc.outputs["Object"], wave.inputs["Vector"])
+        mix = N.new("ShaderNodeMix"); mix.data_type = "RGBA"
+        mix.inputs["B"].default_value = (0.004, 0.001, 0.003, 1)
+        fac = N.new("ShaderNodeMath"); fac.operation = "MULTIPLY"; fac.inputs[1].default_value = 0.7
+        Lk.new(wave.outputs["Fac"], fac.inputs[0])
+        Lk.new(fac.outputs["Value"], mix.inputs["Factor"])
+        Lk.new(base, mix.inputs["A"])
+        base = mix.outputs["Result"]
+        height = wave.outputs["Fac"]
+    Lk.new(base, bsdf.inputs["Base Color"])
+    bsdf.inputs["Roughness"].default_value = 0.3
+    rough_n = N.new("ShaderNodeTexNoise"); rough_n.inputs["Scale"].default_value = 9
+    Lk.new(tc.outputs["Object"], rough_n.inputs["Vector"])
+    rr = N.new("ShaderNodeMapRange")
+    rr.inputs["To Min"].default_value = 0.2; rr.inputs["To Max"].default_value = 0.45
+    Lk.new(rough_n.outputs["Fac"], rr.inputs["Value"])
+    Lk.new(rr.outputs["Result"], bsdf.inputs["Roughness"])
+    grain = N.new("ShaderNodeTexNoise"); grain.inputs["Scale"].default_value = 40
+    Lk.new(tc.outputs["Object"], grain.inputs["Vector"])
+    bump = N.new("ShaderNodeBump"); bump.inputs["Strength"].default_value = 0.35
+    bump.inputs["Distance"].default_value = 0.02
+    if height is not None:
+        add = N.new("ShaderNodeMath"); add.operation = "ADD"
+        g2 = N.new("ShaderNodeMath"); g2.operation = "MULTIPLY"; g2.inputs[1].default_value = 0.15
+        Lk.new(grain.outputs["Fac"], g2.inputs[0])
+        Lk.new(height, add.inputs[0]); Lk.new(g2.outputs["Value"], add.inputs[1])
+        Lk.new(add.outputs["Value"], bump.inputs["Height"])
+    else:
+        Lk.new(grain.outputs["Fac"], bump.inputs["Height"])
+    Lk.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
+    return m
+
+
+def bake_piece(ob, size, out_dir):
+    for o in scene.objects:
+        o.select_set(False)
+    ob.select_set(True)
+    bpy.context.view_layer.objects.active = ob
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.uv.smart_project(angle_limit=math.radians(60), island_margin=0.01)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    scene.render.engine = "CYCLES"
+    scene.cycles.device = "CPU"
+    scene.cycles.samples = 4
+    nt = ob.active_material.node_tree
+    results = {}
+    for kind, btype, colorspace in (("color", "DIFFUSE", "sRGB"), ("normal", "NORMAL", "Non-Color"),
+                                    ("rough", "ROUGHNESS", "Non-Color")):
+        img = bpy.data.images.new(f"{ob.name}_{kind}", size, size)
+        img.colorspace_settings.name = colorspace
+        node = nt.nodes.new("ShaderNodeTexImage")
+        node.image = img
+        nt.nodes.active = node
+        if btype == "DIFFUSE":
+            scene.render.bake.use_pass_direct = False
+            scene.render.bake.use_pass_indirect = False
+            scene.render.bake.use_pass_color = True
+        scene.render.bake.margin = 8
+        bpy.ops.object.bake(type=btype)
+        path = os.path.join(out_dir, f"{ob.name}_{kind}.png")
+        img.filepath_raw = path
+        img.file_format = "PNG"
+        img.save()
+        results[kind] = path
+        nt.nodes.remove(node)
+        print("BAKED", path)
+    return results
+
+
+if BAKE:
+    looks = {
+        "MyriadPlate": nodes_material("ArmorBake", veins=True, streaks=False),
+        "MyriadSpear": nodes_material("SpearBake", veins=True, streaks=False),
+        "MyriadBlade": nodes_material("BladeBake", veins=False, streaks=True),
+        "MyriadSpike": nodes_material("SpikeBake", veins=False, streaks=True),
+    }
+    for ob in (plate, blade, spike, spear):
+        ob.data.materials.clear()
+        ob.data.materials.append(looks[ob.name])
+        bake_piece(ob, TEX[ob.name], OUT)
+
+# one GLB per piece
+for ob in (plate, blade, spike, spear):
+    for o in scene.objects:
+        o.select_set(False)
+    ob.select_set(True)
+    bpy.context.view_layer.objects.active = ob
+    path = os.path.join(OUT, ob.name + ".glb")
+    bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", use_selection=True,
+                              export_apply=True, export_yup=True)
+    print("EXPORTED", path)

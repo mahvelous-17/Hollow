@@ -313,3 +313,22 @@ Aaron wanted it heavier and more like an armoured blade-tail than a bug. Same na
   | Blades | 0.001 | 0.011 |
 
   The max is a single frame-time hitch.
+
+### Myriad v3: Blender-modelled kit (Dec 22)
+
+Aaron asked for real Blender models instead of Roblox shapes. Before this, Blender was only used for the city prop kits; the kagune was built from sphere and cylinder parts, which is why the plates looked like tubes and the blades looked like stretched balls.
+
+![[kagune_myriad_v3_day.jpg]]
+![[kagune_myriad_v3_night.jpg]]
+![[kagune_myriad_v3_strike.jpg]]
+
+- **Kit:** `blender/myriad_kit.py` builds four pieces from code and exports one `.glb` each into `blender/out/`. Run it with `blender -b -P blender/myriad_kit.py -- blender/out` (or with the `bpy` Python module). `blender/myriad_preview.py` renders a turntable check.
+  - **Plate:** tapering sleeve whose rear edge flares into a crown of swept-back flanges, dorsal keel, panel groove, front lip (9.5k tris).
+  - **Blade:** broad sickle with a lens cross-section and a hooked tip (2.4k tris).
+  - **Spike:** short round hooked spike (2.4k tris).
+  - **Spear:** leaf spearhead with a rounded-diamond section and two hooked barbs (9.4k tris).
+- **Textures:** baked in Cycles from procedural materials: mottled violet base, red vein cracks (plate and spear), streak bands (blades), roughness noise, and a normal map with the cracks and grain. 1024 px for plate and spear, 512 px for blade and spike.
+- **In Roblox:** the meshes and maps were uploaded through Open Cloud to Aaron's account. Textured MeshPart templates (SurfaceAppearance with colour, normal and roughness) live in `ReplicatedStorage.Hollow.Combat.MyriadKit`. If that folder is missing, `Myriad.luau` falls back to FileMesh parts with only the colour map.
+- **Axes:** Roblox imports each piece turned 180° about Y, so the MeshPart frame is X = -right, Y = up, Z = forward. `putKit` takes the Blender origin, right and forward vectors and a per-axis scale, and handles the bounding-box centre offset.
+- **Unchanged:** the motion (Verlet chains, transport frames, ripple), the glowing seams and cracks (still `HollowNeon`), the strike paths and the G switch.
+- **Measured idle jerk:** spear p90 0.001 / max 0.004, blade p90 0.001 / max 0.016 (one frame hitch).
