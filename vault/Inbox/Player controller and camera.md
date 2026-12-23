@@ -22,7 +22,11 @@ Keep from before: hips square and level, feet shoulder-wide, arms never crossing
 
 ![[84_run_front_side_back.jpg]]
 
-Aaron wants animations made in Blender. The jog and sprint now are: 11 foot poses and 10 arm poses a stride, 40 baked frames, on a rig of the classic avatar body (`blender/run_anim.py`, `blender/out/hollow_run.blend`).
+**Moving while locked on.** Backward and sideways used to run on the old code-made walk, with the feet close together and the hips rolling, which Aaron called girly. Now going backward plays its own Blender backpedal: low, feet wide, chest square to the target, fists up. Sidesteps turn the hips about 45° into the move and run on the jog's legs, with the same guard on top.
+
+![[85_locked_back_and_side.jpg]]
+
+Aaron wants animations made in Blender. The jog, sprint and backpedal now are: 11 foot poses and 10 arm poses a stride, 40 baked frames, on a rig of the classic avatar body (`blender/run_anim.py`, `blender/out/hollow_run.blend`).
 
 ## Controls
 | Key | Action |

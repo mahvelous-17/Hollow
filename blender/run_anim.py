@@ -1,6 +1,6 @@
 """Hollow run cycles, keyframed in Blender and baked for the game.
 
-Builds the classic R15 body as a rig, keys one jog and one sprint stride on it, saves
+Builds the classic R15 body as a rig, keys one stride each of the jog, sprint and backpedal on it, saves
 blender/out/hollow_run.blend to look at or edit, and writes every frame to
 src/client/Controllers/CharacterController/Strides.luau.
 
@@ -70,6 +70,28 @@ SPRINT = {
         (0.00, -78, 15, 2, 48, 8), (0.09, -79, 15, 2, 44, 3), (0.18, -54, 13, 6, 52, -10), (0.27, -2, 9, 18, 76, -16),
         (0.37, 36, 5, 34, 102, -8), (0.48, 47, 3, 42, 114, 4), (0.59, 46, 3, 42, 113, 10), (0.69, 27, 6, 30, 97, 13),
         (0.79, -14, 10, 14, 74, 13), (0.90, -66, 14, 4, 54, 12),
+    ],
+}
+# Running backward while facing a target: low, wide and square with the fists up. "Forward" for the foot is
+# the way the body travels, so a foot lands behind the body on its ball and lifts off in front, toes last.
+# The game also borrows the hips-up half of this for sidestepping, over the jog's legs.
+BACK = {
+    "foot": [
+        (0.00, 0.32, 0.00, -14), (0.08, 0.03, 0.00, -3), (0.16, -0.26, 0.02, 5), (0.22, -0.36, 0.08, 12),
+        (0.30, -0.36, 0.16, 10), (0.40, -0.22, 0.23, 2), (0.50, 0.00, 0.26, -8), (0.60, 0.22, 0.24, -16),
+        (0.70, 0.39, 0.18, -20), (0.80, 0.47, 0.10, -20), (0.90, 0.43, 0.04, -18),
+    ],
+    "hips": [
+        (0.00, -0.105, 0.010, 5, 2), (0.07, -0.130, 0.018, 6, 1), (0.16, -0.105, 0.010, 5, -1),
+        (0.29, -0.080, 0.000, 4, -2), (0.42, -0.090, -0.008, 4, -2),
+    ],
+    "chest": [
+        (0.00, 3, 6, 0.5), (0.09, 4, 6, 1), (0.20, 3, 3, 0.5), (0.32, 2, -3, 0), (0.42, 2, -6, -0.5),
+    ],
+    "arm": [
+        (0.00, 38, 6, 30, 108, 4), (0.09, 38, 6, 30, 108, 4), (0.18, 35, 6, 29, 105, 2), (0.28, 29, 7, 27, 100, 0),
+        (0.38, 23, 8, 25, 96, 0), (0.48, 20, 8, 24, 94, 2), (0.58, 20, 8, 24, 94, 4), (0.68, 24, 8, 25, 97, 6),
+        (0.78, 30, 7, 27, 102, 6), (0.88, 36, 6, 29, 107, 5),
     ],
 }
 
@@ -244,7 +266,7 @@ def bake(rig, action):
 def write(clips):
     lines = [
         "--!strict",
-        "-- Jog and sprint, keyframed in Blender. Made by blender/run_anim.py: edit there, not here.",
+        "-- Jog, sprint and backpedal, keyframed in Blender. Made by blender/run_anim.py: edit there, not here.",
         "-- One row per frame of a stride, frame 1 with the right foot touching down. The left side reads the",
         "-- same rows half a stride later. Lengths in thousandths of a leg, angles in tenths of a degree.",
         "local Strides = {",
@@ -268,9 +290,9 @@ def main():
         rig = bpy.data.objects["HollowBody"]
     else:
         rig = build()
-        for name, keys in (("Sprint", SPRINT), ("Jog", JOG)):
+        for name, keys in (("Sprint", SPRINT), ("Jog", JOG), ("Back", BACK)):
             animate(rig, name, keys)
-        for name in ("Jog", "Sprint"):
+        for name in ("Jog", "Sprint", "Back"):
             track = rig.animation_data.nla_tracks.new()
             track.name, track.mute = name, True
             track.strips.new(name, 0, bpy.data.actions[name])
@@ -279,7 +301,7 @@ def main():
         os.makedirs(os.path.dirname(BLEND), exist_ok=True)
         bpy.context.preferences.filepaths.save_version = 0
         bpy.ops.wm.save_as_mainfile(filepath=BLEND)
-    write([(n, bake(rig, bpy.data.actions[n])) for n in ("Jog", "Sprint")])
+    write([(n, bake(rig, bpy.data.actions[n])) for n in ("Jog", "Sprint", "Back")])
 
 
 main()
