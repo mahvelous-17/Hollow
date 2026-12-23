@@ -457,3 +457,9 @@ Checked from the front, the gameplay camera, the side (spearhead), wind-up and a
 ![[kagune_myriad_v5c_spear.jpg]]
 ![[kagune_myriad_v5c_windup.jpg]]
 ![[kagune_myriad_v5c_night.jpg]]
+
+#### v5d: shake fix
+
+The tails shook all the time, even standing still. Cause: the v5b bend limit ran inside the solver, so each frame it pushed joints back and that push became velocity in the Verlet chain, which the distance constraints then pushed the other way. The limit now runs on a render copy of the solved chain (`rpos`), and turns the rest of the tail rigidly with each corrected link, so it never feeds back into the physics.
+
+Measured jitter (average frame-to-frame wobble of the plates, relative to the player, in studs): idle 0.055 → 0.0006, walking 0.082 → 0.037, turning 0.079 → 0.033, sprinting 0.081 → 0.045.

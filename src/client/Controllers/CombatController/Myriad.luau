@@ -204,6 +204,7 @@ type Tail = {
 	coreNight: boolean?,
 	wound: BasePart,
 	pos: { Vector3 },
+	rpos: { Vector3 }, -- solved chain with the bend limit applied (drawn, never simulated)
 	prev: { Vector3 },
 	dorsal: { Vector3 },
 	targets: { Vector3 },
@@ -483,6 +484,7 @@ local function buildTail(def: TailDef, index: number, folder: Model): Tail
 		coreNight = nil,
 		wound = glow("Wound" .. index, SEAM, folder),
 		pos = table.create(nodes, Vector3.zero),
+		rpos = table.create(nodes, Vector3.zero),
 		prev = table.create(nodes, Vector3.zero),
 		dorsal = table.create(nodes, Vector3.yAxis),
 		targets = table.create(nodes, Vector3.zero),
@@ -681,24 +683,35 @@ local function updateTail(
 				end
 			end
 		end
-		-- bend limit: turn each link back toward the one before it (the root
-		-- joint, where the tail leaves the body, is left free)
-		for i = 4, nodes do
-			local d1 = pos[i - 1] - pos[i - 2]
-			local d2 = pos[i] - pos[i - 1]
-			local m1, m2 = d1.Magnitude, d2.Magnitude
-			if m1 > 1e-4 and m2 > 1e-4 then
-				local u1, u2 = d1 / m1, d2 / m2
-				if u1:Dot(u2) < COS_BEND then
-					local ax = u1:Cross(u2)
-					if ax.Magnitude > 1e-4 then
-						ax = ax.Unit
-						pos[i] = pos[i - 1] + (u1 * COS_BEND + ax:Cross(u1) * SIN_BEND) * m2
+	end
+	-- bend limit, applied to a render copy of the chain only: each link past the
+	-- second joint is turned back toward the one before it, and the rest of the
+	-- tail turns rigidly with it. Doing this inside the solver fed the
+	-- correction back into the Verlet velocities and made the tails shake.
+	local rpos = tail.rpos
+	for i = 1, nodes do
+		rpos[i] = pos[i]
+	end
+	for i = 4, nodes do
+		local d1 = rpos[i - 1] - rpos[i - 2]
+		local d2 = rpos[i] - rpos[i - 1]
+		local m1, m2 = d1.Magnitude, d2.Magnitude
+		if m1 > 1e-4 and m2 > 1e-4 then
+			local u1, u2 = d1 / m1, d2 / m2
+			local c = u1:Dot(u2)
+			if c < COS_BEND then
+				local ax = u1:Cross(u2)
+				if ax.Magnitude > 1e-4 then
+					local rot = CFrame.fromAxisAngle(ax.Unit, MAX_BEND - math.acos(math.clamp(c, -1, 1)))
+					local pivot = rpos[i - 1]
+					for j = i, nodes do
+						rpos[j] = pivot + rot:VectorToWorldSpace(rpos[j] - pivot)
 					end
 				end
 			end
 		end
 	end
+	pos = rpos
 
 	-- 4. frames: tangent + parallel-transported dorsal, eased so it never flips
 	local tangents = tail.tangents
