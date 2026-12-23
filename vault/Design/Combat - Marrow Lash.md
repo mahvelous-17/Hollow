@@ -562,3 +562,10 @@ Feedback: the body still looked cylindrical, and every part needed real texture 
 Learnt on the way: long parallel grooves and round pits read as nailed planks from the gameplay camera, so the detail runs across the body. If black holes appear in a bake, the sculpt is poking through the bake cage: raise that part's value in `CAGE`.
 
 Checked in Studio: fast turns, all four M1 hits and Skewer, by day and at night, with no Myriad script errors. Not checked: more than one player.
+
+### Myriad size for PvP (Dec 23)
+
+![[kagune_myriad_size_before_after.jpg]]
+![[kagune_myriad_size_night.jpg]]
+
+The full-size kagune covered the player and whoever they were fighting. `KAGUNE_SIZE` at the top of `Myriad.luau` now scales the whole thing: 1 is the old size, 0.72 is current. It is visual only, and strikes never shrink below the reach of the hitbox. The resting coil also changed: the main tail sweeps out to the right instead of rising behind the head, because the over-the-shoulder camera looks straight through that spot.

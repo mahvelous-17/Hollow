@@ -59,10 +59,14 @@ local Myriad = {}
 type Side = "R" | "L"
 
 -- ------------------------------------------------------------------ tuning
+-- Overall size of the whole kagune: 1 is the large build, smaller keeps the
+-- screen clear in fights. Visual only; hit range, damage and timing never change.
+local KAGUNE_SIZE = 0.72
 local GROW_TIME = 0.5
 local STRIKE_GROW_TIME = 0.16
 local RETRACT_TIME = 0.45
-local STRIKE_SCALE = 1.4
+-- strikes shrink with the kagune, but always still reach the end of the hitbox
+local STRIKE_SCALE = math.max(1.4 * KAGUNE_SIZE, 1)
 
 -- turning: how fast each link catches up with the body's heading (rad/s of a
 -- critically damped filter) at the root and at the spear, and the most it trails
@@ -155,8 +159,8 @@ type TailDef = {
 }
 
 local TAIL_DEFS: { TailDef } = {
-	{ -- main tail: arches high over the right shoulder and comes down in
-		-- front, the spearhead pointing at the ground beside the right knee
+	{ -- main tail: sweeps out to the right, clear of the over-the-shoulder
+		-- view, then arches up and forward with the spearhead coming down
 		segs = 7,
 		spacing = 2.1,
 		width = 2.0,
@@ -164,25 +168,25 @@ local TAIL_DEFS: { TailDef } = {
 		spike = 1.4,
 		spear = Vector3.new(2.45, 3.05, 2.45),
 		anchor = Vector3.new(0.28, 0.15, 0.25),
-		c1 = Vector3.new(1.2, 5.0, 4.2),
-		c2 = Vector3.new(5.8, 8.8, -1.0),
+		c1 = Vector3.new(3.8, 1.8, 3.8),
+		c2 = Vector3.new(8.2, 6.2, -1.0),
 		rest = {
-			Vector3.new(0.171, 0.763, 0.623),
-			Vector3.new(0.390, 0.856, 0.340),
-			Vector3.new(0.568, 0.823, -0.018),
-			Vector3.new(0.641, 0.626, -0.444),
-			Vector3.new(0.555, 0.252, -0.793),
-			Vector3.new(0.321, -0.193, -0.927),
-			Vector3.new(0.012, -0.592, -0.806),
-			Vector3.new(-0.291, -0.837, -0.463),
+			Vector3.new(0.817, 0.087, 0.570),
+			Vector3.new(0.915, 0.289, 0.281),
+			Vector3.new(0.886, 0.462, -0.045),
+			Vector3.new(0.718, 0.580, -0.383),
+			Vector3.new(0.439, 0.572, -0.693),
+			Vector3.new(0.119, 0.388, -0.914),
+			Vector3.new(-0.164, 0.067, -0.984),
+			Vector3.new(-0.387, -0.298, -0.873),
 		},
 		side = "R",
 		seed = "arch",
 		sway = Vector3.new(0.05, 0.035, 0.045),
 		phase = 0,
 	},
-	{ -- second tail: sweeps out round the left side and curls up past the
-		-- head, spear pointing at the sky
+	{ -- second tail: sweeps out round the left side and curls up and
+		-- forward, spear raised
 		segs = 7,
 		spacing = 1.85,
 		width = 1.7,
@@ -193,14 +197,14 @@ local TAIL_DEFS: { TailDef } = {
 		c1 = Vector3.new(-3.6, 0.5, 3.4),
 		c2 = Vector3.new(-6.8, 4.2, -3.2),
 		rest = {
-			Vector3.new(-0.864, 0.026, 0.502),
-			Vector3.new(-0.942, 0.323, 0.085),
-			Vector3.new(-0.772, 0.566, -0.289),
-			Vector3.new(-0.452, 0.729, -0.514),
-			Vector3.new(-0.093, 0.826, -0.556),
-			Vector3.new(0.242, 0.860, -0.449),
-			Vector3.new(0.527, 0.823, -0.214),
-			Vector3.new(0.734, 0.673, 0.094),
+			Vector3.new(-0.934, -0.157, 0.321),
+			Vector3.new(-0.970, 0.215, 0.116),
+			Vector3.new(-0.835, 0.540, -0.100),
+			Vector3.new(-0.571, 0.763, -0.304),
+			Vector3.new(-0.260, 0.838, -0.480),
+			Vector3.new(0.013, 0.779, -0.627),
+			Vector3.new(0.219, 0.634, -0.742),
+			Vector3.new(0.379, 0.440, -0.814),
 		},
 		side = "L",
 		seed = "up",
@@ -234,6 +238,17 @@ local TAIL_DEFS: { TailDef } = {
 		phase = 4.4,
 	},
 }
+
+-- the layouts above are drawn at size 1
+for _, def in TAIL_DEFS do
+	def.spacing *= KAGUNE_SIZE
+	def.width *= KAGUNE_SIZE
+	def.blade *= KAGUNE_SIZE
+	def.spike *= KAGUNE_SIZE
+	def.spear *= KAGUNE_SIZE
+	def.c1 *= KAGUNE_SIZE
+	def.c2 *= KAGUNE_SIZE
+end
 
 -- ------------------------------------------------------------------ types
 type Seg = {
@@ -501,7 +516,7 @@ local function buildTail(def: TailDef, index: number, folder: Model): Tail
 	-- back picks out its surface (HollowDayNight switches it)
 	local lamp = Instance.new("Attachment")
 	lamp.Name = "BackLight"
-	lamp.Position = Vector3.new(0, 4.5, 0)
+	lamp.Position = Vector3.new(0, 4.5 * KAGUNE_SIZE, 0)
 	lamp.Parent = segs[math.ceil(def.segs * 0.55)].plate
 	local soft = Instance.new("PointLight")
 	soft.Color = Color3.fromRGB(205, 192, 240)
@@ -891,7 +906,7 @@ local function updateTail(
 
 	-- 8. the wound this tail tears out of
 	local back, up = -tcf.LookVector, tcf.UpVector
-	putKit(tail.wound, anchor + back * 0.2, up:Cross(back), up, Vector3.new(1.1, 1.0, 0.8) * math.max(g, 0.02))
+	putKit(tail.wound, anchor + back * 0.2, up:Cross(back), up, Vector3.new(1.1, 1.0, 0.8) * KAGUNE_SIZE * math.max(g, 0.02))
 end
 
 local function update(rig: Rig, root: BasePart, torso: BasePart, lower: BasePart, clock: number, dt: number)
