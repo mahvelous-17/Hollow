@@ -144,7 +144,8 @@ local KIT: { [string]: KitDef } = {
 	rest:   the idle coil: the direction of each link from the wound to the
 	        spear, in HumanoidRootPart space. Neighbours turn by at most 32
 	        degrees, so the gaps between plates stay narrow
-	side:   which strike path of a move this tail follows (nil = never strikes)
+	side:   which strike path of a move this tail follows (nil = its own `paths`)
+	paths:  strike paths of a tail that has no side, by move id
 	seed:   "arch" plates face the outside of a rearing arch, "up" for tails
 	        that coil around the body
 ]]
@@ -160,9 +161,58 @@ type TailDef = {
 	c2: Vector3,
 	rest: { Vector3 },
 	side: Side?,
+	paths: { [string]: { MarrowLash.Waypoint } }?,
 	seed: "arch" | "up",
 	sway: Vector3, -- idle sway of the links (right, up, back), in radians
 	phase: number,
+}
+
+local function at(t: number, x: number, y: number, z: number): MarrowLash.Waypoint
+	return { t = t, pos = Vector3.new(x, y, z) }
+end
+
+-- The third tail's part in the M1 chain, on the same beats as the other two
+-- (contact on each move's hitAt). It works below them, at shin height, so it
+-- adds to every hit without crossing the player's view.
+local LOW_PATHS: { [string]: { MarrowLash.Waypoint } } = {
+	-- cuts the legs left to right, against the right tail's sweep
+	Lash1 = {
+		at(0.00, -2.5, -1.6, -4.5),
+		at(0.10, -6.5, -1.2, -2.5),
+		at(0.15, -5.0, -1.8, -7.5),
+		at(0.19, 0.0, -1.7, -10.0),
+		at(0.25, 6.5, -1.5, -6.5),
+		at(0.46, 5.0, -1.5, -4.0),
+	},
+	-- and back again, against the left tail's sweep
+	Lash2 = {
+		at(0.00, 5.0, -1.5, -5.0),
+		at(0.10, 7.5, -1.2, -2.0),
+		at(0.15, 5.5, -1.8, -7.5),
+		at(0.19, 0.0, -1.7, -10.0),
+		at(0.25, -6.5, -1.5, -6.5),
+		at(0.46, -5.0, -1.5, -4.0),
+	},
+	-- swings out to the open left side and stabs in through the cross slash,
+	-- so the player sees it past their own body
+	Lash3 = {
+		at(0.00, -4.0, -1.5, -4.0),
+		at(0.11, -7.0, -1.2, -1.5),
+		at(0.16, -6.0, -1.0, -6.5),
+		at(0.20, -2.5, -0.4, -10.5),
+		at(0.27, -1.5, -0.2, -11.0),
+		at(0.50, -3.5, -1.5, -5.5),
+	},
+	-- hooks up from the low left as the other two slam down, like a jaw closing
+	Lash4 = {
+		at(0.00, -3.5, -1.5, -5.0),
+		at(0.20, -7.5, -1.6, -1.0),
+		at(0.28, -7.0, -1.8, -5.5),
+		at(0.34, -4.0, -1.6, -9.5),
+		at(0.38, -2.5, -0.4, -10.5),
+		at(0.44, -2.0, 1.4, -9.5),
+		at(0.80, -4.0, -1.5, -5.0),
+	},
 }
 
 local TAIL_DEFS: { TailDef } = {
@@ -240,6 +290,7 @@ local TAIL_DEFS: { TailDef } = {
 			Vector3.new(-0.928, 0.096, 0.359),
 		},
 		side = nil,
+		paths = LOW_PATHS,
 		seed = "up",
 		sway = Vector3.new(0.045, 0.015, 0.04),
 		phase = 4.4,
@@ -776,6 +827,14 @@ local function strikePose(def: TailDef, path: { MarrowLash.Waypoint }, move: Mar
 	end
 end
 
+--- The strike path this tail follows in a move, if it takes part.
+local function pathFor(def: TailDef, move: MarrowLash.Move): { MarrowLash.Waypoint }?
+	if def.side then
+		return move.tendrils[def.side]
+	end
+	return if def.paths then def.paths[move.id] else nil
+end
+
 local function updateTail(
 	rig: Rig,
 	tail: Tail,
@@ -795,7 +854,7 @@ local function updateTail(
 
 	-- 1. a new strike for this tail starts from whatever pose it is in ----------
 	local current = rig.strike
-	if current and current ~= tail.strike and def.side and current.move.tendrils[def.side] then
+	if current and current ~= tail.strike and pathFor(def, current.move) then
 		tail.strike = current
 		for i = 1, links do
 			tail.fromDirs[i] = dirs[i]
@@ -807,14 +866,15 @@ local function updateTail(
 	local strike = tail.strike
 	local lt, blendIn = 0, 0
 	local hold, recover = RECOVER_HOLD, RECOVER_TIME
-	if strike and def.side then
+	local path = if strike then pathFor(def, strike.move) else nil
+	if strike and path then
 		local move = strike.move
 		lt = clock - strike.start - strike.frozenFor
 		blendIn = smooth(lt / STRIKE_BLEND)
 		if move.heavy then
 			hold, recover = RECOVER_HOLD_HEAVY, RECOVER_TIME_HEAVY
 		end
-		strikePose(def, move.tendrils[def.side] :: { MarrowLash.Waypoint }, move, lt, root.CFrame:PointToObjectSpace(anchor), links)
+		strikePose(def, path, move, lt, root.CFrame:PointToObjectSpace(anchor), links)
 	end
 	local swayW = clock * 1.1 + rig.phase + def.phase
 	local striking = 0 -- how much of the tail's middle belongs to the strike
