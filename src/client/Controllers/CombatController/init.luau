@@ -199,12 +199,21 @@ local function faceAim(hum: Humanoid, root: BasePart, aim: Vector3, holdFor: num
 	end)
 end
 
+-- Load inside the deferred visual task so combat never waits for the renderer.
+local USE_SKEWER_VFX = true
+local USE_SEVERANCE = true -- false restores the original MarrowFourth rupture
+local function marrowFourth(layer: string, ...: any)
+	if USE_SEVERANCE and layer == "rupture" then return end
+	local renderer: any = if USE_SEVERANCE then require(script.Severance) else require(script.MarrowFourth)
+	renderer[layer](fxFolder, ...)
+end
+
 -- --------------------------------------------------------------- impact
-local function victimReact(victim: Model, move: MarrowLash.Move)
+local function victimReact(victim: Model, move: MarrowLash.Move, crimson: boolean)
 	local name = if move.heavy then "Knockdown" elseif math.random() < 0.5 then "Flinch" else "FlinchL"
 	Poses.play(victim, name)
 	Poses.freeze(victim, move.hitstop)
-	Fx.hitFlash(victim, move.heavy)
+	if not crimson then Fx.hitFlash(victim, move.heavy) end
 end
 
 local function impactAt(attacker: Model, victim: Model, move: MarrowLash.Move, aim: Vector3, mine: boolean, guarded: boolean?)
@@ -229,12 +238,14 @@ local function impactAt(attacker: Model, victim: Model, move: MarrowLash.Move, a
 		end
 		return
 	end
-	Fx.impact(pos, aim, move.heavy)
+	local skewerVfx = USE_SKEWER_VFX and move.id == "Skewer" and not isMyriad(attacker)
+	local crimson = skewerVfx or (move.id == "Lash4" and not isMyriad(attacker))
+	if not crimson then Fx.impact(pos, aim, move.heavy) end
 	if not MyriadAudio.hit(move.id, pos) then
 		Fx.sound(move.sound.hit, pos)
 		Fx.sound("hitWet", pos, if move.heavy then 1.3 else 1)
 	end
-	victimReact(victim, move)
+	victimReact(victim, move, crimson)
 	Poses.freeze(attacker, move.hitstop)
 	kagune(attacker).freeze(attacker, move.hitstop)
 	if mine then
@@ -242,7 +253,7 @@ local function impactAt(attacker: Model, victim: Model, move: MarrowLash.Move, a
 		-- combo escalation: level 1 for the light lashes, 2 for the third lash
 		-- and the skewer, 3 for the finisher (bigger cut, double air ring)
 		local level = move.level or if move.heavy then 3 elseif move.id == "Lash3" or move.id == "Skewer" then 2 else 1
-		Fx.pop(pos, aim, level, { attacker, victim })
+		if not skewerVfx then Fx.pop(pos, aim, level, { attacker, victim }) end
 		if move.heavy then
 			Fx.speedLines(0.28)
 		end
@@ -260,6 +271,63 @@ local ARCS: { [string]: { roll: number, radius: number, mirror: boolean } } = {
 	Lash3 = { roll = 0.95, radius = 9, mirror = false },
 	Lash4 = { roll = math.pi / 2, radius = 10, mirror = true },
 }
+
+local marrowRed = Color3.fromRGB(155, 5, 30)
+local marrowInk = Color3.fromRGB(51, 3, 20)
+local marrowDark = Color3.fromRGB(81, 4, 24)
+local marrowPale = Color3.fromRGB(232, 173, 164)
+
+-- Fx draws the shared swoosh at Last + 5 and rewrites Color each frame.
+-- Recolor only the host(s) made by this synchronous Marrow call.
+local paletteId = 0
+local function tintMarrowRibbon(host: BasePart)
+	local colors = {
+		edge = ColorSequence.new(marrowInk),
+		body = ColorSequence.new(marrowRed),
+		core = ColorSequence.new(Color3.fromRGB(192, 23, 43)),
+		accent = ColorSequence.new(marrowPale),
+	}
+	local layers: { { beam: Beam, core: boolean, tint: ColorSequence } } = {}
+	for _, child in host:GetChildren() do
+		if not child:IsA("Beam") then continue end
+		-- Original Fx layer brightnesses: halo 1.2, body 2, core 3.
+		local core = child.Brightness > 2.5
+		local edge = child.Brightness < 1.5
+		child.LightEmission = 0
+		child.Brightness = if edge then 0.8 elseif core then 0.92 else 1
+		table.insert(layers, {
+			beam = child, core = core,
+			tint = if core then colors.core elseif edge then colors.edge else colors.body,
+		})
+	end
+	paletteId += 1
+	local key = "HollowMarrowPalette" .. tostring(paletteId)
+	RunService:BindToRenderStep(key, Enum.RenderPriority.Last.Value + 6, function()
+		if not host.Parent then
+			RunService:UnbindFromRenderStep(key)
+			return
+		end
+		for _, layer in layers do
+			local beam = layer.beam
+			if beam.Enabled then
+				local thin = layer.core and math.max(beam.Width0, beam.Width1) <= 0.2
+				beam.Color = if thin then colors.accent else layer.tint
+			end
+		end
+	end)
+end
+
+local function marrowSwoosh(attacker: Model, side: string, getTip: any, duration: number, heavy: boolean)
+	local existing: { [Instance]: boolean } = {}
+	for _, item in fxFolder:GetChildren() do existing[item] = true end
+	Fx.swoosh(attacker, side, getTip, duration, heavy)
+	for _, item in fxFolder:GetChildren() do
+		if not existing[item] and item.Name == "Swoosh" and item:IsA("BasePart") then
+			tintMarrowRibbon(item)
+		end
+	end
+end
+
 
 --- The local player's own hit, shown at once; the server confirms it later.
 local function predictHit(attacker: Model, move: MarrowLash.Move, aim: Vector3)
@@ -324,11 +392,22 @@ local function playMove(attacker: Model, moveId: string, aim: Vector3, predicted
 	local swooshFrom = math.max(move.hitAt - 0.2, 0)
 	-- the form is fixed for the whole move, so a switch can't jump the smear
 	local myriad = isMyriad(attacker)
+	local crimson = moveId == "Lash4" and not myriad
+	local skewerVfx = USE_SKEWER_VFX and moveId == "Skewer" and not myriad
+	if skewerVfx then
+		task.defer(function() require(script.SkewerVFX).cast(attacker, move.hitAt) end)
+	end
 	local getTip = if myriad then Myriad.tip else Tendrils.tip
 	task.delay(swooshFrom, function()
 		if attacker.Parent then
-			for side in (if move.smears then {} else move.tendrils) do
-				Fx.swoosh(attacker, side, getTip :: any, move.hitAt - swooshFrom + 0.14, move.heavy)
+			for side in (if move.smears or skewerVfx then {} else move.tendrils) do
+				if crimson then
+					task.defer(marrowFourth, "streak", attacker, side, move.hitAt - swooshFrom + 0.14)
+				elseif not myriad and (moveId == "Lash1" or moveId == "Lash2" or moveId == "Lash3") then
+					marrowSwoosh(attacker, side, getTip, move.hitAt - swooshFrom + 0.14, move.heavy)
+				else
+					Fx.swoosh(attacker, side, getTip :: any, move.hitAt - swooshFrom + 0.14, move.heavy)
+				end
 			end
 		end
 	end)
@@ -360,7 +439,7 @@ local function playMove(attacker: Model, moveId: string, aim: Vector3, predicted
 		local origin = CFrame.lookAt(root.Position, root.Position + Vector3.new(aim.X, 0, aim.Z))
 		-- Lash moves draw their slash with the hook-following swoosh above, so the
 		-- static arc sprite is no longer stamped on top of it
-		if moveId == "Skewer" then
+		if moveId == "Skewer" and not skewerVfx then
 			local at = origin * CFrame.new(0.6, 0.8, -4)
 			Fx.shockRing(at.Position, origin.LookVector, 1, 6, 0.16)
 			task.delay(0.04, function()
@@ -373,7 +452,7 @@ local function playMove(attacker: Model, moveId: string, aim: Vector3, predicted
 	end)
 
 	-- afterimages trail the dash on the big swings
-	if move.heavy or moveId == "Lash3" or moveId == "Skewer" then
+	if move.heavy or moveId == "Lash3" or (moveId == "Skewer" and not skewerVfx) then
 		for k = 0, 2 do
 			task.delay(math.max(move.hitAt - 0.16, 0) + k * 0.06, function()
 				if attacker.Parent then
@@ -388,10 +467,14 @@ local function playMove(attacker: Model, moveId: string, aim: Vector3, predicted
 			return
 		end
 		-- the smear flares at the contact frame, hit or miss
-		Fx.boostSwoosh(attacker, if move.heavy then 1.3 else 0.9)
+		if not crimson and not skewerVfx then Fx.boostSwoosh(attacker, if move.heavy then 1.3 else 0.9) end
 		if move.heavy and not move.smears then
 			local slamPos = (CFrame.lookAt(root.Position, root.Position + aim) * CFrame.new(0, -2.5, -8)).Position
-			Fx.slam(slamPos)
+			if crimson and not isMyriad(attacker) then
+				task.defer(marrowFourth, "rupture", slamPos, aim, attacker)
+			else
+				Fx.slam(slamPos, moveId == "Lash4" and not isMyriad(attacker))
+			end
 			if predicted then
 				Fx.shake(0.45, 0.35)
 			end
@@ -675,6 +758,11 @@ local function onHit(attacker: Model, victim: Model, moveId: string, damage: num
 	local aim = if aimRoot then flat(pos - aimRoot.Position) else Vector3.new(0, 0, -1)
 	if killed and attacker and isMyriad(attacker) then
 		MyriadAudio.kill(pos)
+	end
+	if moveId == "Lash4" and attacker and not isMyriad(attacker) then
+		task.defer(marrowFourth, "contact", pos, aim, attacker)
+	elseif USE_SKEWER_VFX and moveId == "Skewer" and attacker and not guarded and not isMyriad(attacker) then
+		task.defer(function() require(script.SkewerVFX).contact(pos, aim) end)
 	end
 
 	if mine then

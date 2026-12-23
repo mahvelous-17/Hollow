@@ -235,7 +235,8 @@ local CONTROLS = {
 	{ "Sprint (hold)", "Shift", "B" },
 	{ "Dodge (tap)", "Shift", "B" },
 	{ "Jump", "Space", "A" },
-	{ "Free the mouse", "Left Alt", "" },
+	{ "Turn the camera", "Hold M2", "Right stick" },
+	{ "Free the mouse in shiftlock", "Left Alt", "" },
 	{ "Menu", "M", "D-pad →" },
 }
 
