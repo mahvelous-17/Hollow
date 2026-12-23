@@ -31,11 +31,15 @@ Aaron wants animations made in Blender. The jog, sprint and backpedal now are: 1
 ## Shiftlock
 Aaron had the automatic target lock-on removed on 23 December 2026 and asked for a normal shiftlock with our own icon. The character faces wherever the camera looks and the view sits over the right shoulder. Sprint only works forward; sideways and backward stay at a jog. It survives a respawn. It is on Left Ctrl because Shift is sprint and roll.
 
-The icon is a hunter's eye with a red slit pupil inside a broken ring of four talons, drawn in code (`ShiftlockIcon`). Aaron found the first version (a bare eye) too big and too basic, so this one is about 40% smaller. It opens when shiftlock comes on, and hides while a menu is open or Left Alt frees the cursor.
+The icon is a wet eye with a red slit pupil, held by four bone talons, about 26 pixels wide. It is sculpted and rendered in Blender (`blender/shiftlock_icon.py`), uploaded as one picture sheet and moved by `ShiftlockIcon`. Two earlier versions were line drawings made in code: Aaron found the first too big and both too basic, and asked for something realistic, so don't go back to line art here. It opens when shiftlock comes on, blinks every few seconds, and hides while a menu is open or Left Alt frees the cursor.
 
-It reacts to every hit you land, on the same frame as the hit effect: the talons fly out in a spin, flash red and close again, and the pupil goes wide. A finisher adds a white ring and a kill adds a red one. Quick hits in a row make it grow a little. A blocked hit only makes the eye flinch, with no red. A miss does nothing.
+![[88_shiftlock_icon_render.jpg]]
+
+It reacts to every hit you land, on the same frame as the hit effect: the talons fly out in a spin and turn blood red, the pupil goes wide, and red streaks tear out behind it. A finisher adds a pale shock ring and a kill a red one. Quick hits in a row make it grow a little. A blocked hit only makes the eye flinch, with no red. A miss does nothing.
 
 ![[87_shiftlock_icon_hits.jpg]]
+
+To change the art, edit and run the script, upload `assets/ui/shiftlock_atlas.png` as an Image, and put the new id in `SHEET` in `ShiftlockIcon`.
 
 ## Controls
 | Key | Action |
