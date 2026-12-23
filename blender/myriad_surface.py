@@ -14,7 +14,9 @@
 # Design rules learnt from playtests: hard edges stay hard (nothing here rounds
 # the silhouette), no bright crack network over the armour (it read as lava
 # rock), no wavy bands (folded metal), no noisy roughness on the blades
-# (speckle). Large areas stay dark and calm; detail gathers at rims, roots,
+# (speckle), and no long parallel lines or round pits: they read as nailed
+# planks from the gameplay camera, so the body is structured across its length.
+# Large areas stay dark and calm; detail gathers at rims, roots,
 # grooves and edges.
 import bpy, math, os
 import numpy as np
@@ -220,22 +222,23 @@ def look_plate(p, ob):
     wob = 0.014 * noise(p, 3.5, 4, 2)
     lw = lat + wob * (1 - sstep(0.9, 1, lat))
     # the two long sutures every centipede back plate has, splaying toward the rear
-    sut_c = 0.34 + 0.10 * (1 - t) ** 2
+    sut_c = 0.20 + 0.34 * np.abs(t - 0.62) ** 1.3 * 2
     x = (lw - sut_c) / 0.015
-    suture = np.exp(-x ** 2) * sstep(0.12, 0.2, t)
+    suture = np.exp(-x ** 2) * sstep(0.12, 0.2, t) * (1 - sstep(0.60, 0.74, t))
     sut_lip = (np.exp(-((x - 2.0) / 0.9) ** 2) + np.exp(-((x + 2.0) / 0.9) ** 2)) * sstep(0.14, 0.24, t) * (1 - front)
     # raised margin along the side edge, with a gutter inside it
     x = (lw - 0.735) / 0.018
-    gutter = np.exp(-x ** 2) * sstep(0.14, 0.24, t) * (1 - 0.7 * front)
+    gutter = 0.35 * np.exp(-(x / 2) ** 2) * sstep(0.14, 0.24, t) * (1 - front)
     margin = sstep(0.75, 0.80, lw) * (1 - front)
     # soft swelling of the three fields the sutures leave
     swell = (np.cos(np.clip(lw / sut_c, 0, 1) * math.pi / 2) * 0.5 +
              np.sin(np.clip((lw - sut_c) / (0.735 - sut_c), 0, 1) * math.pi)) * np.sin(np.clip((t - 0.2) / 0.62, 0, 1) * math.pi) ** 0.7
     # layered growth lips behind the rear lip
-    g = t * 11 + 1.1 * noise(p, 4, 6, 3) + 0.8 * (1 - lat)
+    # and, fainter, over the whole back: arcs that follow the pointed rear edge
+    g = t * 8.5 + 0.9 * noise(p, 3.2, 6, 3) - 1.6 * lat ** 2
     frac = g - np.floor(g)
-    growth = np.minimum((1 - frac) ** 1.6, frac * 9) * sstep(-0.1, 0.5, noise(p, 3.1, 25, 2)) * \
-        np.maximum(sstep(0.13, 0.2, t) * (1 - sstep(0.22, 0.34, t)), 0.8 * front)
+    growth = np.minimum((1 - frac) ** 1.5, frac * 10) * sstep(-0.45, 0.35, noise(p, 2.6, 25, 2)) * sstep(0.13, 0.2, t) * \
+        (0.55 + 0.45 * np.maximum(1 - sstep(0.22, 0.34, t), front))
     # tubercles crowd the rear lip and the margin; pores fill between them
     spike = (lat < 0.17) * (t < 0.26) * back
     d1, d2, rv = cells(p, 16000, 7, box)
@@ -250,9 +253,9 @@ def look_plate(p, ob):
     # battle damage: mostly fine scores along the body, a few deep cuts
     rng = np.random.default_rng(11)
     segs = []
-    for _ in range(36):
+    for _ in range(20):
         u0, v0 = rng.uniform(0.1, 1.05), rng.uniform(-0.34, 0.34)
-        a, L = rng.normal(1.3, 0.35), rng.uniform(0.05, 0.22)
+        a, L = rng.uniform(0.2, 2.9), rng.uniform(0.04, 0.15)
         deep = rng.random() < 0.14
         segs.append((u0, v0, u0 + math.cos(a) * L, v0 + math.sin(a) * L,
                      0.010 if deep else 0.0035, 0.013 if deep else 0.004))
@@ -261,8 +264,8 @@ def look_plate(p, ob):
     chip_n = noise(p, 21, 12, 2)
     edge = np.clip(hi, 0, 1)
     chip = sstep(0.45, 0.62, chip_n) * sstep(0.18, 0.5, edge) * (1 - spike)
-    hard = (0.012 * swell - 0.016 * suture + 0.004 * sut_lip - 0.012 * gutter + 0.004 * margin - 0.008 * growth
-            + 0.0065 * tub - 0.007 * pore - 0.0013 * cell - 0.005 * wr + 0.0022 * fib * (1 - 0.6 * tub_mask) + 0.003 * mid + gh - 0.010 * chip) * (1 - 0.75 * spike)
+    hard = (0.022 * swell - 0.016 * suture + 0.004 * sut_lip - 0.012 * gutter + 0.004 * margin - 0.012 * growth
+            + 0.0065 * tub - 0.004 * pore - 0.0015 * cell - 0.006 * wr + 0.0006 * fib * (1 - 0.6 * tub_mask) + 0.003 * mid + gh - 0.010 * chip) * (1 - 0.75 * spike)
     # flank: folded hide with little hard islands in it
     w1 = noise(p, (9, 5, 26), 26, 3)
     fold = 1 - np.abs(w1) * 2.2
@@ -270,13 +273,13 @@ def look_plate(p, ob):
     soft = 0.012 * np.clip(fold, 0, 1) ** 2 * -1 + 0.010 * isl + 0.003 * mid
     # belly: one smooth plate with a groove down each side
     bx = (lw - 0.36) / 0.03
-    bg = np.exp(-bx ** 2) * sstep(0.1, 0.2, t) * (1 - front)
-    bel = -0.012 * bg + 0.0022 * fib + 0.004 * mid - 0.006 * pore
+    bg = 0.4 * np.exp(-(bx / 2) ** 2) * sstep(0.1, 0.2, t) * (1 - front)
+    bel = -0.012 * bg - 0.012 * growth - 0.0015 * cell + 0.004 * mid
     h = back * hard + flank * soft + belly * bel
     h *= np.where(inner > 0.5, 0.2, 1)
 
-    dark = np.clip(0.95 * suture + 0.9 * gutter + 0.75 * pore + 0.45 * growth + 0.35 * wr + 0.28 * cell, 0, 0.93)
-    col = mix(PLUM * 0.55, PLUM * 1.35, sstep(-0.7, 0.8, big + 0.25 * fib))
+    dark = np.clip(0.95 * suture + 0.9 * gutter + 0.45 * pore + 0.62 * growth + 0.35 * wr + 0.28 * cell, 0, 0.93)
+    col = mix(PLUM * 0.55, PLUM * 1.35, sstep(-0.7, 0.8, big + 0.25 * mid))
     col = mix(col, np.array((0.018, 0.008, 0.042)), 0.45 * sstep(0.1, 0.9, noise(p, 1.7, 21, 2)))  # cold violet drift
     col = mix(col, WINE, 0.75 * np.maximum(front * 0.9, rear * 0.35) * sstep(-0.6, 0.5, mid + 0.2))
     col = mix(col, INK, dark)
@@ -289,7 +292,7 @@ def look_plate(p, ob):
     hide = mix(np.array((0.110, 0.006, 0.012)), np.array((0.020, 0.002, 0.006)), np.clip(fold, 0, 1) ** 2)
     hide = mix(hide, PLUM * 1.2, 0.85 * sstep(0.1, 0.5, isl))
     col = mix(col, hide, flank)
-    bcol = mix(mix(PLUM * 0.5, WINE, 0.35 + 0.35 * sstep(-0.5, 0.6, big)), INK, np.clip(0.9 * bg + 0.6 * pore, 0, 0.9))
+    bcol = mix(mix(PLUM * 0.5, WINE, 0.35 + 0.35 * sstep(-0.5, 0.6, big)), INK, np.clip(0.9 * bg + 0.6 * growth + 0.25 * cell, 0, 0.9))
     col = mix(col, bcol, belly)
     col = np.where(inner[:, None] > 0.5, mix(INK, CLOT, sstep(-0.5, 0.6, mid)), col)
 
@@ -323,11 +326,8 @@ def look_blade(p, ob):
     fuller = np.clip(1 - fw ** 2, 0, 1) ** 0.6 * fe
     fl_lip = np.exp(-((fw - 1.12) / 0.16) ** 2) * fe
     # knuckled root: ridges and pores where the claw leaves the plate
-    fl = noise(q, (15, 0.9, 5), 35, 2)                  # deep flutes running out of the root
+    fl = noise(q, (6, 0.9, 5), 35)                  # deep flutes running out of the root
     ridges = sstep(0.05, 0.75, fl) * root * (1 - bevel)
-    box = ((-0.3, -1.9, -0.3), (1.1, 0.5, 0.3))
-    e1, _, ev = cells(p, 9000 if not small else 16000, 38, box)
-    pore = np.clip(1 - e1 / (0.008 + 0.010 * ev) / k, 0, 1) * (ev > 0.5) * root
     # small V notches knocked into the cutting edges
     nr = np.random.default_rng(37)
     nick = np.zeros(len(u))
@@ -343,12 +343,12 @@ def look_blade(p, ob):
     gh, cut = gouges(u * L, np.where(side > 0, v * 0.7 * k, 5 - v * 0.7 * k), segs +
                      [(a, 5 - b, c, 5 - e, w, dp) for a, b, c, e, w, dp in
                       [(s[0] * 0.9 + 0.1, s[1] * 0.8 + 0.05, s[2] * 0.9 + 0.1, s[3] * 0.8 + 0.05, s[4], s[5]) for s in segs]])
-    h = k * (0.002 * shoulder - 0.020 * fuller + 0.006 * fl_lip - 0.016 * ridges - 0.010 * pore
-             + 0.0022 * fib * (1 - bevel) - 0.016 * nick) + gh
+    h = k * (0.002 * shoulder - 0.020 * fuller + 0.006 * fl_lip - 0.007 * ridges
+             + 0.0005 * fib * (1 - bevel) - 0.016 * nick) + gh
 
-    col = mix(JET * 0.8, JET * 2.1, sstep(-0.6, 0.8, big + 0.35 * fib))
+    col = mix(JET * 0.8, JET * 2.1, sstep(-0.6, 0.8, big))
     col = mix(col, WINE * 0.8, 0.8 * root * sstep(-0.5, 0.6, big + 0.4 * (1 - u * 4)))
-    col = mix(col, INK * 0.6, np.clip(0.7 * fuller + 0.7 * pore + 0.6 * ridges, 0, 0.9))
+    col = mix(col, INK * 0.6, np.clip(0.7 * fuller + 0.35 * ridges, 0, 0.9))
     col = mix(col, CLOT, 0.55 * fuller * sstep(0.0, 0.6, noise(q, (6, 2, 6), 41, 2)))
     col = mix(col, PLUM * 1.5, 0.5 * fl_lip + 0.45 * shoulder)
     steel = np.clip(bevel * sstep(0.12, 0.24, u), 0, 1)
@@ -356,7 +356,7 @@ def look_blade(p, ob):
     col = mix(col, STEEL * 0.20, 0.75 * steel)
     col = mix(col, STEEL * 1.9, sstep(0.25, 0.9, edge) * (1 - 0.8 * nick))
     col = mix(col, STEEL * 0.35, 0.6 * cut)
-    rough = 0.27 + 0.035 * big + 0.02 * fib + 0.25 * fuller + 0.3 * pore + 0.22 * ridges + 0.12 * root
+    rough = 0.27 + 0.035 * big + 0.02 * fib + 0.25 * fuller + 0.12 * ridges + 0.10 * root
     rough = mix(rough, 0.20, steel) + 0.12 * cut + 0.2 * nick
     metal = 0.15 + 0.5 * steel + 0.15 * sstep(0.3, 0.9, edge)
     return h, finish(col, rough, metal)
@@ -389,7 +389,7 @@ def look_spear(p, ob):
     m = sstep(0.17, 0.26, u) * fade
     c1, l1 = channel(0.34, 0.10)
     c2, l2 = channel(1.05, 0.085)
-    ch, cl = np.maximum(c1, 0.7 * c2) * m, np.maximum(l1, 0.7 * l2) * m
+    ch, cl = np.maximum(c1, 0.3 * c2) * m, np.maximum(l1, 0.3 * l2) * m
     side = np.exp(-(np.arctan2(sa, np.abs(ca)) / 0.16) ** 2) * sstep(0.12, 0.25, u)
     collar = 1 - sstep(0.02, 0.17, u)
     box = ((-0.62, -0.4, -0.75), (0.62, 2.1, 0.6))
@@ -411,10 +411,10 @@ def look_spear(p, ob):
     chip_n = noise(p, 15, 60, 2)
     nick = sstep(0.55, 0.72, chip_n) * sstep(0.3, 0.6, edge) * fade * (np.abs(sa) < 0.3)
     thin = np.clip(rad / 0.12, 0.05, 1)       # calm the relief toward the needle tip
-    h = thin * (chev - 0.022 * ch + 0.007 * cl + 0.0065 * tub - 0.008 * pore - 0.0014 * cell - 0.006 * wr + 0.0028 * fib
+    h = thin * (chev - 0.022 * ch + 0.007 * cl + 0.0065 * tub - 0.008 * pore - 0.0014 * cell - 0.006 * wr + 0.0007 * fib
                 + 0.003 * mid * fade - 0.010 * nick + gh)
 
-    col = mix(PLUM * 0.55, PLUM * 1.25, sstep(-0.7, 0.8, big + 0.3 * fib))
+    col = mix(PLUM * 0.55, PLUM * 1.25, sstep(-0.7, 0.8, big + 0.25 * mid))
     col = mix(col, np.array((0.017, 0.007, 0.040)), 0.6 * sstep(0.0, 0.9, noise(p, 1.5, 61, 2)))
     col = mix(col, WINE, 0.7 * np.maximum(collar, 0.5 * shade))
     col = mix(col, INK, np.clip(0.85 * ch + 0.28 * cell + 0.35 * wr + 0.75 * pore + 0.85 * shade * (1 - collar * 0.4), 0, 0.93))
@@ -471,7 +471,7 @@ def look_flesh(p, ob):
 
 LOOKS = {"MyriadPlate": look_plate, "MyriadBlade": look_blade, "MyriadSpike": look_blade,
          "MyriadSpear": look_spear, "MyriadFlesh": look_flesh}
-CAGE = {"MyriadPlate": 0.022, "MyriadFlesh": 0.09, "MyriadSpear": 0.05, "MyriadBlade": 0.03, "MyriadSpike": 0.025}
+CAGE = {"MyriadPlate": 0.032, "MyriadFlesh": 0.09, "MyriadSpear": 0.05, "MyriadBlade": 0.03, "MyriadSpike": 0.025}
 
 
 # ------------------------------------------------------------------ bake

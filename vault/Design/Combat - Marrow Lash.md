@@ -542,3 +542,23 @@ The tails used to be a Verlet spring chain. It bounced for four reasons: the tai
 - **Size:** body widths went from 2.6 / 2.2 / 2.1 to 2.0 / 1.7 / 1.65. `blade`, `spike` and `spear` are now separate sizes, so slimming the body doesn't shrink them.
 
 Simulated at 30, 60 and 144 fps: no overshoot or rebound after turns, any M1, the combo or Skewer. Turns settle in about 0.35 s.
+
+### Myriad v15: flat centipede body, sculpted textures on every part (Dec 23)
+
+![[kagune_myriad_v15_gameplay.jpg]]
+![[kagune_myriad_v15_turn.jpg]]
+![[kagune_myriad_v15_combo.jpg]]
+![[kagune_myriad_v15_night.jpg]]
+![[kagune_myriad_v15_skewer_night.jpg]]
+
+Feedback: the body still looked cylindrical, and every part needed real texture and depth.
+
+- **Shape:** each segment is a flat centipede plate, about twice as wide as it is tall, with squared sides and raked rear corners.
+- **Texture:** each part (body plate, blade, spike, spearhead, muscle) is sculpted at high resolution in Blender and baked to colour, normal, roughness and metalness maps. The muscle has a glow mask instead of metalness. See `blender/myriad_surface.py`.
+- **Gaps:** one textured muscle sleeve per gap replaces the old glowing cores and links. It glows harder at night (`GLOW_DAY`, `GLOW_NIGHT`).
+- **Night light:** each tail carries one soft light, tagged `HollowNightLight`, because the dark armour went black at night without it.
+- **Motion:** unchanged from v9.
+
+Learnt on the way: long parallel grooves and round pits read as nailed planks from the gameplay camera, so the detail runs across the body. If black holes appear in a bake, the sculpt is poking through the bake cage: raise that part's value in `CAGE`.
+
+Checked in Studio: fast turns, all four M1 hits and Skewer, by day and at night, with no Myriad script errors. Not checked: more than one player.
