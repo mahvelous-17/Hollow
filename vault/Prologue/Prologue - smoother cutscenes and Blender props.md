@@ -32,4 +32,9 @@ Each prop is one mesh with one material: a 64×64 colour-swatch palette, faces U
 ![[props302-blender-all.png]]
 ![[props302-blender-clock.png]]
 
-Upload is waiting on Studio Assistant → MCP Permissions → Local file access for `/Users/aaronjiang/Hollow (Roblox)/blender_out`. After that: upload as one Model, insert, and swap the primitives in Unit302 (Clock, ClockHand, CupNoodle, Chopsticks, Phone, Book, TrashBag, Shoe, Umbrella, CeilingLight) keeping `HollowRattle` tags; mark with attribute `SmallPropsUpgraded`; run `HollowZFight`.
+### In the place (Dec 23)
+Imported with Studio's **File > Import** (one Model, uploaded to Roblox under the owner's account), templates kept in `ReplicatedStorage.HollowProps.Small`. `src/HollowApartmentSmallProps.lua` (ServerStorage) swaps the Unit302 primitives for them: Clock (+ hands), 3 cup noodles (2 eaten, 1 sealed, bands removed), chopsticks, phone, 2 trash bags, sneakers (one pair for the two block shoes), umbrella (keeps its lean), ceiling light (keeps `RoomLight` PointLight; old PullCord removed) and adds a mug and ashtray on the low table and a book stack by the window. Swapped meshes keep the primitive's name, tags (`HollowRattle`) and children. Attribute `SmallPropsUpgraded` on Unit302. `HollowZFight` scan: 0 pairs. Run it after the apartment is built and scaled (it scales the props by 1.40 itself). The importer already turns glTF fronts to Roblox -Z, so `FRONT_YAW = 0`.
+
+![[props302-studio-clock.jpg]]
+![[props302-studio-table.jpg]]
+![[props302-studio-entry.jpg]]
