@@ -425,7 +425,9 @@ local function drawRibbon(sw: Swoosh, pts: { { p: Vector3, age: number, spd: num
 			if la > 1e-4 and lb > 1e-4 then
 				local turn = math.acos(math.clamp(a:Dot(b) / (la * lb), -1, 1))
 				if turn > 1e-3 then
-					maxW[k] = 1.6 * ((la + lb) * 0.5) / turn
+					-- never below the 0.01 minimum width: math.clamp errors when
+					-- max < min (a sharp turn between very short samples)
+					maxW[k] = math.max(1.6 * ((la + lb) * 0.5) / turn, 0.01)
 				end
 			end
 		end
