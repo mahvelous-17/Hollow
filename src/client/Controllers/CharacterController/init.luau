@@ -30,7 +30,6 @@ CharacterController.dodged = Signal.new() :: Signal.Signal<Vector3, string>
 
 local sprintRemote: RemoteEvent
 local dodgeRemote: RemoteEvent
-local controls: any = nil -- PlayerModule's ControlModule: WASD, thumbstick and touch in one vector
 
 local char: Model? = nil
 local hum: Humanoid? = nil
@@ -38,6 +37,7 @@ local root: BasePart? = nil
 local baseJump = 7.2
 
 -- input
+local stick = Vector3.zero -- where the player is pushing, world space, length 0..1
 local sprintHeld = false -- the dedicated sprint button
 local tapAt: number? = nil -- roll/sprint key went down at
 local sprintToggle = false -- touch uses a toggle
@@ -89,10 +89,10 @@ local PROFILE: { [string]: (number) -> number } = {
 		elseif k < 0.45 then
 			return 1
 		end
-		return 1 - 0.72 * ((k - 0.45) / 0.55) ^ 1.3
+		return 1 - 0.45 * ((k - 0.45) / 0.55) ^ 1.2
 	end,
 	Backstep = function(k)
-		return (1 - k) ^ 1.7
+		return math.min(1, 0.45 + 5 * k) * (1 - k) ^ 1.3
 	end,
 }
 local PEAK: { [string]: number } = {}
@@ -133,18 +133,6 @@ local function wantsSprint(moving: boolean): boolean
 	return CharacterState.canAct(char)
 end
 
---- The stick in world space, length 0..1.
-local function readInput(): Vector3
-	local mv: Vector3 = if controls then controls:GetMoveVector() else Vector3.zero
-	if mv.Magnitude < 0.08 or UserInputService:GetFocusedTextBox() then
-		return Vector3.zero
-	end
-	local look = workspace.CurrentCamera.CFrame.LookVector
-	local yaw = yawOf(look)
-	local world = CFrame.Angles(0, yaw, 0) * Vector3.new(mv.X, 0, mv.Z)
-	return if world.Magnitude > 1 then world.Unit else world
-end
-
 -- ------------------------------------------------------------------ dodge
 -- Returns true when the press is spent (started, or can't be afforded).
 local function tryDodge(): boolean
@@ -155,7 +143,7 @@ local function tryDodge(): boolean
 	if now < nextDodge or not grounded or not CharacterState.canAct(char) or attr("LockDodge") then
 		return false
 	end
-	local input = readInput()
+	local input = stick
 	local kind = if input.Magnitude > 0.1 then "Roll" else "Backstep"
 	local spec = DODGES[kind]
 	if stamina() < spec.Cost then
@@ -225,7 +213,10 @@ local function step(dt: number)
 	end
 	dt = math.min(dt, 0.1)
 	local now = os.clock()
-	local input = readInput()
+	-- Roblox's control script (Input priority) has just written keys, thumbstick or touch into
+	-- MoveDirection. Read it here, before our own Move call below replaces it.
+	stick = hum.MoveDirection * Vector3.new(1, 0, 1)
+	local input = stick
 	local moving = input.Magnitude > 0.1
 
 	-- ladders, water and seats keep the stock controller
@@ -279,7 +270,7 @@ local function step(dt: number)
 			dodge = nil
 			d = nil
 			-- come out of it already moving if the stick is held
-			speed = if moving then M.WalkSpeed * 0.75 else 0
+			speed = if moving then M.WalkSpeed * 0.85 else M.WalkSpeed * 0.3
 		else
 			speed = PROFILE[d.kind](k) * PEAK[d.kind]
 			heading = yawOf(d.dir)
@@ -474,10 +465,6 @@ function CharacterController.start()
 		tapAt = nil
 	end)
 
-	task.spawn(function()
-		local module = player:WaitForChild("PlayerScripts"):WaitForChild("PlayerModule")
-		controls = (require(module) :: any):GetControls()
-	end)
 	Locomotion.start()
 	player.CharacterAdded:Connect(bindCharacter)
 	if player.Character then

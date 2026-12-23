@@ -41,7 +41,7 @@ export type Dodge = { Cost: number, Duration: number, Distance: number, IFrames:
 
 -- IFrames is also when an attack may cancel the rest of the dodge. Cooldown is start to start.
 Config.Dodges = {
-	Roll = { Cost = 22, Duration = 0.7, Distance = 14, IFrames = 0.43, Cooldown = 0.72 },
+	Roll = { Cost = 22, Duration = 0.72, Distance = 12.5, IFrames = 0.43, Cooldown = 0.74 },
 	Backstep = { Cost = 14, Duration = 0.48, Distance = 6.5, IFrames = 0.24, Cooldown = 0.56 },
 } :: { [string]: Dodge }
 

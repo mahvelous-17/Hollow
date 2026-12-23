@@ -378,7 +378,7 @@ end
 local function makeMarker()
 	local gui = Instance.new("BillboardGui")
 	gui.Name = "HollowLockOn"
-	gui.Size = UDim2.fromOffset(9, 9)
+	gui.Size = UDim2.fromOffset(11, 11)
 	gui.AlwaysOnTop = true
 	gui.LightInfluence = 0
 	gui.StudsOffsetWorldSpace = Vector3.new(0, 0.4, 0)

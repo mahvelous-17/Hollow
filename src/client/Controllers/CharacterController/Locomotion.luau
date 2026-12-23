@@ -255,9 +255,33 @@ local function solveLeg(out: { [string]: CFrame }, side: string, leg: Leg, pelvi
 	out[side .. "Ankle"] = (shin * leg.ankle.r0):Inverse() * foot * leg.ankle.r1
 end
 
+-- The foot's path through the air, one row per moment of the swing:
+-- time, forward (leg lengths), height (leg lengths), foot pitch (degrees, negative = heel up).
+-- The first and last rows are filled in from the stance so the foot leaves and meets the ground
+-- at ground speed; everything between is a smooth curve through the rows.
+type Row = { number }
+local WALK: { Row } = { { 0.3, -0.3, 0.17, -34 }, { 0.58, 0.1, 0.12, -8 }, { 0.84, 0.42, 0.08, 12 } }
+local JOG: { Row } = { { 0.27, -0.62, 0.42, -78 }, { 0.55, 0.06, 0.38, -34 }, { 0.82, 0.5, 0.19, 2 } }
+local SPRINT: { Row } = { { 0.25, -0.66, 0.62, -95 }, { 0.53, 0.14, 0.58, -42 }, { 0.8, 0.66, 0.3, 0 } }
+
+local keys: { Row } = { { 0, 0, 0, 0 }, { 0, 0, 0, 0 }, { 0, 0, 0, 0 }, { 0, 0, 0, 0 }, { 1, 0, 0, 0 } }
+local function curve(s: number, c: number, first: number, last: number): number
+	local i = 1
+	while i < 4 and s > keys[i + 1][1] do
+		i += 1
+	end
+	local a, b = keys[i], keys[i + 1]
+	local h = b[1] - a[1]
+	local ta = if i == 1 then first else (b[c] - keys[i - 1][c]) / (b[1] - keys[i - 1][1])
+	local tb = if i == 4 then last else (keys[i + 2][c] - a[c]) / (keys[i + 2][1] - a[1])
+	local t = clamp((s - a[1]) / h, 0, 1)
+	local t2, t3 = t * t, t * t * t
+	return (2 * t3 - 3 * t2 + 1) * a[c] + (t3 - 2 * t2 + t) * h * ta + (3 * t2 - 2 * t3) * b[c] + (t3 - t2) * h * tb
+end
+
 -- the tucked body for a roll, blended in per joint
 local TUCK: { [string]: CFrame } = {
-	Waist = deg(-48, 0, 0), Neck = deg(-38, 0, 0),
+	Waist = deg(-48, 0, 0), Neck = deg(-52, 0, 0),
 	RightShoulder = deg(78, 0, -12), LeftShoulder = deg(78, 0, 12),
 	RightElbow = deg(92, 0, 0), LeftElbow = deg(92, 0, 0),
 	RightWrist = ID, LeftWrist = ID,
@@ -363,21 +387,39 @@ local function animate(rig: Rig, dt: number, now: number)
 
 	-- ---- stride: cadence rises with speed, and a foot is down only as long as the leg can reach
 	local turning = smooth((math.abs(rig.yawRate) - 1.2) / 3) * (1 - moving) -- small steps while turning on the spot
-	local cadence = (0.85 + 0.052 * speed) * math.max(moving, turning * 0.9) -- strides per second
+	local cadence = (0.9 + 0.052 * speed) * math.max(moving, turning * 0.9) -- strides per second
 	rig.phase = (rig.phase + cadence * dt) % 1
 	local phase = rig.phase
-	local halfMax = L * mix(0.42, 0.62, sprint) * mix(1, 0.72, math.abs(dir.X)) -- shorter sidesteps
-	local duty = if cadence > 0.1 then clamp(2 * halfMax * cadence / math.max(speed, 0.1), 0.18, 0.62) else 0.62
-	local half = if cadence > 0.1 then math.min(speed * duty / cadence / 2, halfMax * 1.15) else 0
-	local lift = L * (0.07 + 0.2 * run + 0.17 * sprint)
+	local ahead = clamp(-dir.Z, 0, 1) -- 1 running forward, 0 for sidesteps and backpedalling
+	local gallop = run * ahead
+	-- a runner lands almost under the body and pushes off far behind it
+	local reach = L * mix(0.4, mix(0.27, 0.32, sprint), gallop) * mix(1, 0.75, math.abs(dir.X))
+	local push = L * mix(0.42, mix(0.56, 0.64, sprint), gallop) * mix(1, 0.75, math.abs(dir.X))
+	local duty = if cadence > 0.1 then clamp((reach + push) * cadence / math.max(speed, 0.1), 0.17, 0.62) else 0.62
+	local span = if cadence > 0.1 then math.min(speed * duty / cadence / (reach + push), 1.12) else 0
+	reach *= span
+	push *= span
+	local heelUp = mix(0.09, mix(0.17, 0.21, sprint), gallop) * L -- ankle height at toe-off
+	local toePitch = mix(-26, mix(-46, -54, sprint), gallop)
+	for i = 1, 3 do
+		local row = keys[i + 1]
+		for c = 1, 4 do
+			row[c] = mix(WALK[i][c], mix(JOG[i][c], SPRINT[i][c], sprint), gallop)
+		end
+		row[2] *= L * math.min(span, 1)
+		row[3] *= L * mix(1, 1.6, run * (1 - ahead))
+	end
+	keys[1][2], keys[1][3], keys[1][4] = -push, heelUp, toePitch
+	keys[5][2], keys[5][3], keys[5][4] = reach, 0, mix(10, 3, gallop)
+	local drag = -math.min(speed * (1 - duty) / math.max(cadence, 0.1), 3 * L) -- ground speed per swing
 
 	-- ---- pelvis
 	local bob = cos(2 * TAU * (phase - duty / 2)) -- 1 when a leg is under the body
 	local swing = cos(TAU * phase) -- 1 when the right leg is in front
-	local y = -L * (0.025 + 0.05 * run + 0.03 * sprint + 0.05 * guard * (1 - run))
-	y += moving * mix(0.022, -0.05, run) * L * bob
+	local y = -L * (0.025 + 0.035 * run + 0.015 * sprint + 0.05 * guard * (1 - run))
+	y += moving * mix(0.022, -0.05 - 0.01 * sprint, run) * L * bob
 	local forward = clamp(-acc.Z, -75, 75)
-	local leanF = 2.5 * run + 9 * sprint + forward * (if forward > 0 then 0.17 else 0.24) + 4 * guard - dip / L * 40
+	local leanF = 9 * gallop + 11 * sprint * ahead + forward * (if forward > 0 then 0.17 else 0.24) + 4 * guard - dip / L * 40
 	local leanS = clamp(rig.yawRate * speed * 0.16, -15, 15) - clamp(acc.X, -60, 60) * 0.09
 	leanF *= 1 - air * 0.6
 	leanS *= 1 - air
@@ -390,13 +432,13 @@ local function animate(rig: Rig, dt: number, now: number)
 
 	local breath = sin(now * 1.75)
 	local sway = sin(now * 0.62) * (1 - moving) * (1 - guard * 0.5)
-	local pelvisSwing = swing * (4 + 5 * run) * moving
+	local pelvisSwing = swing * (4 + 2 * run + 2 * sprint) * moving
 
 	rig.drop = mix(rig.drop, clamp(math.min(rig.legs[1].ground, rig.legs[2].ground), -0.45 * L, 0), 1 - exp(-12 * dt))
 	local pelvis = rig.pelvis0
 		+ Vector3.new(sway * 0.05 * L, y + dip + rig.drop * (1 - air) + breath * 0.008, 0)
 	pelvis *= CFrame.Angles(0, rad(hipYaw + pelvisSwing), 0)
-		* deg(-leanF * 0.45, 0, leanS * 0.6 + sway * 1.6 + sin(TAU * phase) * 2.2 * moving)
+		* deg(-leanF * 0.45, 0, leanS * 0.6 + sway * 1.6 + sin(TAU * phase) * mix(2.2, 1.2, run) * moving)
 
 	-- ---- dodge progress
 	local dodge = rig.dodge
@@ -422,16 +464,15 @@ local function animate(rig: Rig, dt: number, now: number)
 		local along, raise, pitch
 		if p < duty then
 			local u = p / duty
-			along = half * (1 - 2 * u)
-			local heel = smooth((u - 0.55) / 0.45) -- roll onto the toes before leaving the ground
-			pitch = mix(10 * (1 - smooth(u / 0.25)), -38 * (0.5 + 0.5 * run), heel)
-			raise = heel * 0.13 * L * (0.4 + 0.6 * run)
+			along = mix(reach, -push, u)
+			local heel = clamp((u - 0.4) / 0.6, 0, 1) ^ 1.8 -- roll onto the toes before leaving the ground
+			pitch = mix(keys[5][4] * (1 - smooth(u / 0.3)), toePitch, heel)
+			raise = heel * heelUp
 		else
 			local s = (p - duty) / (1 - duty)
-			along = half * -cos(math.pi * s)
-			local arc = sin(math.pi * s ^ 0.82)
-			raise = arc * lift + (1 - smooth(s / 0.4)) * 0.13 * L * (0.4 + 0.6 * run)
-			pitch = mix(-38 * (0.5 + 0.5 * run), 10, smooth(s))
+			along = curve(s, 2, drag, drag)
+			raise = math.max(curve(s, 3, L * mix(0.4, 1.3, gallop), -L * 0.25), 0)
+			pitch = curve(s, 4, -120 * gallop, 0)
 		end
 		-- walking backwards or sideways the foot stays flatter
 		pitch *= clamp(-dir.Z, 0.15, 1)
@@ -442,7 +483,7 @@ local function animate(rig: Rig, dt: number, now: number)
 		local rest = leg.rest
 		local stance = (1 - moving) * (1 - 0.35 * turning)
 		-- idle: feet a little apart, one slightly ahead; ready stance: wider and staggered
-		local x = rest.X * mix(1.12, mix(0.9, 0.62, run), moving) + leg.side * 0.1 * guard * stance * L
+		local x = rest.X * mix(1.12, 0.94, moving) + leg.side * 0.1 * guard * stance * L
 		local z = rest.Z - leg.side * stance * L * mix(0.04, -0.2, guard)
 		local target = Vector3.new(x, rest.Y + raise, z) + dir * along * moving
 
@@ -488,23 +529,31 @@ local function animate(rig: Rig, dt: number, now: number)
 	end
 
 	-- ---- spine and head
-	local chestYaw = -(hipYaw + pelvisSwing) - swing * (5 + 7 * run) * moving - 9 * guard * (1 - moving)
-	local fold = -leanF * 0.55 - 3 * guard + breath * 1.1 * (1 - run)
-	out.Waist = deg(fold - air * 7, chestYaw, leanS * 0.4 - sway * 1.8)
+	-- Chest and head are aimed in root space, then turned into joint angles. Twisting them about the
+	-- upright axis keeps the shoulders level; twisting about the leaning spine makes them rock.
+	local pelvisRot = pelvis.Rotation
+	local chestYaw = -swing * (5 + 4 * run + 3 * sprint) * moving - 9 * guard * (1 - moving)
+	local chest = CFrame.Angles(0, rad(chestYaw), 0)
+		* deg(-leanF - 3 * guard + breath * 1.1 * (1 - run) - air * 7 - 13 * stepW, 0, leanS - sway * 0.2)
+	local waist, neck = rig.joints.Waist, rig.joints.Neck
+	out.Waist = (pelvisRot * waist.r0):Inverse() * chest * waist.r1
 	-- the head stays level and looks into the turn first
 	local look = clamp(rig.yawRate * 5.5, -34, 34)
-	out.Neck = deg(leanF * 0.62 + 2 * guard - breath * 0.6 + air * 4, swing * 5 * moving * (0.6 + 0.4 * run) + look + 7 * guard * (1 - moving), -leanS * 0.6)
+	local head = CFrame.Angles(0, rad(chestYaw * 0.2 + look), 0)
+		* deg(-leanF * 0.35 - guard + breath * 0.5 * (1 - run) - air * 3 - 5 * stepW, 0, leanS * 0.4)
+	out.Neck = (chest * neck.r0):Inverse() * head * neck.r1
 
 	-- ---- arms: opposite the legs, elbows close up with speed
-	local amp = (15 + 17 * run + 20 * sprint) * moving
-	local elbow = mix(13 + 7 * moving, 72, run) + 14 * sprint
+	local amp = (17 + 17 * run + 16 * sprint) * moving
+	local elbow = mix(13 + 7 * moving, 80, run) + 10 * sprint
 	for i, side in { "Right", "Left" } do
 		local s = if i == 1 then 1 else -1
 		local a = cos(TAU * (phase - 0.03)) * -s -- 1 when this arm is in front
-		local px = a * amp + 3 - 8 * sprint + breath * 0.8 * (1 - moving)
-		local pz = mix(8, 11, run) + breath * 1.1 * (1 - moving)
-		local yawIn = 10 * run + math.max(a, 0) * 12 * run
-		local e = elbow + a * (8 + 10 * run) * moving
+		-- the lean tips the arms forward too, so the swing is centred a little behind the chest
+		local px = a * amp + mix(3, -2, run) + breath * 0.8 * (1 - moving)
+		local pz = mix(7, 4, run) + breath * 1.1 * (1 - moving)
+		local yawIn = (13 + 9 * a) * run
+		local e = elbow + a * (7 + 9 * run) * moving
 		-- ready stance: hands up and forward, the front one higher
 		local g = guard * (1 - 0.7 * run)
 		px = mix(px, if s == 1 then 14 else 30, g * 0.8)
@@ -513,7 +562,7 @@ local function animate(rig: Rig, dt: number, now: number)
 		if air > 0.01 then
 			local rise = smooth((vy + 18) / 40)
 			px = mix(px, mix(18, if s == 1 then -28 else 48, rise), air)
-			pz = mix(pz, mix(46, 20, rise), air)
+			pz = mix(pz, mix(16 + 30 * smooth(-vy / 55), 18, rise), air) -- arms only fly out in a real fall
 			e = mix(e, mix(34, 46, rise), air)
 		end
 		px += stepW * 24
@@ -526,7 +575,7 @@ local function animate(rig: Rig, dt: number, now: number)
 	-- ---- roll: the whole body turns over a ball on the ground
 	if rollW > 0 then
 		local turn = smooth((k - 0.05) / 0.62)
-		local ball = -rig.stand + 0.62 * L
+		local ball = -rig.stand + 0.74 * L
 		local tuckY = CFrame.new(0, mix(pelvis.Y + 0.5, ball, smooth(k / 0.2) * (1 - smooth((k - 0.6) / 0.25))), 0)
 			* CFrame.Angles(-TAU * turn, 0, 0)
 			* deg(0, 16 * sin(math.pi * turn), 14 * sin(math.pi * turn)) -- over the shoulder, not a circus flip
@@ -542,6 +591,11 @@ local function animate(rig: Rig, dt: number, now: number)
 			end
 			out[name] = out[name]:Lerp(goal, rollW)
 		end
+		-- ride up over whatever is underneath, so head and shoulders never sink into the ground
+		local back = pelvis * waist.c0 * out.Waist * waist.c1:Inverse()
+		local skull = back * neck.c0 * out.Neck * neck.c1:Inverse()
+		local lowest = math.min(skull.Position.Y - 0.3 * L, back.Position.Y - 0.36 * L)
+		pelvis += Vector3.new(0, math.max(-rig.stand - lowest, 0), 0)
 	end
 	out.Root = rig.joints.Root.c0:Inverse() * pelvis * rig.joints.Root.c1
 end
