@@ -66,3 +66,5 @@ The movement work raised HipHeight 2.0 → 2.5, made the head smaller and higher
 - **Chase timing (Studio only, hunt thread's file):** `HuntConfig` ChaseSpeedMin 16, ChaseSpeedMax 19.5, ChaseSpeedRatio 0.82 (was 21.5 / 21.5 / 0.85), so the Butcher stays at about 80% of the new sprint. Committed on this branch with the hunt files (Dec 23).
 
 ![[prologue-handback-new-body.jpg]]
+
+**Update (Dec 23, later):** the movement work was rolled back (players keep their own avatar size, jog 13, sprint 25). The Butcher's chase speed is back to 21.5 (ratio 0.85), the value tuned for sprint 25. The floor spawn spot and the hand-back camera pose stay: neither depends on body size (the old spot was already on the table after the 1.4x apartment scale).
