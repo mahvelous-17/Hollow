@@ -31,6 +31,7 @@ type State = {
 	rel: CFrame?, -- gameplay camera when the shot began, position taken relative to the root
 	fov0: number,
 	releasing: boolean,
+	side: number, -- which shoulder the two-shot is over: 1 right, -1 left
 }
 local state: State? = nil
 
@@ -85,6 +86,24 @@ local function unblock(from: Vector3, to: Vector3, ignore: { Instance }): Vector
 	return to
 end
 
+-- can the camera at `from` see the focus? (its head or its middle, through anything see-through)
+local function sees(from: Vector3, focus: Instance, ignore: { Instance }): boolean
+	local targets = {}
+	local h = headOf(focus)
+	if h then
+		table.insert(targets, h.Position)
+	end
+	if focus:IsA("Model") then
+		table.insert(targets, focus:GetPivot().Position)
+	end
+	for _, to in targets do
+		if (unblock(from, to, ignore) - to).Magnitude < 0.05 then
+			return true
+		end
+	end
+	return false
+end
+
 local function goal(s: State): (Vector3?, Vector3?)
 	local char = player.Character
 	local me = char and headOf(char)
@@ -106,14 +125,35 @@ local function goal(s: State): (Vector3?, Vector3?)
 	end
 	-- a wide over-the-shoulder two-shot: far enough back and to the side that the player's own body
 	-- (and kagune) sits at the frame edge, aimed between the two of them, weighted to the focus
-	local want = a - dir * 5.6 + right * 3.0 + Vector3.new(0, 1.3, 0)
-	local cam = unblock(a + Vector3.new(0, 0.5, 0), want, ignore)
-	local short = 5.6 - (cam - a).Magnitude
-	if short > 0.5 then
-		-- a wall or bush pulled the camera in (narrow alley): crane up over the shoulder instead
-		cam = unblock(a + Vector3.new(0, 0.5, 0), want + Vector3.new(0, short * 0.7, 0) + dir * short * 0.5, ignore)
+	local from = a + Vector3.new(0, 0.5, 0)
+	local function place(side: number, lift: number, back: number): Vector3
+		local want = a - dir * back + right * (3.0 * side) + Vector3.new(0, 1.3 + lift, 0)
+		local cam = unblock(from, want, ignore)
+		local short = back - (cam - a).Magnitude
+		if short > 0.5 then
+			-- a wall or bush pulled the camera in (narrow alley): crane up over the shoulder instead
+			cam = unblock(from, want + Vector3.new(0, short * 0.7, 0) + dir * short * 0.5, ignore)
+		end
+		return cam
 	end
-	return cam, a:Lerp(b, 0.72) - Vector3.new(0, 0.3, 0)
+	-- keep the side we're on; if a pole, sign or wall hides the focus from there, try the other
+	-- shoulder, then a higher angle, and stay with the first one that can see them
+	local side = s.side
+	local tries = {
+		{ side, 0, 5.6 },
+		{ -side, 0, 5.6 },
+		{ side, 2.6, 4.6 },
+		{ -side, 2.6, 4.6 },
+	}
+	local fm2 = fm or fh
+	for _, t in tries do
+		local cam = place(t[1], t[2], t[3])
+		if sees(cam, fm2 :: Instance, ignore) then
+			s.side = t[1]
+			return cam, a:Lerp(b, 0.72) - Vector3.new(0, 0.3, 0)
+		end
+	end
+	return place(side, 0, 5.6), a:Lerp(b, 0.72) - Vector3.new(0, 0.3, 0)
 end
 
 -- fade whatever of the player's own character is between the camera and the focus (kagune, hair)
@@ -243,7 +283,7 @@ function CutsceneCamera.follow(focus: Instance?, opts: { low: boolean?, fov: num
 			rot = cf.Rotation, angVel = 0,
 			fov = cam.FieldOfView, fovVel = 0,
 			rel = root and (cf - root.Position) or nil,
-			fov0 = cam.FieldOfView, releasing = false,
+			fov0 = cam.FieldOfView, releasing = false, side = 1,
 		}
 		state = s
 		setScripted(true)

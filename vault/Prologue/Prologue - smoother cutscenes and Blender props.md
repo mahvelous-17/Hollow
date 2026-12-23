@@ -54,4 +54,4 @@ After the fixes: two deliberate cuts in the whole sequence and no other frame tu
 ![[hunt-encounter-shot.jpg]]
 ![[hunt-reveal-shot.jpg]]
 
-Still rough: in the reveal the Butcher can stand behind a utility pole from the camera's side; the hunt thread could move the `ButcherAlley` marker a little or give the reveal its own low shot.
+- **Butcher hidden behind a utility pole** in the reveal → each frame the two-shot checks it can see the focus (head or body); if not, it switches to the other shoulder, then to a higher angle, and stays on the side that works. Retested: the Butcher is in clear view, the turn never goes above 2.4° per frame outside the two deliberate cuts.
