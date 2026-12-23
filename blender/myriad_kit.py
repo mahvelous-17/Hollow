@@ -87,25 +87,18 @@ def loft(rings, closed_start=True, closed_end=True):
 
 # ------------------------------------------------------------------ plate
 def build_plate():
-    """Armour sleeve, unit size: length 1 along Y (-0.5 rear .. +0.5 front),
-    radius ~0.5. The rear rim flares into eight pointed lips that sweep back
-    over the glowing seam (the gaps between them read as jagged V-shaped
-    glowing notches); a raised centre ridge runs the length of the back; a
-    rolled front lip. Wall thickness so the open ends read as armour."""
-    A = 48  # around
-    L = 28  # along
-    flat = 0.88
+    """Heavy barrel segment, unit size: length 1 along Y (-0.5 rear .. +0.5
+    front), radius ~0.5. A thick rolled rim at the rear locks over the neck of
+    the segment before it; the barrel bellies out and then necks in at the
+    front so it slides under the next rim. Two rounded bosses on the flanks
+    are the sockets the talons grow out of, a low ridge runs down the back
+    and a single short point rises from the rear rim over the spine. Thick
+    wall so the open ends read as heavy armour, not sheet metal."""
+    A = 56  # around
+    L = 36  # along
+    flat = 0.94
+    BOSS = 0.22  # boss angle above the flank (matches the talon roots)
     rings_out, rings_in, hi = [], [], []
-    # one main point over the spine, a low one under the belly; the rest of
-    # the rim is a clean flare
-    LIPS = ((math.pi / 2, 1.25, 0.45), (3 * math.pi / 2, 0.35, 0.5))
-
-    def crown(th):
-        k = 0.0
-        for c, amp, wid in LIPS:
-            d = math.atan2(math.sin(th - c), math.cos(th - c))
-            k = max(k, amp * max(0.0, 1 - abs(d) / wid) ** 1.3)  # one sharp V point
-        return k
 
     def ang(th, c):
         return math.atan2(math.sin(th - c), math.cos(th - c))
@@ -115,21 +108,29 @@ def build_plate():
         ring_o, ring_i = [], []
         for ai in range(A):
             th = 2 * math.pi * ai / A
-            ck = crown(th)
-            rear = smooth(1 - t / 0.32)
-            ridge = math.exp(-(ang(th, math.pi / 2) / 0.085) ** 2)
-            r = 0.47 - 0.05 * t
-            r += 0.08 * rear ** 1.4 + 0.1 * ck * rear ** 1.6    # flared rim + the point lifts
-            r += 0.025 * math.sin(math.pi * t)                  # belly
-            r += 0.13 * ridge * (0.5 + 0.5 * (1 - t))           # raised centre ridge
-            r += 0.03 * math.exp(-(ang(th, 0) / 0.1) ** 2) + 0.03 * math.exp(-(ang(th, math.pi) / 0.1) ** 2)  # side keels
-            r += 0.03 * math.exp(-((t - 0.92) / 0.04) ** 2)     # front lip
-            r -= 0.06 * smooth((t - 0.965) / 0.035)             # lip rolls in
-            y = -0.5 + t - 0.55 * ck * (1 - t) ** 6               # lips sweep back over the gap
+            spine = ang(th, math.pi / 2)
+            point = max(0.0, 1 - abs(spine) / 0.42) ** 1.6 * smooth(1 - t / 0.2)
+            ridge = math.exp(-(spine / 0.07) ** 2)
+            boss = 0.0
+            for c in (BOSS, math.pi - BOSS):
+                boss = max(boss, math.exp(-(ang(th, c) / 0.3) ** 2 - ((t - 0.45) / 0.14) ** 2))
+            rim = math.exp(-((t - 0.07) / 0.06) ** 2)            # thick rolled rear rim
+            groove = math.exp(-((t - 0.19) / 0.035) ** 2)        # crisp groove behind it
+            neck = smooth((t - 0.8) / 0.2)                       # front necks in under the next rim
+            r = 0.44
+            r += 0.1 * rim - 0.035 * groove
+            r += 0.045 * math.sin(math.pi * min(1.0, max(0.0, (t - 0.15) / 0.7)))  # barrel belly
+            r -= 0.08 * neck
+            r += 0.07 * ridge * (1 - neck)
+            r += 0.09 * boss
+            r += 0.12 * point
+            r -= 0.04 * smooth((t - 0.975) / 0.025)              # front edge rolls in
+            y = -0.5 + t - 0.22 * point * (1 - t) ** 4           # the point leans back over the gap
             ring_o.append((math.cos(th) * r, y, math.sin(th) * r * flat))
-            ri = r - 0.04
-            ring_i.append((math.cos(th) * ri, y + 0.01 * (1 - t), math.sin(th) * ri * flat))
-            hi.append(max(ridge ** 2 * 0.9, ck * rear ** 2, 0.6 * math.exp(-((t - 0.92) / 0.03) ** 2)))
+            ri = r - 0.075
+            ring_i.append((math.cos(th) * ri, y + 0.015 * (1 - t), math.sin(th) * ri * flat))
+            # pale rim light: rear rim crest, the ridge, the boss crowns, the point
+            hi.append(max(0.85 * rim ** 3, 0.7 * ridge ** 2 * (1 - neck), 0.55 * boss ** 4, point ** 2))
         rings_out.append(ring_o)
         rings_in.append(ring_i)
 
@@ -152,7 +153,7 @@ def build_plate():
         faces.append((i, off_in + i, off_in + j, j))
         a, b = L * n, off_in + L * n
         faces.append((a + i, a + j, b + j, b + i))
-    ob = make_mesh("MyriadPlate", verts, faces, auto_smooth_deg=45)
+    ob = make_mesh("MyriadPlate", verts, faces, auto_smooth_deg=50)
     set_attr(ob, hi + [0.0] * len(hi))
     return ob
 
@@ -685,12 +686,12 @@ def bake_piece(ob, size, out_dir, kinds=("color", "normal", "rough"), suffix="")
 if BAKE:
     looks = {
         # clean glossy plum armour (front lengths): a few faint dark-red cracks
-        "MyriadPlate": nodes_material("ArmorBake", veins=(0.66, 0.72, (0.16, 0.006, 0.02), 0.018), streaks=False, shine=(0.3, 0.16, 0.3),
-                                      rough=(0.05, 0.16), tone=((0.022, 0.005, 0.02), (0.12, 0.032, 0.095)),
-                                      hi=(0.32, 0.13, 0.26)),
-        "MyriadSpear": nodes_material("SpearBake", veins=(0.68, 0.74, (0.16, 0.006, 0.02), 0.016), streaks=False, shine=(0.34, 0.18, 0.34),
-                                      rough=(0.04, 0.14), tone=((0.026, 0.006, 0.024), (0.14, 0.036, 0.11)),
-                                      hi=(0.36, 0.15, 0.3)),
+        "MyriadPlate": nodes_material("ArmorBake", veins=(0.7, 0.75, (0.14, 0.005, 0.018), 0.014), streaks=False,
+                                      rough=(0.04, 0.1), tone=((0.012, 0.003, 0.012), (0.075, 0.018, 0.06)),
+                                      hi=(0.5, 0.3, 0.46)),
+        "MyriadSpear": nodes_material("SpearBake", veins=(0.7, 0.75, (0.14, 0.005, 0.018), 0.014), streaks=False,
+                                      rough=(0.03, 0.09), tone=((0.014, 0.004, 0.014), (0.085, 0.02, 0.07)),
+                                      hi=(0.52, 0.32, 0.48)),
         # near-black talons with a thin pale violet edge light
         "MyriadBlade": nodes_material("BladeBake", veins=False, streaks=False, rough=(0.06, 0.16),
                                       tone=((0.008, 0.002, 0.012), (0.03, 0.008, 0.042)), hi=(0.42, 0.3, 0.5)),
@@ -702,9 +703,9 @@ if BAKE:
         ob.data.materials.append(looks[ob.name])
         bake_piece(ob, TEX[ob.name], OUT)
     # the far lengths of each tail: same plate, a denser dark-red cracking
-    cracked = nodes_material("ArmorCrackedBake", veins=(0.47, 0.58, (0.24, 0.007, 0.025), 0.026), streaks=False, shine=(0.26, 0.13, 0.24),
-                             rough=(0.08, 0.22), tone=((0.018, 0.004, 0.016), (0.1, 0.026, 0.08)),
-                             hi=(0.26, 0.1, 0.2))
+    cracked = nodes_material("ArmorCrackedBake", veins=(0.5, 0.6, (0.22, 0.007, 0.024), 0.022), streaks=False,
+                             rough=(0.06, 0.16), tone=((0.01, 0.003, 0.01), (0.065, 0.016, 0.052)),
+                             hi=(0.42, 0.24, 0.38))
     plate.data.materials.clear()
     plate.data.materials.append(cracked)
     bake_piece(plate, TEX["MyriadPlate"], OUT, kinds=("color",), suffix="Cracked")

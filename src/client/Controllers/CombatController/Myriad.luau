@@ -75,16 +75,16 @@ local KIT_TINT = Color3.fromRGB(62, 13, 40) -- FileMesh fallback only
 type KitDef = { mesh: string, color: string, center: Vector3, size: Vector3 }
 local KIT: { [string]: KitDef } = {
 	Plate = {
-		mesh = "rbxassetid://126674256551180",
-		color = "rbxassetid://133139725929355",
-		center = Vector3.new(0, 0.0965, -0.344),
-		size = Vector3.new(1.16, 1.2232, 1.6875),
+		mesh = "rbxassetid://97598369638467",
+		color = "rbxassetid://108503049853595",
+		center = Vector3.new(0, 0.0785, -0.11),
+		size = Vector3.new(1.11814, 1.1627, 1.22),
 	},
 	PlateCracked = { -- same plate, denser dark-red cracking for the far lengths
-		mesh = "rbxassetid://126674256551180",
-		color = "rbxassetid://102149631988885",
-		center = Vector3.new(0, 0.0965, -0.344),
-		size = Vector3.new(1.16, 1.2232, 1.6875),
+		mesh = "rbxassetid://97598369638467",
+		color = "rbxassetid://99717716718812",
+		center = Vector3.new(0, 0.0785, -0.11),
+		size = Vector3.new(1.11814, 1.1627, 1.22),
 	},
 	Blade = {
 		mesh = "rbxassetid://136788965796681",
@@ -100,7 +100,7 @@ local KIT: { [string]: KitDef } = {
 	},
 	Spear = {
 		mesh = "rbxassetid://80344690266316",
-		color = "rbxassetid://79294393001264",
+		color = "rbxassetid://119104138776368",
 		center = Vector3.new(0, 0.0425, 0.85),
 		size = Vector3.new(1.04, 0.94878, 2.3),
 	},
@@ -141,7 +141,7 @@ local TAIL_DEFS: { TailDef } = {
 		-- front, the spearhead pointing at the ground beside the right knee
 		segs = 7,
 		spacing = 2.1,
-		width = 2.3,
+		width = 2.6,
 		anchor = Vector3.new(0.28, 0.15, 0.25),
 		c1 = Vector3.new(1.2, 5.0, 4.2),
 		c2 = Vector3.new(5.8, 8.8, -1.0),
@@ -155,7 +155,7 @@ local TAIL_DEFS: { TailDef } = {
 		-- head, spear pointing at the sky
 		segs = 7,
 		spacing = 1.85,
-		width = 1.95,
+		width = 2.2,
 		anchor = Vector3.new(-0.28, 0.15, 0.25),
 		c1 = Vector3.new(-3.6, 0.5, 3.4),
 		c2 = Vector3.new(-6.8, 4.2, -3.2),
@@ -169,7 +169,7 @@ local TAIL_DEFS: { TailDef } = {
 		-- the shins, spear pointing left
 		segs = 7,
 		spacing = 1.95,
-		width = 1.85,
+		width = 2.1,
 		anchor = Vector3.new(0, -0.1, 0.3),
 		c1 = Vector3.new(3.4, -1.6, 3.4),
 		c2 = Vector3.new(6.0, -2.4, -5.0),
@@ -790,7 +790,7 @@ local function updateTail(
 		-- fang head, as wide as the body at its collar and two plates long; its
 		-- collar seats against the front lip of the last plate (the core runs
 		-- on inside it, so the collar is never an empty opening)
-		local sx = w * 1.05
+		local sx = w * 1.25
 		local back = spacing * 0.62
 		putKit(tail.spear, P - T * back, B, T, Vector3.new(sx, sx, sx))
 		tail.tipPos = P + T * (2 * sx - back)

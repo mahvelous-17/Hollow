@@ -463,3 +463,14 @@ Checked from the front, the gameplay camera, the side (spearhead), wind-up and a
 The tails shook all the time, even standing still. Cause: the v5b bend limit ran inside the solver, so each frame it pushed joints back and that push became velocity in the Verlet chain, which the distance constraints then pushed the other way. The limit now runs on a render copy of the solved chain (`rpos`), and turns the rest of the tail rigidly with each corrected link, so it never feeds back into the physics.
 
 Measured jitter (average frame-to-frame wobble of the plates, relative to the player, in studs): idle 0.055 → 0.0006, walking 0.082 → 0.037, turning 0.079 → 0.033, sprinting 0.081 → 0.045.
+
+#### v6: heavy barrel segments
+
+- **Plate rebuilt** as a heavy barrel: a thick rolled rim at the rear that locks over the neck of the segment before it, a crisp groove behind the rim, a bellied body that necks in at the front, a thick wall (0.075), a low dorsal ridge and one short point over the spine.
+- **Talon sockets:** two rounded bosses on the flanks where the talons come out, so they grow out of the plate instead of looking stuck on.
+- **Cleaner shine:** the wavy streak bands are gone. Darker base, low roughness so the lighting gives a few hard highlights, and a pale rim light baked along the rim crest, ridge, bosses and point.
+- **Bigger:** tail widths 2.6 / 2.2 / 2.1 (were 2.3 / 1.95 / 1.85) and a spearhead 1.25x the last plate's width (was 1.05x).
+- Plate mesh 97598369638467 (maps 108503049853595 / 123365920760888 / 115138329804020, cracked colour 99717716718812); spear colour 119104138776368.
+
+![[kagune_myriad_v6_front.jpg]]
+![[kagune_myriad_v6_gameplay.jpg]]
