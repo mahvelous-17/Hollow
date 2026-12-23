@@ -127,6 +127,11 @@ local function wantsSprint(moving: boolean): boolean
 	if not held or needRepress or not moving then
 		return false
 	end
+	-- shiftlocked, only running forward is a sprint: sideways and backward are a jog
+	local lockYaw = CameraController.getShiftLockYaw()
+	if lockYaw and dirOf(lockYaw):Dot(stick.Unit) < 0.5 then
+		return false
+	end
 	if attr("LockSprint") or attr("Exhausted") or stamina() <= 0 or os.clock() < recoverUntil then
 		return false
 	end
@@ -279,7 +284,7 @@ local function step(dt: number)
 	end
 
 	if not d then
-		local lockPos = CameraController.getLockPosition()
+		local lockYaw = CameraController.getShiftLockYaw()
 		local target = 0
 		if moving then
 			target = (if sprinting then M.SprintSpeed else M.WalkSpeed * math.clamp(input.Magnitude, 0.3, 1)) * mult
@@ -289,8 +294,8 @@ local function step(dt: number)
 		end
 		local want = if moving then yawOf(input) else heading
 		local off = wrap(want - heading)
-		-- strafe: a target or an attack decides where we look, the stick only where we go
-		local strafe = (lockPos ~= nil and not sprinting) or now < aimUntil
+		-- strafe: shiftlock or an attack decides where we look, the stick only where we go
+		local strafe = lockYaw ~= nil or now < aimUntil
 
 		if not grounded then
 			pivoting = false
@@ -351,9 +356,8 @@ local function step(dt: number)
 
 		if now < aimUntil then
 			faceGoal, faceRate = aimYaw, 30
-		elseif lockPos and not sprinting then
-			local to = lockPos - root.Position
-			faceGoal, faceRate = yawOf(to), 11
+		elseif lockYaw then
+			faceGoal, faceRate = lockYaw, 30
 		elseif moving and not pivoting then
 			faceGoal = heading
 			faceRate = if grounded then M.TurnSlow else M.AirTurn * 2
@@ -386,7 +390,6 @@ local function step(dt: number)
 			root.CFrame *= CFrame.Angles(0, turn, 0)
 		end
 	end
-	Locomotion.ready = CameraController.isCombatLocked()
 end
 
 -- ------------------------------------------------------------------ setup

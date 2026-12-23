@@ -60,8 +60,6 @@ type Rig = {
 }
 
 local Locomotion = {}
---- Local player only: true while locked on, for the ready stance.
-Locomotion.ready = false
 --- Called for each step the local player takes: weight 0..1, side 1 right or -1 left.
 Locomotion.onStep = nil :: ((number, number) -> ())?
 
@@ -434,7 +432,7 @@ local function animate(rig: Rig, dt: number, now: number)
 	rig.air = mix(rig.air, if grounded then 0 else 1, 1 - exp(-(if grounded then 24 else 13) * dt))
 	local air = rig.air
 
-	local ready = rig.model:GetAttribute("MarrowOut") == true or (Locomotion.ready and rig.model == Players.LocalPlayer.Character)
+	local ready = rig.model:GetAttribute("MarrowOut") == true
 	rig.guard = mix(rig.guard, if ready then 1 else 0, 1 - exp(-6 * dt))
 	local guard = rig.guard
 
