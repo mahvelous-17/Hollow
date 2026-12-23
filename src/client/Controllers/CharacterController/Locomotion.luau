@@ -7,7 +7,7 @@
 	speed, a two-bone solver bends hip and knee to reach it, and the body leans with the real
 	acceleration and turn rate. No animation uploads are needed, and it fits any R15 avatar.
 
-	Aaron likes the idle: leave everything that shows while standing still as it is. The run is keyed
+	Standing still plays the swaying clip in Idle, which Aaron picked: leave it as it is. The run is keyed
 	in STRIDES (the foot's path) and shaped in animate by `gallop`: 1 running forward, 0 otherwise.
 
 	Runs from Poses.before (PreSimulation, after the Animator), so attack poses stack on top.
@@ -21,6 +21,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Hollow = ReplicatedStorage:WaitForChild("Hollow")
 local Config = require(Hollow:WaitForChild("Config"))
+local Idle = require(script.Parent:WaitForChild("Idle"))
 
 local DODGES = Config.Dodges
 local VIEW_RANGE = 140 -- studs from the camera; further away the stock animation is fine
@@ -50,7 +51,7 @@ type Rig = {
 	phase: number, vel: Vector3, acc: Vector3, yaw: number, yawRate: number,
 	air: number, fallSpeed: number, grounded: boolean,
 	dip: number, dipVel: number, drop: number,
-	guard: number, weight: number, hipYaw: number,
+	guard: number, weight: number, hipYaw: number, seed: number,
 	bend: number, bendVel: number, bendS: number, bendSVel: number, -- the chest trailing the hips
 	dodge: { kind: string, start: number }?,
 	conns: { RBXScriptConnection },
@@ -144,7 +145,7 @@ local function build(model: Model): Rig?
 		pelvis0 = pelvis0, params = params,
 		phase = 0, vel = Vector3.zero, acc = Vector3.zero, yaw = yaw, yawRate = 0,
 		air = 0, fallSpeed = 0, grounded = true,
-		dip = 0, dipVel = 0, drop = 0, guard = 0, weight = 0, hipYaw = 0,
+		dip = 0, dipVel = 0, drop = 0, guard = 0, weight = 0, hipYaw = 0, seed = math.random() * 100,
 		bend = 0, bendVel = 0, bendS = 0, bendSVel = 0,
 		dodge = nil, conns = {},
 	}
@@ -373,6 +374,7 @@ local function curve(s: number, c: number, first: number, last: number): number
 end
 
 local out: { [string]: CFrame } = {}
+local rested: Idle.Pose = {}
 
 local function animate(rig: Rig, dt: number, now: number)
 	local root = rig.root
@@ -517,6 +519,15 @@ local function animate(rig: Rig, dt: number, now: number)
 	pelvis *= CFrame.Angles(0, rad(hipYaw + pelvisSwing), 0)
 		* deg(-leanF * 0.45, 0, leanS * 0.6 + sway * 1.6 + stepRoll)
 
+	-- ---- standing still: the swaying idle, still pushed around by stops and landings
+	local still = (1 - moving) * (1 - air) * (1 - 0.8 * guard)
+	if still > 0 then
+		local offset = Idle.sample(rested, now + rig.seed)
+		local swayed = rig.pelvis0 + Vector3.new(offset.X * L, offset.Y * L + dip + rig.drop, offset.Z * L)
+		swayed *= deg(-kick * 0.4, 0, leanS * 0.6) * rested.Root
+		pelvis = pelvis:Lerp(swayed, still)
+	end
+
 	-- ---- dodge progress
 	local dodge = rig.dodge
 	local rollW, stepW, k = 0, 0, 0
@@ -629,6 +640,15 @@ local function animate(rig: Rig, dt: number, now: number)
 		out.Waist = out.Waist:Lerp((pelvis.Rotation * waist.r0):Inverse() * chest * waist.r1, gallop)
 		out.Neck = out.Neck:Lerp((chest * neck.r0):Inverse() * head * neck.r1, gallop)
 	end
+	if still > 0 then
+		local waist, neck = rig.joints.Waist, rig.joints.Neck
+		local chest = deg(-rig.bend - 13 * stepW, 0, rig.bendS) * rested.Root * rested.Waist
+		-- the eyes stay ahead: keep only part of what the body does
+		local head = CFrame.Angles(0, rad(look), 0) * deg(-rig.bend * 0.3 - 5 * stepW, 0, rig.bendS * 0.35)
+			* ID:Lerp(rested.Root * rested.Waist * rested.Neck, 0.6)
+		out.Waist = out.Waist:Lerp((pelvis.Rotation * waist.r0):Inverse() * chest * waist.r1, still)
+		out.Neck = out.Neck:Lerp((chest * neck.r0):Inverse() * head * neck.r1, still)
+	end
 
 	-- ---- arms: opposite the legs, elbows close up with speed
 	local amp = (15 + 17 * run + 20 * sprint) * moving
@@ -666,6 +686,14 @@ local function animate(rig: Rig, dt: number, now: number)
 		pz += stepW * 16 - dip / L * 40
 		out[side .. "Shoulder"] = deg(px, s * yawIn, s * pz)
 		out[side .. "Elbow"] = deg(math.max(e, 2), 0, 0)
+		if still > 0 then
+			-- the arms swing on for a moment when the body stops
+			local late = clamp(rig.bendVel * 0.11, -26, 26)
+			local arm = still * (1 - 0.7 * stepW)
+			local hang = deg(late - dip / L * 30, 0, s * (math.abs(late) * 0.2 - dip / L * 40) + clamp(rig.bendSVel * 0.06, -12, 12))
+			out[side .. "Shoulder"] = out[side .. "Shoulder"]:Lerp(hang * rested[side .. "Shoulder"], arm)
+			out[side .. "Elbow"] = out[side .. "Elbow"]:Lerp(deg(math.abs(late) * 0.5, 0, 0) * rested[side .. "Elbow"], arm)
+		end
 		out[side .. "Wrist"] = ID
 	end
 

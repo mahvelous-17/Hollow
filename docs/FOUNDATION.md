@@ -91,7 +91,7 @@ There is no Rojo server running on the shared machine yet, so Studio is updated 
 ## Body animation (client) : CharacterController.Locomotion
 - Every client animates all nearby R15 players from replicated velocity and the Dodge attributes, through `Combat.Poses.before`, so attack poses stack on top.
 - Everything is made by code: feet are placed first, then hips, chest, head and arms. Players keep their own avatar's body.
-- Aaron likes the idle. Leave what shows while standing still exactly as it is.
+- Standing still plays the swaying clip in `CharacterController.Idle`. Aaron picked it: leave it exactly as it is.
 - The run is the foot path in `STRIDES` (jog and sprint) plus the parts of `animate` weighted by `gallop`. The chest hangs on a spring, so it follows starts, stops and turns a moment late.
 - Each landing calls `footfall`: a step sound, dust when sprinting, and `Locomotion.onStep(weight, side)`, which drives `CameraController.footfall`. The stock `Running` loop is muted.
 

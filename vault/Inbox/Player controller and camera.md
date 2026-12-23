@@ -6,7 +6,7 @@ The runtime foundation every other system builds on. Full API: `docs/FOUNDATION.
 *Sprinting down the main street, camera centred behind the character.*
 
 ## The run
-Aaron picked the first Elden Ring version as the base on 23 December 2026: its idle stays untouched, only the run changes. Motion capture, a Roblox-made run ("Beast"), human proportions and the stock Roblox run were all turned down.
+The base is the first Elden Ring version (23 December 2026) with a new run. The idle is the swaying one Aaron picked, which shifts weight from foot to foot (`CharacterController/Idle.luau`); leave it untouched. Motion capture, a Roblox-made run ("Beast"), human proportions and the stock Roblox run were all turned down.
 
 What changed in the run: the body leans into it, the heel folds up behind before the knee drives, the foot lands under the body and pushes off far behind, the shoulders wind against the hips, and the arms are thrown back and hang in front. Sprint is 21 studs/s, because at 24 the legs blur.
 
