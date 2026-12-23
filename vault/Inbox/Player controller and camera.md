@@ -8,10 +8,10 @@ The runtime foundation every other system builds on. Full API: `docs/FOUNDATION.
 ## The run
 The base is the first Elden Ring version (23 December 2026) with a new run. The idle is the swaying one Aaron picked, which shifts weight from foot to foot (`CharacterController/Idle.luau`); leave it untouched. Motion capture, a Roblox-made run ("Beast"), human proportions and the stock Roblox run were all turned down.
 
-What changed in the run: the body leans into it, the heel folds up behind before the knee drives, the foot lands under the body and pushes off far behind, the shoulders wind against the hips, and the arms are thrown back and hang in front. Sprint is 21 studs/s, because at 24 the legs blur.
+What changed in the run: the body leans into it, the feet land shoulder-wide under the body and push off far behind, the knee drives forward, and the fists drive straight ahead with the elbows out. Keep the hips square and level, the heel kick low and the arms from crossing the chest: Aaron said the run looked girly when they did the opposite. Sprint is 21 studs/s, because at 24 the legs blur.
 
 ![[82_run_frames.jpg]]
-*Eight moments of one sprint stride, left to right.*
+*Sprinting, left to right: from behind on top, from the side below.*
 
 ## Controls
 | Key | Action |

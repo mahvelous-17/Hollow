@@ -355,8 +355,8 @@ end
 -- ground speed.
 type Row = { number }
 local STRIDES: { [string]: { Row } } = {
-	Jog = { { 0.27, -0.58, 0.42, -72 }, { 0.52, -0.14, 0.38, -48 }, { 0.78, 0.38, 0.2, -4 } },
-	Sprint = { { 0.25, -0.66, 0.56, -96 }, { 0.5, -0.2, 0.52, -66 }, { 0.76, 0.42, 0.34, -10 } },
+	Jog = { { 0.27, -0.52, 0.3, -52 }, { 0.52, -0.02, 0.32, -26 }, { 0.78, 0.44, 0.22, 2 } },
+	Sprint = { { 0.25, -0.62, 0.42, -70 }, { 0.5, -0.04, 0.45, -36 }, { 0.76, 0.5, 0.36, 0 } },
 }
 local keys: { Row } = { { 0, 0, 0, 0 }, { 0, 0, 0, 0 }, { 0, 0, 0, 0 }, { 0, 0, 0, 0 }, { 1, 0, 0, 0 } }
 local function curve(s: number, c: number, first: number, last: number): number
@@ -506,11 +506,11 @@ local function animate(rig: Rig, dt: number, now: number)
 
 	local breath = sin(now * 1.75)
 	local sway = sin(now * 0.62) * (1 - moving) * (1 - guard * 0.5)
-	-- running, the hips drive the leading leg forward and the shoulders wind up against them
-	local pelvisSwing = swing * mix(4 + 5 * run, 7 + 4 * sprint, gallop) * moving
+	-- running, the hips stay square and level: swaying or rolling them reads as a skip from behind
+	local pelvisSwing = swing * mix(4 + 5 * run, 3 + sprint, gallop) * moving
 	local over = cos(TAU * (phase - duty / 2)) -- 1 when the body is above the right foot, -1 the left
-	local stepRoll = mix(sin(TAU * phase) * 2.2, over * (3 + sprint), gallop) * moving -- the free hip drops
-	local shift = over * 0.035 * L * gallop -- over the standing foot
+	local stepRoll = sin(TAU * phase) * 2.2 * (1 - gallop) * moving
+	local shift = over * 0.03 * L * gallop -- the whole trunk rocks over the standing foot
 
 	rig.drop = mix(rig.drop, clamp(math.min(rig.legs[1].ground, rig.legs[2].ground), -0.45 * L, 0), 1 - exp(-12 * dt))
 	local pelvis = rig.pelvis0
@@ -577,7 +577,7 @@ local function animate(rig: Rig, dt: number, now: number)
 		local rest = leg.rest
 		local stance = (1 - moving) * (1 - 0.35 * turning)
 		-- idle: feet a little apart, one slightly ahead; ready stance: wider and staggered
-		local x = rest.X * mix(1.12, mix(0.9, mix(0.62, 0.8, gallop), run), moving) + leg.side * 0.1 * guard * stance * L
+		local x = rest.X * mix(1.12, mix(0.9, mix(0.62, 1.12, gallop), run), moving) + leg.side * 0.1 * guard * stance * L
 		local z = rest.Z - leg.side * stance * L * mix(0.04, -0.2, guard)
 		local target = Vector3.new(x, rest.Y + raise, z) + dir * along * moving
 
@@ -631,10 +631,10 @@ local function animate(rig: Rig, dt: number, now: number)
 	out.Neck = deg(leanF * 0.62 + 2 * guard - breath * 0.6 + air * 4, swing * 5 * moving * (0.6 + 0.4 * run) + look + 7 * guard * (1 - moving), -leanS * 0.6)
 	if gallop > 0 then
 		-- Aimed in root space, so the shoulders turn level however far the body leans.
-		local wind = -cos(TAU * (phase - 0.035)) * mix(13, 19, sprint) -- a beat behind the hips
+		local wind = -cos(TAU * (phase - 0.035)) * mix(9, 13, sprint) -- a beat behind the hips
 		local nod = cos(2 * TAU * (phase - duty / 2 - 0.06)) * mix(2, 3, sprint) -- the chest sinks into each landing
 		local lateF = leanF - kick + rig.bend
-		local chest = CFrame.Angles(0, rad(wind), 0) * deg(-lateF - nod - air * 7, 0, rig.bendS - stepRoll * 0.4)
+		local chest = CFrame.Angles(0, rad(wind), 0) * deg(-lateF - nod - air * 7, 0, rig.bendS - over * 1.5)
 		local head = CFrame.Angles(0, rad(wind * 0.12 + look), 0) * deg(-lateF * 0.3 + nod * 0.3 - air * 3, 0, leanS * 0.4)
 		local waist, neck = rig.joints.Waist, rig.joints.Neck
 		out.Waist = out.Waist:Lerp((pelvis.Rotation * waist.r0):Inverse() * chest * waist.r1, gallop)
@@ -667,8 +667,9 @@ local function animate(rig: Rig, dt: number, now: number)
 			local f = cos(t - 0.75) * -s
 			local pass = 1 - b * b
 			px = mix(px, mix(-2, 2, sprint) + b * mix(30, 43, sprint) + rig.bendVel * 0.05, gallop)
-			pz = mix(pz, 9 + 5 * math.max(-b, 0), gallop)
-			yawIn = mix(yawIn, 12 + 14 * b, gallop)
+			-- elbows out from the ribs, fists driving straight ahead instead of across the chest
+			pz = mix(pz, mix(10, 12, sprint) + 3 * math.max(-b, 0), gallop)
+			yawIn = mix(yawIn, 5 + 4 * b, gallop)
 			e = mix(e, mix(74, 84, sprint) + f * mix(12, 16, sprint) - pass * 9, gallop)
 		end
 		-- ready stance: hands up and forward, the front one higher
