@@ -1,7 +1,7 @@
 --!strict
 --[[
-	Small ability HUD for Marrow Lash, bottom right: two slots (Lash, Skewer) with
-	key hints, four combo pips and a cooldown sweep. Its own ScreenGui so it does
+	Small ability HUD for Marrow Lash, bottom right: a slot per input (M1, E, and
+	R when the form has a guard) with key hints, four combo pips and a cooldown sweep. Its own ScreenGui so it does
 	not touch the foundation HUD.
 ]]
 
@@ -17,12 +17,12 @@ local Hud = {}
 
 local gui: ScreenGui
 local pips: { Frame } = {}
-local skewerShade: Frame
-local skewerTimer: TextLabel
-local lashSlot: Frame
-local skewerSlot: Frame
-local lashKey: TextLabel
-local skewerKey: TextLabel
+local nameLabel: TextLabel
+-- by input: "Lash", "Skewer", "Guard"
+local slots: { [string]: Frame } = {}
+local keys: { [string]: TextLabel } = {}
+local cooldowns: { [string]: { shade: Frame, timer: TextLabel } } = {}
+local KEYS = { Lash = { "M1", "R2" }, Skewer = { "E", "Y" }, Guard = { "R", "L2" } }
 
 local function corner(parent: Instance, r: number)
 	local c = Instance.new("UICorner")
@@ -85,7 +85,7 @@ function Hud.init()
 	holder.Name = "Abilities"
 	holder.AnchorPoint = Vector2.new(1, 1)
 	holder.Position = UDim2.new(1, -24, 1, -24)
-	holder.Size = UDim2.fromOffset(160, 96)
+	holder.Size = UDim2.fromOffset(244, 96)
 	holder.BackgroundTransparency = 1
 	holder.Parent = gui
 
@@ -98,6 +98,7 @@ function Hud.init()
 	name.TextColor3 = COLORS.glow
 	name.Text = string.upper(MarrowLash.ABILITY_NAME)
 	name.Parent = holder
+	nameLabel = name
 
 	local row = Instance.new("Frame")
 	row.BackgroundTransparency = 1
@@ -111,10 +112,11 @@ function Hud.init()
 	layout.SortOrder = Enum.SortOrder.LayoutOrder
 	layout.Parent = row
 
-	lashSlot, lashKey = slot("Lash", "Lash", "M1", 1)
-	lashSlot.Parent = row
-	skewerSlot, skewerKey = slot("Skewer", "Skewer", "E", 2)
-	skewerSlot.Parent = row
+	for order, input in { "Lash", "Skewer", "Guard" } do
+		slots[input], keys[input] = slot(input, input, KEYS[input][1], order)
+		slots[input].Parent = row
+	end
+	slots.Guard.Visible = false
 
 	-- combo pips
 	local pipRow = Instance.new("Frame")
@@ -122,7 +124,7 @@ function Hud.init()
 	pipRow.Position = UDim2.new(0, 0, 0, 30)
 	pipRow.Size = UDim2.new(1, 0, 0, 10)
 	pipRow.ZIndex = 3
-	pipRow.Parent = lashSlot
+	pipRow.Parent = slots.Lash
 	local pl = Instance.new("UIListLayout")
 	pl.FillDirection = Enum.FillDirection.Horizontal
 	pl.HorizontalAlignment = Enum.HorizontalAlignment.Center
@@ -139,39 +141,49 @@ function Hud.init()
 		pips[i] = p
 	end
 
-	-- cooldown shade (drains downward)
-	skewerShade = Instance.new("Frame")
-	skewerShade.Name = "Cooldown"
-	skewerShade.AnchorPoint = Vector2.new(0, 1)
-	skewerShade.Position = UDim2.fromScale(0, 1)
-	skewerShade.Size = UDim2.fromScale(1, 0)
-	skewerShade.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
-	skewerShade.BackgroundTransparency = 0.35
-	skewerShade.BorderSizePixel = 0
-	skewerShade.ZIndex = 2
-	skewerShade.Parent = skewerSlot
-	skewerTimer = Instance.new("TextLabel")
-	skewerTimer.BackgroundTransparency = 1
-	skewerTimer.Position = UDim2.fromOffset(0, 24)
-	skewerTimer.Size = UDim2.new(1, 0, 0, 20)
-	skewerTimer.Font = Enum.Font.GothamBlack
-	skewerTimer.TextSize = 18
-	skewerTimer.TextColor3 = Color3.fromRGB(255, 255, 255)
-	skewerTimer.Text = ""
-	skewerTimer.ZIndex = 4
-	skewerTimer.Parent = skewerSlot
-
-	local function refreshKeys()
-		local pad = UserInputService.GamepadEnabled and not UserInputService.KeyboardEnabled
-		lashKey.Text = if pad then "R2" else "M1"
-		skewerKey.Text = if pad then "Y" else "E"
+	-- cooldown shades (drain downward)
+	for _, input in { "Skewer", "Guard" } do
+		local shade = Instance.new("Frame")
+		shade.Name = "Cooldown"
+		shade.AnchorPoint = Vector2.new(0, 1)
+		shade.Position = UDim2.fromScale(0, 1)
+		shade.Size = UDim2.fromScale(1, 0)
+		shade.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+		shade.BackgroundTransparency = 0.35
+		shade.BorderSizePixel = 0
+		shade.ZIndex = 2
+		shade.Parent = slots[input]
+		local timer = Instance.new("TextLabel")
+		timer.BackgroundTransparency = 1
+		timer.Position = UDim2.fromOffset(0, 24)
+		timer.Size = UDim2.new(1, 0, 0, 20)
+		timer.Font = Enum.Font.GothamBlack
+		timer.TextSize = 18
+		timer.TextColor3 = Color3.fromRGB(255, 255, 255)
+		timer.Text = ""
+		timer.ZIndex = 4
+		timer.Parent = slots[input]
+		cooldowns[input] = { shade = shade, timer = timer }
 	end
-	refreshKeys()
+
+	local function refreshKeys(pad: boolean)
+		for input, label in keys do
+			label.Text = KEYS[input][if pad then 2 else 1]
+		end
+	end
+	refreshKeys(UserInputService.GamepadEnabled and not UserInputService.KeyboardEnabled)
 	UserInputService.LastInputTypeChanged:Connect(function(t)
-		local pad = t.Name:find("Gamepad") ~= nil
-		lashKey.Text = if pad then "R2" else "M1"
-		skewerKey.Text = if pad then "Y" else "E"
+		refreshKeys(t.Name:find("Gamepad") ~= nil)
 	end)
+end
+
+--- Name the slots after the moves of a kagune form (shared Combat/Kits).
+function Hud.setKit(kit: { name: string, Skewer: string, Guard: string? })
+	nameLabel.Text = string.upper(kit.name)
+	for input, title in { Lash = if kit.Guard then "Rend" else "Lash", Skewer = kit.Skewer, Guard = kit.Guard or "" } do
+		(slots[input]:FindFirstChild("Title") :: TextLabel).Text = string.upper(title)
+	end
+	slots.Guard.Visible = kit.Guard ~= nil
 end
 
 --- idx = last lash in the chain (0..4)
@@ -187,7 +199,7 @@ function Hud.setCombo(idx: number)
 end
 
 function Hud.pulse(which: string)
-	local f = if which == "Skewer" then skewerSlot else lashSlot
+	local f = slots[which]
 	local s = f:FindFirstChildOfClass("UIStroke")
 	if s then
 		s.Transparency = 0
@@ -196,17 +208,18 @@ function Hud.pulse(which: string)
 end
 
 --- remaining, total in seconds
-function Hud.setSkewerCooldown(remaining: number, total: number)
+function Hud.setCooldown(which: string, remaining: number, total: number)
+	local cd = cooldowns[which]
 	if remaining <= 0 then
-		if skewerShade.Size.Y.Scale > 0 then
-			skewerShade.Size = UDim2.fromScale(1, 0)
-			skewerTimer.Text = ""
-			Hud.pulse("Skewer")
+		if cd.shade.Size.Y.Scale > 0 then
+			cd.shade.Size = UDim2.fromScale(1, 0)
+			cd.timer.Text = ""
+			Hud.pulse(which)
 		end
 		return
 	end
-	skewerShade.Size = UDim2.fromScale(1, remaining / total)
-	skewerTimer.Text = string.format("%.0f", math.ceil(remaining))
+	cd.shade.Size = UDim2.fromScale(1, remaining / total)
+	cd.timer.Text = string.format("%.0f", math.ceil(remaining))
 end
 
 return Hud

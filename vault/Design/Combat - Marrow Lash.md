@@ -20,13 +20,13 @@ A full chain is 38 damage. The test office worker has 120 HP: about two chains p
 - **Tendrils.** 13 segments per tendril on a Bezier from the shoulder blade, tip following Catmull-Rom paths in `MarrowLash` data. Anchored, non-colliding, non-queryable, moved with BulkMoveTo. Crimson outline Highlight so it reads at night and by day. Retract after 6 s without attacking.
 
 ## Files
-- `src/shared/Combat/` -> `ReplicatedStorage.Hollow.Combat`: `MarrowLash` (all tuning), `Hitbox`, `Poses`, `Deps`
+- `src/shared/Combat/` -> `ReplicatedStorage.Hollow.Combat`: `MarrowLash` (Marrow tuning), `MyriadMoves` (Myriad tuning), `Kits` (input to move, per form), `Hitbox`, `Poses`, `Deps`
 - `src/server/Services/CombatService/` (+ `NpcTarget`)
-- `src/client/Controllers/CombatController/` (+ `Tendrils`, `Fx`, `Hud`)
+- `src/client/Controllers/CombatController/` (+ `Tendrils`, `Myriad`, `Fx`, `Hud`)
 
 ## Hooks for other systems
 - `CombatService.onHit(function(info) end)`: attacker, attackerPlayer, victim, victimPlayer, move, damage, killed. Use for morality, suspicion, hunt goals.
-- `CombatService.performMove(model, "Lash" | "Skewer", aimDir)`: drive an NPC (the Butcher) with the same moves.
+- `CombatService.performMove(model, "Lash" | "Skewer" | "Guard", aimDir)`: drive an NPC (the Butcher) with the same moves.
 - `CombatService.stun(model, seconds)`, `CombatService.push(model, velocity, seconds, knockdown)`.
 - Character attributes set by the server: `Attacking`, `StunnedUntil`, `MarrowOut`.
 - Hunt targets: any Model with Humanoid + HumanoidRootPart can be hit. `NpcTarget` spawns office workers on parts tagged `HollowHuntTargetSpawn` (or named `HuntTargetSpawn` in `Workspace.HollowCombatTest`). They wander, flee from whoever hurt them, stagger, ragdoll on death and respawn.
@@ -256,7 +256,7 @@ Measured idle (8 s, all 182 segments, torso space): worst jerk 0.012 (was 0.495 
 
 ## Myriad form: the segmented kagune (Dec 21)
 
-A second kagune form, **Myriad**: one long armoured, many-legged tail that bursts from the lower back, rears up behind the body in an S and hooks forward over the right shoulder so its head watches the target. It is our own design and name, built from the same crimson sinew and black chitin as the Marrow tendrils. Press **G** (D-pad up on a gamepad) to switch forms. The server validates the switch (rate-limited, only when not attacking) and stores it on the character and the player, so it survives respawn. Moves, hitboxes and damage are the same for both forms; only the visual differs.
+A second kagune form, **Myriad**: one long armoured, many-legged tail that bursts from the lower back, rears up behind the body in an S and hooks forward over the right shoulder so its head watches the target. It is our own design and name, built from the same crimson sinew and black chitin as the Marrow tendrils. Press **G** (D-pad up on a gamepad) to switch forms. The server validates the switch (rate-limited, only when not attacking) and stores it on the character and the player, so it survives respawn. At first both forms shared the same moves; since Dec 23 Myriad has its own (see "Myriad moveset" at the end).
 
 ![[kagune_myriad_day.jpg]]
 ![[kagune_myriad_night.jpg]]
@@ -574,7 +574,7 @@ The full-size kagune covered the player and whoever they were fighting. `KAGUNE_
 
 ![[kagune_myriad_third_tail.jpg]]
 
-The third tail used to sit in its coil while the other two attacked. It now has its own path for each hit of the chain (`LOW_PATHS` in `Myriad.luau`), on the same beats as the other two:
+The third tail used to sit in its coil while the other two attacked. It now has its own path for each hit of the chain (then `LOW_PATHS` in `Myriad.luau`, now the `low` path of each move; the paths below were replaced by the moveset), on the same beats as the other two:
 
 1. low sweep at shin height, left to right
 2. the same sweep back, right to left
@@ -582,3 +582,51 @@ The third tail used to sit in its coil while the other two attacked. It now has 
 4. swings out low left, then hooks up from below as the other two slam down
 
 It stays low so it does not cover the opponent. Hits 3 and 4 wind up on the left because the right side is hidden behind the main tail from the player's camera. The paths are visual only: damage, timing and hitboxes are unchanged. Skewer still leaves the third tail in its coil.
+
+### Myriad moveset (Dec 23)
+
+![[kagune_myriad_moveset.jpg]]
+
+Myriad no longer borrows the Marrow moves. G switches form, and the HUD and touch buttons change with it.
+
+| Input | Move | What it does | Damage |
+|---|---|---|---|
+| M1, hit 1 | Shear | The two upper tails close from both sides like scissors | 7 |
+| M1, hit 2 | Undertow | The low tail hooks the legs and drags the target up to 4 studs from you | 7 |
+| M1, hit 3 | Drumbeat | Three stabs, one tail after another | 3 + 3 + 4 |
+| M1, hit 4 | Auger | The three tails twist into one drill over the right shoulder and ram straight ahead; launches and knocks away | 14 |
+| E / Y | Burrow (8 s) | The tails dive into the road and come up as a closing jaw under the first target within 32 studs, or 18 studs ahead if there is none | 14, launches |
+| R / L2 | Carapace (10 s) | The tails wrap the body for about 1 s. A hit in that time does 20% damage and no stun, and the shell bursts open on everyone within about 10 studs | 10 on the burst |
+
+- **Balance:** the M1 chain totals 38, the same as Marrow's. Burrow fixes its spot 0.38 s before it hits and shows it with lifted slabs and a red glow, so stepping off dodges it. Carapace can be baited out.
+- **Where to tune:** `src/shared/Combat/MyriadMoves.luau` holds every number and tail path. `Kits.luau` says which input does what in each form.
+- **Server:** still decides every hit. `Combat.Erupt` tells clients where a Burrow comes up. The attribute `GuardUntil` marks a closed shell. Drumbeat deals its later hits through the move's `hits` list.
+
+Checked in Studio with one player against office workers: damage of every move, the drag, Burrow at range, a Carapace block (7 became 2, no stun) and its burst, and that Marrow's M1s and Skewer still work. Stepped frame by frame, the tails ease back after every move with no rebound (under 0.1 stud). See the polish pass below for night, lag and gamepad.
+
+#### Polish pass (Dec 23)
+
+![[kagune_myriad_moveset_night.jpg]]
+
+Moves, controls and damage are unchanged.
+
+- **First use:** the armour showed up plain white until its textures loaded. The kit now loads early, and its base colour is dark plum (`KIT_TINT`), so an unloaded part no longer flashes.
+- **Trails:** Drumbeat's trails start with the stab instead of the wind-up.
+- **Carapace burst:** a ring of road slabs lifts around the player (`Fx.burst`), so its reach is visible.
+- **Burrow at night:** the warning glow is dimmer after dark, because it turned the whole street pink.
+- **Cooldowns under lag:** if the server refuses a Burrow, Carapace or Skewer, its button no longer shows a cooldown that isn't running.
+
+Also checked in Studio: every move at night or by day with about 0.25 s round-trip lag, the gamepad buttons, being hit by an NPC using the M1 chain and Burrow, and stepping off a Burrow (it misses). Not checked: a second real player, touch buttons, and forcing a refused move to see the cooldown clear.
+
+#### Auger replaces the spin finisher (Dec 23)
+
+![[kagune_myriad_auger.jpg]]
+
+The fourth M1 was Millstone, a full-body spin (still in the two moveset pictures above). Aaron didn't like it, so Auger took its place.
+
+- **Same:** 14 damage, stun, knockback and the moment it hits.
+- **Different:** it only hits in front (9 wide, 16 long). Millstone hit all around, so the chain no longer clears people behind you.
+- **Tuning:** `braid` on the move sets when the tails wind up and how many turns. `BRAID_RADIUS` and `BRAID_FROM` in `Myriad.luau` set how thick the drill is and where it starts. It starts over the right shoulder because a drill from the chest was hidden behind the player's own body.
+- **Effects:** the road splits along the drill's path (`Fx.wake`).
+
+Checked in Studio with one player: the whole chain hits, someone standing at the side is not hit, and the tails return to rest without a bounce.

@@ -47,7 +47,11 @@ function Hitbox.query(attacker: Model, aimDir: Vector3, box: Box, ignore: { Inst
 	if not root then
 		return {}
 	end
-	local cf = Hitbox.frame(root, aimDir, box)
+	return Hitbox.queryAt(attacker, Hitbox.frame(root, aimDir, box), box.size, root.Position, root.Position + Vector3.new(0, 1.5, 0), ignore)
+end
+
+--- The same query for a box anywhere: nearest to `from` first, seen from `eye`.
+function Hitbox.queryAt(attacker: Model, cf: CFrame, size: Vector3, from: Vector3, eye: Vector3, ignore: { Instance }?): { Model }
 	local params = OverlapParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	local excl: { Instance } = { attacker }
@@ -61,7 +65,7 @@ function Hitbox.query(attacker: Model, aimDir: Vector3, box: Box, ignore: { Inst
 
 	local seen: { [Model]: boolean } = {}
 	local found: { Model } = {}
-	for _, part in Workspace:GetPartBoundsInBox(cf, box.size, params) do
+	for _, part in Workspace:GetPartBoundsInBox(cf, size, params) do
 		local model = livingModelOf(part)
 		if model and not seen[model] and model ~= attacker then
 			seen[model] = true
@@ -82,12 +86,10 @@ function Hitbox.query(attacker: Model, aimDir: Vector3, box: Box, ignore: { Inst
 	rayParams.FilterDescendantsInstances = chars
 	rayParams.IgnoreWater = true
 
-	local origin = root.Position + Vector3.new(0, 1.5, 0)
 	local visible: { Model } = {}
 	for _, m in found do
 		local vroot = m:FindFirstChild("HumanoidRootPart") :: BasePart
-		local delta = vroot.Position - origin
-		local hit = Workspace:Raycast(origin, delta, rayParams)
+		local hit = Workspace:Raycast(eye, vroot.Position - eye, rayParams)
 		if not hit or not hit.Instance.CanCollide then
 			table.insert(visible, m)
 		end
@@ -95,7 +97,7 @@ function Hitbox.query(attacker: Model, aimDir: Vector3, box: Box, ignore: { Inst
 	table.sort(visible, function(a, b)
 		local pa = (a:FindFirstChild("HumanoidRootPart") :: BasePart).Position
 		local pb = (b:FindFirstChild("HumanoidRootPart") :: BasePart).Position
-		return (pa - root.Position).Magnitude < (pb - root.Position).Magnitude
+		return (pa - from).Magnitude < (pb - from).Magnitude
 	end)
 	return visible
 end

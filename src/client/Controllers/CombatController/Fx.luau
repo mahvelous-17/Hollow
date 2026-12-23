@@ -1099,7 +1099,7 @@ function Fx.impact(pos: Vector3, dir: Vector3, heavy: boolean)
 end
 
 --- Ground slam: expanding ring, dust and a scatter of road debris.
-function Fx.slam(pos: Vector3)
+function Fx.slam(pos: Vector3, skipRocks: boolean?)
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	params.FilterDescendantsInstances = { fxFolder }
@@ -1125,6 +1125,8 @@ function Fx.slam(pos: Vector3)
 		Fx.crater(pos, 3.6, 11)
 	end
 	emitAt("Dust", ground + Vector3.new(0, 0.5, 0), 14, Vector3.new(0, 1, 0))
+
+	if skipRocks then return end
 
 	-- debris chunks from the ground surface
 	for i = 1, 9 do
@@ -1626,6 +1628,117 @@ local function groundAt(pos: Vector3): (Vector3?, Color3, Enum.Material)
 		return hit.Position, hit.Instance.Color, hit.Instance.Material
 	end
 	return hit.Position, Color3.fromRGB(80, 78, 74), hit.Material
+end
+
+--- A slab of the ground itself, pushed up and tilted, sinking back after `hold`.
+local function groundSlab(at: Vector3, facing: Vector3, size: Vector3, tilt: number, height: number, rise: number, hold: number)
+	local ground, color, material = groundAt(at)
+	if not ground then
+		return
+	end
+	local slab = Instance.new("Part")
+	slab.Name = "Slab"
+	slab.Anchored = true
+	slab.CanCollide = false
+	slab.CanQuery = false
+	slab.CanTouch = false
+	slab.Size = size
+	slab.Color = color
+	slab.Material = material
+	local base = CFrame.lookAlong(ground :: Vector3, facing)
+	local sink = 0.35
+	local total = rise + hold + sink
+	local function place(up: number)
+		slab.CFrame = base * CFrame.new(0, (up - 1) * (size.Y + 0.1) + up * height, 0) * CFrame.Angles(tilt * up, 0, 0)
+	end
+	place(0)
+	slab.Parent = fxFolder
+	animate(total, function(x: number)
+		local t = x * total
+		place(if t < rise then easeOutCubic(t / rise) else 1 - easeInQuad(math.clamp((t - rise - hold) / sink, 0, 1)))
+	end, function()
+		slab:Destroy()
+	end)
+end
+
+--- Burrow, below ground: the road humps up along the line from the player to the
+--- spot, and a ring of slabs lifts round the spot while a red glow grows under it.
+--- This is the warning the target gets, so it always lasts the full `delay`.
+function Fx.furrow(from: Vector3, spot: Vector3, delay: number)
+	local flat = (spot - from) * Vector3.new(1, 0, 1)
+	local dist = flat.Magnitude
+	local dir = if dist > 0.1 then flat.Unit else Vector3.zAxis
+	emitAt("Dust", from, 6, Vector3.yAxis)
+	local n = math.floor(math.max(dist - 3, 0) / 1.5)
+	for i = 1, n do
+		task.delay(delay * 0.85 * i / n, function()
+			local p = from:Lerp(spot, i * 1.5 / math.max(dist, 0.1))
+			local side = dir:Cross(Vector3.yAxis) * (if i % 2 == 0 then 0.35 else -0.35)
+			groundSlab(p + side, dir, Vector3.new(1.5 + 0.5 * math.random(), 0.5, 1.5), math.rad(16 + 14 * math.random()), 0.12, 0.07, 0.3)
+			if i % 2 == 0 then
+				emitAt("Dust", p, 1, Vector3.yAxis)
+			end
+		end)
+	end
+	for i = 1, 9 do
+		local a = i / 9 * math.pi * 2
+		local out = Vector3.new(math.cos(a), 0, math.sin(a))
+		groundSlab(spot + out * 3.7, -out, Vector3.new(2.1, 0.5, 1.5), math.rad(-26), 0.25, delay, 0.75)
+	end
+	local glow = Instance.new("Part")
+	glow.Anchored = true
+	glow.CanCollide = false
+	glow.CanQuery = false
+	glow.CanTouch = false
+	glow.Transparency = 1
+	glow.Size = Vector3.one * 0.2
+	glow.Position = spot + Vector3.new(0, 0.8, 0)
+	local light = Instance.new("PointLight")
+	light.Color = COLORS.glow
+	light.Range = 13
+	light.Brightness = 0
+	light.Shadows = false
+	light.Parent = glow
+	glow.Parent = fxFolder
+	-- the same glow washes the whole street pink in the dark
+	local hour = game:GetService("Lighting").ClockTime
+	tween(light, delay, { Brightness = if hour >= 18 or hour < 6.3 then 3.2 else 5 })
+	task.delay(delay + 0.05, function()
+		tween(light, 0.4, { Brightness = 0 })
+	end)
+	Debris:AddItem(glow, delay + 0.6)
+end
+
+--- Auger: two rows of road pushed up and apart along the line it drives down.
+function Fx.wake(pos: Vector3, aim: Vector3)
+	local dir = (aim * Vector3.new(1, 0, 1)).Unit
+	local right = dir:Cross(Vector3.yAxis)
+	for i = 1, 5 do
+		task.delay((i - 1) * 0.014, function()
+			for _, s in { 1, -1 } do
+				local at = pos + dir * (3.5 + 2.1 * i + 0.5 * s) + right * s * (1.5 + 0.25 * i)
+				local facing = (right * s + dir * (math.random() - 0.5)).Unit -- never a straight kerb
+				groundSlab(at, facing, Vector3.new(1.3 + 0.5 * math.random(), 0.5, 1.7), math.rad(20 + 5 * i), 0.35, 0.06, 0.4)
+			end
+		end)
+	end
+end
+
+--- The shell bursting open: slabs of road thrown up in a ring as wide as the hit.
+function Fx.burst(pos: Vector3)
+	for i = 1, 12 do
+		local a = i / 12 * math.pi * 2
+		local out = Vector3.new(math.cos(a), 0, math.sin(a))
+		local reach = if i % 2 == 0 then 8.6 else 6.4
+		groundSlab(pos + out * reach, out, Vector3.new(2.3, 0.5, 1.7), math.rad(30), 0.4, 0.07, 0.35)
+	end
+end
+
+--- A hit stopped by the shell: hard sparks off the armour, no blood.
+function Fx.guard(pos: Vector3, dir: Vector3)
+	emitAt("Sparks", pos, 22, -dir)
+	Fx.sound("swingHeavy", pos, 1)
+	Fx.sound("hit", pos, 0.6)
 end
 
 --- A cut line: one long blade of light slashed across the victim in the screen

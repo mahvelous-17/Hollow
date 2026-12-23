@@ -40,6 +40,18 @@ export type Move = {
 	-- tendril tips, per side, HRP space. Missing side = that tendril stays at rest.
 	tendrils: { R: { Waypoint }?, L: { Waypoint }? },
 	sound: { swing: string, swingAt: number, hit: string },
+	-- optional, used by the Myriad moves
+	low: { Waypoint }?, -- path of the third tail
+	hits: { { at: number, damage: number, stun: number, knockback: number, lift: number } }?, -- further hits, same hitbox
+	settleAt: number?, -- the tails stop following their paths here (default hitAt)
+	smears: { { side: string, from: number, to: number } }?, -- swing trails (default: one per tendril)
+	level: number?, -- feedback size 1..3
+	cooldown: number?,
+	harmless: boolean?, -- never hits
+	braid: { from: number, to: number, turns: number }?, -- the tails wind round one line
+	burrow: { lockAt: number, seek: { size: Vector3, offset: CFrame }, reach: number }?,
+	guard: { from: number, to: number }?, -- hits taken in this window are blocked
+	wrap: boolean?, -- the tails coil round the body
 }
 
 local M = {}

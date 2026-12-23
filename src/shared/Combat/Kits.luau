@@ -1,0 +1,45 @@
+--!strict
+--[[
+	Which moves each kagune form has, and the one place to look a move up by id.
+	Inputs are the same for every form ("Lash" = M1, "Skewer" = E, "Guard" = R); the
+	form a character wears decides what they do.
+]]
+
+local Players = game:GetService("Players")
+
+local MarrowLash = require(script.Parent:WaitForChild("MarrowLash"))
+local MyriadMoves = require(script.Parent:WaitForChild("MyriadMoves"))
+
+export type Kit = { name: string, chain: { string }, Skewer: string, Guard: string? }
+
+local Kits = {}
+
+Kits.Marrow = { name = MarrowLash.ABILITY_NAME, chain = MarrowLash.LASH_CHAIN, Skewer = "Skewer" } :: Kit
+Kits.Myriad = { name = "Myriad", chain = MyriadMoves.CHAIN, Skewer = "Burrow", Guard = "Carapace" } :: Kit
+
+function Kits.find(moveId: string): MarrowLash.Move?
+	return MarrowLash.Moves[moveId] or MyriadMoves.Moves[moveId]
+end
+
+--- The kit of a character, from the KaguneForm attribute the server sets. A fresh
+--- character after a respawn has none yet: its player keeps the chosen form.
+function Kits.of(model: Model): Kit
+	local form = model:GetAttribute("KaguneForm")
+	if form == nil then
+		local owner = Players:GetPlayerFromCharacter(model)
+		form = owner and owner:GetAttribute("KaguneForm")
+	end
+	return if form == "Myriad" then Kits.Myriad else Kits.Marrow
+end
+
+function Kits.cooldown(move: MarrowLash.Move): number
+	return move.cooldown or (if move.id == "Skewer" then MarrowLash.SKEWER_COOLDOWN else 0)
+end
+
+--- True while the shell of a guard move is closed.
+function Kits.isGuarding(model: Model, now: number): boolean
+	local untilT = model:GetAttribute("GuardUntil")
+	return type(untilT) == "number" and untilT > now
+end
+
+return Kits
