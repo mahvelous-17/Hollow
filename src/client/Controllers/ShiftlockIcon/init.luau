@@ -11,8 +11,8 @@ local RunService = game:GetService("RunService")
 
 local CameraController = require(script.Parent:WaitForChild("CameraController"))
 
-local SHEET = "rbxassetid://75942917949867"
-local CELL = 128 -- pixels in the sheet
+local SHEET = "rbxassetid://110200670572279"
+local CELL = 256 -- pixels in the sheet
 local SIZE = 30 -- pixels on screen for one cell; the icon fills about 27 of them
 
 local GAZE = Vector2.new(0.055, 0.018) -- how far the iris may slide, as a share of the box
@@ -35,9 +35,9 @@ type Look = {
 local BLOOD = Color3.fromRGB(225, 24, 34)
 local LOOKS: { [Kind]: Look } = {
 	guard = { rank = 1, time = 0.2, throw = -2, turn = 0, grow = -0.08, burst = 0, ring = nil },
-	light = { rank = 2, time = 0.28, throw = 4, turn = 20, grow = 0.14, burst = 0.45, ring = nil },
-	heavy = { rank = 3, time = 0.42, throw = 7, turn = 50, grow = 0.26, burst = 1, ring = nil },
-	kill = { rank = 4, time = 0.55, throw = 10, turn = 90, grow = 0.36, burst = 1, ring = BLOOD },
+	light = { rank = 2, time = 0.34, throw = 4, turn = 20, grow = 0.14, burst = 0.45, ring = nil },
+	heavy = { rank = 3, time = 0.5, throw = 7, turn = 50, grow = 0.26, burst = 1, ring = nil },
+	kill = { rank = 4, time = 0.62, throw = 10, turn = 90, grow = 0.36, burst = 1, ring = BLOOD },
 }
 
 local ShiftlockIcon = {}
@@ -130,8 +130,8 @@ function ShiftlockIcon.start()
 			if t >= 1 then
 				kind, look = nil, nil
 			else
-				-- full on the very first frame, so it lands with the hit, then eases home
-				local left = (1 - t) ^ 2.4
+				-- full on the very first frame, so it lands with the hit, then snaps shut a touch too far and settles
+				local left = (1 - t) ^ 2 * math.cos(5 * t)
 				throw = look.throw * left * boost
 				turn = look.turn * left * way
 				grow = look.grow * left * boost

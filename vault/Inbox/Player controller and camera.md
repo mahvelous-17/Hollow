@@ -35,7 +35,7 @@ The icon is a wet, slit-pupilled eye with bone lids, ringed by four braided kagu
 
 ![[88_shiftlock_icon_render.jpg]]
 
-It reacts to every hit you land, on the same frame as the hit effect: the tendrils fly out in a spin and light up blood red, the pupil goes wide, and red streaks tear out behind it. A finisher throws them further with fuller streaks, and a kill adds a red shock ring. The finisher had a white ring too, but Aaron didn't like it. Quick hits in a row make it grow a little. A blocked hit only makes the eye flinch, with no red. A miss does nothing.
+It reacts to every hit you land, on the same frame as the hit effect: the tendrils fly out in a spin and light up blood red, then snap shut a touch too far and settle, the pupil goes wide, and red streaks tear out behind it. A finisher throws them further with fuller streaks, and a kill adds a red shock ring. The finisher had a white ring too, but Aaron didn't like it. Quick hits in a row make it grow a little. A blocked hit only makes the eye flinch, with no red. A miss does nothing.
 
 ![[87_shiftlock_icon_hits.jpg]]
 

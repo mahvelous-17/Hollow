@@ -1,6 +1,6 @@
 """Hollow's shiftlock icon: a wet, slit-pupilled eye ringed by four kagune tendrils with bone hooks.
 
-Writes assets/ui/shiftlock_atlas.png, a 4 x 4 sheet of 128 px cells that ShiftlockIcon stacks and moves:
+Writes assets/ui/shiftlock_atlas.png, a 4 x 4 sheet of 256 px cells that ShiftlockIcon stacks and moves:
 
     tendril 1  tendril 2  tendril 3  tendril 4      at rest
     tendril 1  tendril 2  tendril 3  tendril 4      the same, lit from inside, faded in on a hit
@@ -23,9 +23,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "..", "assets", "ui")
 TMP = os.environ.get("ICON_TMP", "/tmp/shiftlock_icon")
 SPAN = 40.0  # units across a cell
-CELL = 128
-RENDER = 512
-SAMPLES = int(os.environ.get("ICON_SAMPLES", "48"))
+CELL = 256
+RENDER = 1024
+SAMPLES = int(os.environ.get("ICON_SAMPLES", "40"))
 os.makedirs(OUT, exist_ok=True)
 os.makedirs(TMP, exist_ok=True)
 
@@ -36,8 +36,9 @@ def scene():
     s = bpy.context.scene
     s.render.engine = "CYCLES"
     s.cycles.samples = SAMPLES
-    s.cycles.use_denoising = False
-    s.cycles.max_bounces = 4
+    s.cycles.use_denoising = True
+    s.cycles.denoiser = "OPENIMAGEDENOISE"
+    s.cycles.max_bounces = 6
     s.render.film_transparent = True
     s.render.resolution_x = s.render.resolution_y = RENDER
     s.render.image_settings.color_mode = "RGBA"
@@ -63,7 +64,7 @@ def scene():
         s.collection.objects.link(o)
 
     area("key", (-22, 28, 30), 12, 21000, (1, 0.96, 0.9))
-    area("rim", (30, -18, 9), 10, 16000, (0.55, 0.7, 1))
+    area("rim", (30, -18, 9), 7, 22000, (0.55, 0.7, 1))
     area("blood", (-20, -30, 6), 12, 9000, (1, 0.12, 0.1))
     return s
 
@@ -133,7 +134,7 @@ def bone(hit):
         bsdf.inputs["Roughness"].default_value = 0.3
         bsdf.inputs["Coat Weight"].default_value = 0.7
         bsdf.inputs["Coat Roughness"].default_value = 0.1
-        relief(tree, bsdf, 1.6, 0.35)
+        relief(tree, bsdf, 1.1, 0.2)
         if hit:
             bsdf.inputs["Emission Color"].default_value = (1, 0.05, 0.03, 1)
             bsdf.inputs["Emission Strength"].default_value = 0.5
@@ -146,7 +147,7 @@ def flesh(hit):
 
     def build(tree, bsdf):
         new, link = tree.nodes.new, tree.links.new
-        grain = relief(tree, bsdf, 1.3, 0.5)
+        grain = relief(tree, bsdf, 0.7, 0.28)
         ramp = new("ShaderNodeValToRGB")
         e = ramp.color_ramp.elements
         e[0].position, e[1].position = 0.35, 0.68
@@ -183,7 +184,7 @@ def sweep(name, spine, radius, mat, flat=1.0, ridges=0, seed=0.0, edge=2.0):
     """A horn: rounds of radius(u) along spine(u), with lengthwise ridges and growth rings.
 
     edge 2 is round in section; towards 1 it turns into a blade with a ridge facing the camera."""
-    rings, sides = 120, 40
+    rings, sides = 200, 64
     verts, faces, ts, grooves = [], [], [], []
     for i in range(rings + 1):
         u = i / rings
@@ -230,12 +231,12 @@ def tendril(i, hit):
             d = (path(min(1, u + 0.01)) - path(max(0, u - 0.01))).normalized()
             across = d.cross(Vector((0, 0, 1))).normalized()
             up = across.cross(d)
-            wide = 1.0 * min(1, (v + 0.02) / 0.4) ** 0.8 * (1 - 0.25 * max(0, v - 0.75) / 0.25)
-            a = 2 * math.pi * k / 3 + v * 11 + seed
+            wide = 1.18 * min(1, (v + 0.02) / 0.4) ** 0.8 * (1 - 0.25 * max(0, v - 0.75) / 0.25)
+            a = 2 * math.pi * k / 3 + v * 8.5 + seed
             return path(u) + across * wide * math.cos(a) + up * wide * math.sin(a)
 
         def thick(v):
-            return 0.95 * min(1, (v + 0.01) / 0.35) ** 0.75 * (1 - max(0, v - 0.6) / 0.4) ** 0.45
+            return 1.16 * min(1, (v + 0.01) / 0.35) ** 0.75 * (1 - max(0, v - 0.6) / 0.4) ** 0.45
 
         sweep(f"strand{i}{k}", strand, thick, flesh(hit), seed=seed + k)
 
@@ -244,7 +245,7 @@ def tendril(i, hit):
         return path(0.40 + 0.60 * v) + Vector((0, 0, 0.6))
 
     def hook_radius(v):
-        return 2.15 * min(1, (v + 0.02) / 0.22) ** 0.5 * (1 - v) ** 0.72
+        return 2.45 * min(1, (v + 0.02) / 0.22) ** 0.5 * (1 - v) ** 0.72
 
     sweep(f"hook{i}", hook, hook_radius, bone(hit), flat=0.95, ridges=4, seed=seed + 5, edge=1.35)
 
@@ -253,12 +254,12 @@ def tendril(i, hit):
         base = path(u)
         d = (path(u + 0.01) - path(u - 0.01)).normalized()
         out = Vector((base.x, base.y, 0)).normalized()
-        long = (2.0, 2.6, 2.2)[n]
+        long = (2.0, 2.7, 2.4)[n]
 
         def thorn(v, base=base, d=d, out=out, long=long):
             return base + out * (0.7 + long * v) - d * (1.5 * long * 0.5 * v * v) + Vector((0, 0, 0.8))
 
-        sweep(f"thorn{i}{n}", thorn, lambda v: 0.62 * (1 - v) ** 0.8, bone(hit), seed=seed + n, edge=1.5)
+        sweep(f"thorn{i}{n}", thorn, lambda v: 0.78 * (1 - v) ** 0.8, bone(hit), seed=seed + n, edge=1.5)
 
 
 HALF = 10.6  # half the width of the eye opening
@@ -304,7 +305,7 @@ def lids():
 
 def eye_texture(part, hit):
     """The front of the eye, painted. part "ball" is the veined white, "iris" the fibrous iris and slit pupil."""
-    n = 1024
+    n = 2048
     y, x = np.mgrid[0:n, 0:n]
     x = (x + 0.5) / n * 24 - 12
     y = (y + 0.5) / n * 24 - 12
@@ -442,7 +443,7 @@ def shrink(px):
     return np.dstack([np.where(a > 0.004, pre[..., :3] / np.maximum(a, 0.004), 0), a[..., 0]])
 
 
-def shadowed(px, strength=0.8, radius=5.0):
+def shadowed(px, strength=0.8, radius=10.0):
     """Lay the part over its own soft dark edge, so it reads on a bright wall too."""
     edge = np.clip(blur(px[..., 3], radius) * 1.7, 0, 1) * strength
     a = px[..., 3] + edge * (1 - px[..., 3])
@@ -484,7 +485,7 @@ def crisp(px, amount=0.7):
     a = px[..., 3]
     out = px.copy()
     for k in range(3):
-        soft = blur(px[..., k] * a, 1.0) / np.maximum(blur(a, 1.0), 1e-3)
+        soft = blur(px[..., k] * a, 2.0) / np.maximum(blur(a, 2.0), 1e-3)
         c = np.clip(px[..., k] + amount * (px[..., k] - soft), 0, 1)
         out[..., k] = np.clip(c * (0.86 + 0.28 * c), 0, 1)
     return out
