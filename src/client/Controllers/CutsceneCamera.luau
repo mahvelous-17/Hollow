@@ -24,8 +24,8 @@ type State = {
 	speed: number,
 	pos: Vector3,
 	posVel: Vector3,
-	aim: Vector3,
-	aimVel: Vector3,
+	rot: CFrame, -- current look, rotation only (springs by angle, so it can never whip through the aim point)
+	angVel: number,
 	fov: number,
 	fovVel: number,
 	rel: CFrame?, -- gameplay camera when the shot began, position taken relative to the root
@@ -62,6 +62,29 @@ local function setScripted(on: boolean)
 end
 
 -- where the shot wants the camera this frame
+local rayParams = RaycastParams.new()
+rayParams.FilterType = Enum.RaycastFilterType.Exclude
+rayParams.IgnoreWater = true
+
+-- keep the camera on our side of walls and bushes: pull it in towards `from` if something is in the way
+local function unblock(from: Vector3, to: Vector3, ignore: { Instance }): Vector3
+	local skip = table.clone(ignore)
+	local d = to - from
+	for _ = 1, 4 do
+		rayParams.FilterDescendantsInstances = skip
+		local hit = workspace:Raycast(from, d, rayParams)
+		if not hit then
+			return to
+		end
+		-- invisible zones and markers don't block the view
+		if (hit.Instance :: BasePart).Transparency < 0.95 then
+			return hit.Position - d.Unit * 0.6
+		end
+		table.insert(skip, hit.Instance)
+	end
+	return to
+end
+
 local function goal(s: State): (Vector3?, Vector3?)
 	local char = player.Character
 	local me = char and headOf(char)
@@ -73,10 +96,86 @@ local function goal(s: State): (Vector3?, Vector3?)
 	local dir = Vector3.new(b.X - a.X, 0, b.Z - a.Z)
 	dir = dir.Magnitude > 0.1 and dir.Unit or Vector3.new(0, 0, -1)
 	local right = dir:Cross(Vector3.yAxis)
-	if s.low then
-		return a + dir * 1.2 - Vector3.new(0, 1.8, 0) + right * 1.2, b
+	local ignore = { char :: Instance }
+	local fm = s.focus and (s.focus:IsA("Model") and s.focus or s.focus:FindFirstAncestorOfClass("Model"))
+	if fm then
+		table.insert(ignore, fm)
 	end
-	return a - dir * 4.2 + right * 2.1 + Vector3.new(0, 0.7, 0), b - Vector3.new(0, 0.4, 0)
+	if s.low then
+		return unblock(a, a + dir * 1.2 - Vector3.new(0, 1.8, 0) + right * 1.4, ignore), b
+	end
+	-- a wide over-the-shoulder two-shot: far enough back and to the side that the player's own body
+	-- (and kagune) sits at the frame edge, aimed between the two of them, weighted to the focus
+	local want = a - dir * 5.6 + right * 3.0 + Vector3.new(0, 1.3, 0)
+	local cam = unblock(a + Vector3.new(0, 0.5, 0), want, ignore)
+	local short = 5.6 - (cam - a).Magnitude
+	if short > 0.5 then
+		-- a wall or bush pulled the camera in (narrow alley): crane up over the shoulder instead
+		cam = unblock(a + Vector3.new(0, 0.5, 0), want + Vector3.new(0, short * 0.7, 0) + dir * short * 0.5, ignore)
+	end
+	return cam, a:Lerp(b, 0.72) - Vector3.new(0, 0.3, 0)
+end
+
+-- fade whatever of the player's own character is between the camera and the focus (kagune, hair)
+local faded: { [BasePart]: boolean } = {}
+local fadeParams = RaycastParams.new()
+fadeParams.FilterType = Enum.RaycastFilterType.Include
+
+local function restoreFade()
+	for part in faded do
+		if part.Parent then
+			part.LocalTransparencyModifier = 0
+		end
+	end
+	table.clear(faded)
+end
+
+local function fadeBlockers(s: State, camPos: Vector3)
+	local char = player.Character
+	local fh = headOf(s.focus)
+	if not char or not fh then
+		return
+	end
+	local now: { [BasePart]: boolean } = {}
+	local me = headOf(char)
+	local blocking = false
+	if me then
+		-- does the line from the camera to the focus pass close to our own head? (hair and hats don't
+		-- take raycasts, so test the distance to the line instead)
+		-- (measured from just above the head, wide enough for hats and kagune)
+		local top = me.Position + Vector3.new(0, 0.6, 0)
+		local d = fh.Position - camPos
+		local t = math.clamp((top - camPos):Dot(d) / d:Dot(d), 0, 1)
+		blocking = (camPos + d * t - top).Magnitude < 2.3 or (camPos - me.Position).Magnitude < 3.6
+	end
+	if blocking then
+		-- ghost the whole body so the shot reads
+		for _, d in char:GetDescendants() do
+			if d:IsA("BasePart") then
+				now[d] = true
+				d.LocalTransparencyModifier = 0.6
+			end
+		end
+	end
+	fadeParams.FilterDescendantsInstances = { char }
+	local from = camPos
+	for _ = 1, 6 do
+		local d = fh.Position - from
+		local hit = workspace:Raycast(from, d, fadeParams)
+		if not hit then
+			break
+		end
+		local part = hit.Instance :: BasePart
+		now[part] = true
+		part.LocalTransparencyModifier = 0.8
+		from = hit.Position + d.Unit * 0.05
+	end
+	for part in faded do
+		if not now[part] and part.Parent then
+			part.LocalTransparencyModifier = 0
+		end
+	end
+	faded = now
 end
 
 local function stepFn(dt: number)
@@ -97,12 +196,34 @@ local function stepFn(dt: number)
 		end
 	end
 	if p and aim then
-		s.pos, s.posVel = crit(s.pos, s.posVel, p, s.speed, dt)
-		s.aim, s.aimVel = crit(s.aim, s.aimVel, aim, s.speed * 1.3, dt)
+		local want = CFrame.lookAt(p, aim).Rotation
+		local _, turn = (s.rot:Inverse() * want):ToAxisAngle()
+		if not s.releasing and math.abs(turn) > math.rad(100) then
+			-- the new subject is behind us (he steps out behind the player): a clean cut reads better
+			-- than a whip-pan through the player's head
+			s.pos, s.posVel = p, Vector3.zero
+			s.rot, s.angVel = want, 0
+		else
+			s.pos, s.posVel = crit(s.pos, s.posVel, p, s.speed, dt)
+			-- spring the remaining angle to zero, then slerp that far towards the goal look
+			local left = math.abs(turn)
+			if left > 1e-4 then
+				local nxt, v = crit(left, s.angVel, 0, s.speed * 1.2, dt)
+				s.angVel = v
+				s.rot = s.rot:Lerp(want, math.clamp(1 - nxt / left, 0, 1))
+			else
+				s.rot, s.angVel = want, 0
+			end
+		end
 	end
 	s.fov, s.fovVel = crit(s.fov, s.fovVel, s.fovGoal, s.speed, dt)
-	cam.CFrame = CFrame.lookAt(s.pos, s.aim)
+	cam.CFrame = CFrame.new(s.pos) * s.rot
 	cam.FieldOfView = s.fov
+	if s.releasing then
+		restoreFade()
+	else
+		fadeBlockers(s, s.pos)
+	end
 end
 
 function CutsceneCamera.isActive(): boolean
@@ -119,7 +240,7 @@ function CutsceneCamera.follow(focus: Instance?, opts: { low: boolean?, fov: num
 		s = {
 			focus = focus, low = false, fovGoal = 52, speed = 4,
 			pos = cf.Position, posVel = Vector3.zero,
-			aim = cf.Position + cf.LookVector * 10, aimVel = Vector3.zero,
+			rot = cf.Rotation, angVel = 0,
 			fov = cam.FieldOfView, fovVel = 0,
 			rel = root and (cf - root.Position) or nil,
 			fov0 = cam.FieldOfView, releasing = false,
@@ -149,6 +270,7 @@ function CutsceneCamera.release(time: number?)
 	task.delay(t, function()
 		if state == s and s.releasing then
 			RunService:UnbindFromRenderStep(BIND)
+			restoreFade()
 			workspace.CurrentCamera.FieldOfView = s.fov0
 			state = nil
 			setScripted(false)

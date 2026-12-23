@@ -43,3 +43,15 @@ Imported with Studio's **File > Import** (one Model, uploaded to Roblox under th
 Wake-up ran with the new movement thread's camera: 480 frames in 8 s (median 16.7 ms, p95 17.6 ms), largest camera turn 2.8° per frame during a glance, camera handed back to Custom at the end. No errors from the prologue scripts (the console noise is EditableImage texture warnings from other systems).
 
 ![[prologue-wakeup-props-playtest.jpg]]
+
+## Hunt scene shots: playtest and fixes (Dec 23)
+Played encounter → feed → Butcher reveal → caught with the Studio QA hooks (`HuntDebugStart`, `HuntDebugAction`). Motion was already smooth (60 fps, no judder), but the framing had three problems, now fixed in `CutsceneCamera`:
+- **Camera inside bushes and walls** in the narrow shrine alley → the shot position is raycast from the player and pulled in front of anything solid (invisible zones ignored); if that pulls it in, it cranes up over the shoulder instead.
+- **Player's own hat, hair or kagune hiding the other character** → if the line from the camera to the focus passes near the player's head, the player's body is ghosted (`LocalTransparencyModifier` 0.6, restored on release). Raycast-hit parts are faded too.
+- **Whip-pans** (up to 55° per frame when the Butcher steps out behind the player) → the look now springs by angle (slerp), so it can't swing through the aim point, and a change of more than 100° is a clean cut instead of a pan.
+After the fixes: two deliberate cuts in the whole sequence and no other frame turning more than 5°. The wide two-shot sits further back and to the side (5.6 back, 3 right, 1.3 up) and aims 72% of the way to the focus.
+
+![[hunt-encounter-shot.jpg]]
+![[hunt-reveal-shot.jpg]]
+
+Still rough: in the reveal the Butcher can stand behind a utility pole from the camera's side; the hunt thread could move the `ButcherAlley` marker a little or give the reveal its own low shot.
