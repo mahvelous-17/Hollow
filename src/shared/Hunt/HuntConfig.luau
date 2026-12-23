@@ -18,15 +18,15 @@ C.Feed = {
 	SpareMorality = 20,
 }
 
--- The Butcher. Speeds are studs/s. Foundation speeds: walk 13, sprint 25 (stamina ~7 s).
--- With the chase adrenaline (x1.15) you walk ~15 and sprint ~29: he is faster than your walk and
--- slower than your sprint, so managing stamina, loops, barriers and line-of-sight breaks is the
--- escape (DbD's killer is ~115% of a running survivor).
+-- The Butcher. Speeds are studs/s. Movement speeds (Dec 23 human-proportions pass): jog 12,
+-- sprint 20 (stamina ~7 s). With the chase adrenaline (x1.15) you jog ~14 and sprint ~23: he is
+-- faster than your jog and about 80% of your sprint (as before the speed change), so managing
+-- stamina, loops, barriers and line-of-sight breaks is the escape.
 C.Butcher = {
 	WalkSpeed = 9,
-	ChaseSpeedMin = 21.5,
-	ChaseSpeedMax = 21.5,
-	ChaseSpeedRatio = 0.85, -- x the player's observed top speed, clamped to min..max
+	ChaseSpeedMin = 16,
+	ChaseSpeedMax = 19.5,
+	ChaseSpeedRatio = 0.82, -- x the player's observed top speed, clamped to min..max (~18.9 vs sprint 23)
 	LungeRange = 11,
 	LungeBoost = 1.3,
 	LungeTime = 0.55,

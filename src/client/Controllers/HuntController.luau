@@ -18,6 +18,7 @@ local Config = require(ReplicatedStorage:WaitForChild("Hollow"):WaitForChild("Hu
 local HuntController = {}
 
 local CameraController: any = nil
+local Cutscene: any = nil -- CutsceneCamera: per-frame follow shots with a smooth glide back
 local gui: ScreenGui
 local ui: { [string]: any } = {}
 local sounds: { [string]: Sound } = {}
@@ -301,6 +302,11 @@ end
 
 -- over-the-shoulder two-shot: camera behind the player's shoulder, looking at `focus`
 local function shot(focus: Instance?, low: boolean?, dur: number?)
+	if Cutscene and headOf(focus) then
+		scripted = true
+		Cutscene.follow(focus, { low = low == true, time = dur or 0.8 })
+		return
+	end
 	local char = player.Character
 	local myHead = char and char:FindFirstChild("Head") :: BasePart?
 	local fh = headOf(focus)
@@ -325,6 +331,11 @@ local function shot(focus: Instance?, low: boolean?, dur: number?)
 end
 
 local function releaseShot()
+	if scripted and Cutscene and Cutscene.isActive() then
+		scripted = false
+		Cutscene.release(0.6)
+		return
+	end
 	if scripted then
 		tween(workspace.CurrentCamera, 0.5, { FieldOfView = 70 })
 		setScripted(false)
@@ -692,6 +703,13 @@ function HuntController.init()
 	end)
 	if ok then
 		CameraController = cam
+	end
+	local okC, cut = pcall(function()
+		local m = script.Parent and script.Parent:FindFirstChild("CutsceneCamera")
+		return m and require(m :: ModuleScript)
+	end)
+	if okC then
+		Cutscene = cut
 	end
 end
 

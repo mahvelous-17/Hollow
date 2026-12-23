@@ -63,6 +63,6 @@ The movement work raised HipHeight 2.0 → 2.5, made the head smaller and higher
 - **Spawn:** the old SpawnPoint put the taller rig on the low table. Moved to (5.57, y3 + 2.6, 18.86), facing the fridge (yaw 25°), in `src/HollowApartment.lua`. Player now stands on the floor.
 - **Hand-back camera:** the follow camera kept the pillow-level pitch and looked straight up from the floor. `IntroController` now sets an over-the-shoulder pose (7 studs back, 2.8 up) right before switching to `Custom`.
 - **Hunt:** approach, encounter, feed and reveal all ran; shot framing reads head positions live, so nothing needed re-aiming.
-- **Chase timing (Studio only, hunt thread's file):** `HuntConfig` ChaseSpeedMin 16, ChaseSpeedMax 19.5, ChaseSpeedRatio 0.82 (was 21.5 / 21.5 / 0.85), so the Butcher stays at about 80% of the new sprint. Hunt thread should copy this into its branch.
+- **Chase timing (Studio only, hunt thread's file):** `HuntConfig` ChaseSpeedMin 16, ChaseSpeedMax 19.5, ChaseSpeedRatio 0.82 (was 21.5 / 21.5 / 0.85), so the Butcher stays at about 80% of the new sprint. Committed on this branch with the hunt files (Dec 23).
 
 ![[prologue-handback-new-body.jpg]]
