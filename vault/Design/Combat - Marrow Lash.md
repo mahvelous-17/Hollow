@@ -652,3 +652,16 @@ The old pull-out scaled all three arms up at once in 0.5 s. Now each arm grows. 
 - **Where to tune:** the block under "The pull-out, in seconds" in `Myriad.luau`, and `bud` on each tail for the direction it first points.
 - **Hook for effects and sound:** `Myriad.init` takes a callback with the stage (`swell`, `tear`, `spread`, `drip`, `retract`), the arm, position and whether an attack is rushing it. `Fx.grow` draws the blood.
 - **Body pose:** `Poses.luau` only knew Motor6D joints, but the test avatar uses AnimationConstraint joints, so no combat body pose has been showing on it. The pull-out hunch (`Draw`) now works on both. The attack poses stay off on those avatars, because the moves were approved without them. Add them to `NEW_JOINT_POSES` to turn them on.
+
+##### Pull-out polish (Dec 23)
+
+![[kagune_myriad_growth_polish_night.jpg]]
+![[kagune_myriad_growth_polish_day.jpg]]
+
+Timing, size and damage are unchanged.
+
+- **Bulge:** it was a smooth ball. Now nine cords of muscle cross over it and strain. As each arm tears through, its cords become the strands of flesh that stretch from the wound and snap.
+- **Strands:** their pieces now line up with each other (they used to look like loose pins).
+- **Pumping:** each heave sends a swelling along the raw muscle from the wound to the spear, fading as the armour closes.
+- **Blood:** drops land on the ground behind you and fade after about 4 s (`Fx.bloodDrops`).
+- **Stutter:** the first pull-out after joining froze for about 0.1 to 0.2 s while the engine built the kit's materials. `warmUp` in `Myriad.luau` now draws each piece about a pixel wide for 3 s after joining, so that cost falls in the loading period.
