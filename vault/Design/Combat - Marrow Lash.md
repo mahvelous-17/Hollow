@@ -485,3 +485,5 @@ After a hit the striking tail whipped back along the strike path, overshot its r
 - A new hit clears the recovery, so chained hits come out at full speed. Hit timing and damage are unchanged.
 
 Measured on the striking tail: the overshoot past rest went from about 3 studs to about 0.3; all four hits of the combo chain cleanly.
+
+The default Marrow tendrils had the same whip-back along the strike path, so they got the same recovery (`RECOVER_TIME` 0.4 s, `RECOVER_DAMP` 0.5, `RECOVER_HOLD` 0.06 s in `Tendrils.luau`). Checked with a full four-hit combo: no script errors, tendrils settle at rest.

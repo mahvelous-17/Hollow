@@ -186,6 +186,7 @@ type Rig = {
 	predictedUntil: number,
 	strike: Strike?,
 	strikeBlend: number,
+	recoverUntil: number, -- after a hit: heavy damping so the tendrils settle once, no rebound
 	auraUntil: number,
 	phase: number,
 	textured: boolean,
@@ -197,6 +198,11 @@ local onEmerge: ((Model, { Vector3 }) -> ())? = nil
 local meshOk = true -- flips false once if EditableMesh fails, then parts are used
 
 -- ------------------------------------------------------------------ helpers
+-- after each M1 the tendrils hold, then ease back to rest once (no rebound)
+local RECOVER_TIME = 0.4
+local RECOVER_DAMP = 0.5
+local RECOVER_HOLD = 0.06
+
 local function smooth(x: number): number
 	x = math.clamp(x, 0, 1)
 	return x * x * (3 - 2 * x)
@@ -638,6 +644,7 @@ local function getRig(model: Model): Rig
 		predictedUntil = 0,
 		strike = nil,
 		strikeBlend = 0,
+		recoverUntil = 0,
 		auraUntil = 0,
 		phase = math.random() * 10,
 		textured = false,
@@ -826,12 +833,22 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 	local windup = false
 	local strike = rig.strike
 	local path = strike and strike.move.tendrils[arm.side]
+	local restPose = restTip(arm.side, rig.phase, clock)
 	if strike and path then
 		local lt = clock - strike.start - strike.frozenFor
 		tipLocal = samplePath(path, lt)
 		windup = lt < strike.move.hitAt + 0.04
+		-- recovery: hold briefly on contact, then ease straight to rest in one
+		-- move instead of whipping back along the path (which read as a bounce)
+		local mv = strike.move
+		local holdEnd = mv.hitAt + RECOVER_HOLD
+		local rt = math.clamp((lt - holdEnd) / math.max(mv.endAt - holdEnd, 0.05), 0, 1)
+		if rt > 0 then
+			tipLocal = tipLocal:Lerp(restPose, smooth(rt))
+			rig.recoverUntil = math.max(rig.recoverUntil, clock + RECOVER_TIME)
+		end
 	else
-		tipLocal = restTip(arm.side, rig.phase, clock)
+		tipLocal = restPose
 	end
 	if not arm.srcSet or arm.src ~= strike then
 		arm.srcSet = true
@@ -906,7 +923,7 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 		arm.live = true
 	end
 	local f60 = math.min(dt * 60, 3)
-	local damp = 0.88 ^ f60
+	local damp = (if clock < rig.recoverUntil then RECOVER_DAMP else 0.88) ^ f60
 	local grav = Vector3.new(0, -9 * dt * dt * (1 - sb), 0)
 	for i = 2, NODES do
 		local t = (i - 1) / (NODES - 1)
@@ -1443,6 +1460,7 @@ function Tendrils.strike(model: Model, moveId: string)
 	local rig = getRig(model)
 	local now = os.clock()
 	rig.strike = { move = move, start = now, frozenFor = 0, freezeUntil = 0, freezeDur = 0 }
+	rig.recoverUntil = 0 -- a chained hit comes out at full speed
 	rig.predictedUntil = now + MarrowLash.MARROW_LINGER
 	rig.auraUntil = now + move.endAt + 0.25
 end
