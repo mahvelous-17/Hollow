@@ -19,6 +19,7 @@ local ContextActionService = game:GetService("ContextActionService")
 local Hollow = ReplicatedStorage:WaitForChild("Hollow")
 local Config = require(Hollow:WaitForChild("Config"))
 local Signal = require(Hollow:WaitForChild("Signal"))
+local UiState = require(script.Parent.Parent:WaitForChild("Ui"):WaitForChild("State"))
 
 local C = Config.Camera
 local player = Players.LocalPlayer
@@ -58,6 +59,7 @@ local function wrap(a: number): number
 end
 
 function CameraController.shake(intensity: number, duration: number)
+	intensity *= UiState.settings.CameraShake
 	table.insert(shakes, { i = intensity, t = 0, d = math.max(duration, 0.01) })
 end
 
