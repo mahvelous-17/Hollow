@@ -22,6 +22,9 @@ All clips are Pro Sound Effects recordings from the Creator Store: free, real re
 - **Each step louder than the last:** Drumbeat stab, Shear and Undertow, then Auger, Burrow and Bristle.
 - **Never the same twice.** Give a clip several takes where you can; pitch varies by about 5% to 10%.
 - **`detail` layers** (rattles, drips) only play within 45 studs of the camera.
+- **Swings travel.** A layer with `tail` rides on that arm's tip, so it crosses the screen with the blade.
+- **Far fights sound far.** Past 35 studs a sound loses treble as well as volume, up to 130 studs.
+- **Between moves:** `Settle` (plates folding back, or Carapace opening unhurt) plays only if no other move follows. `Kill` is added to the hit that kills. `Idle` is one faint tick or creak every few seconds while the arms are out.
 - Everything runs through the `Kagune` sound group (inside `Combat`), which adds a short street echo and a compressor.
 
 ## Adding a clip
