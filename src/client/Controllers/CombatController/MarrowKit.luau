@@ -43,6 +43,8 @@ local HOOK_BEND = 1.25 -- above 1 the curl tightens toward the point
 local HOOK_ROLL = 0.35
 local GLOW_DAY, GLOW_NIGHT, GLOW_RAW = 0.6, 2.2, 5 -- light in the clefts; raw while it grows
 local HOOK_RAW = 7 -- a new hook glows like living flesh until it hardens
+local HOOK_NIGHT = 0.9 -- an ember in the horn, or it is lost against a black sky
+local HOOK_BUD = 0.42 -- size of the hook when it breaks the skin
 
 type Piece = {
 	part: MeshPart,
@@ -236,7 +238,7 @@ function MarrowKit.pose(kit: Kit, frameAt: FrameAt, o: Pose, parts: { BasePart }
 	end
 
 	-- root
-	local base = math.max(o.girth(ROOT_TO * 0.5), 0.05)
+	local base = math.max(o.girth(ROOT_TO * 0.5), o.girth(ROOT_TO), 0.05)
 	thicken(kit.root, base)
 	for i = 0, ROOT_STATIONS - 1 do
 		local q = i / (ROOT_STATIONS - 1)
@@ -255,7 +257,9 @@ function MarrowKit.pose(kit: Kit, frameAt: FrameAt, o: Pose, parts: { BasePart }
 	local sign = if kit.side == "R" then 1 else -1
 	local wring = 0.3 * math.sin(o.clock * 0.7 + o.phase) + sign * 1.5 * o.striking * math.min(o.speed / 80, 1)
 	kit.twist += (wring - kit.twist) * (1 - math.exp(-o.dt * (if o.striking > 0.5 then 9 else 3)))
-	local cordScale = o.girth(0.5)
+	-- while it grows, only the hook end is out: take the thickest part, and make up
+	-- for three cords lying on one line until the braid opens
+	local cordScale = math.max(o.girth(0.5), o.girth(STRAND_TO)) * (1.7 - 0.7 * o.unfurl(0.5))
 	for k, cord in kit.cords do
 		thicken(cord, cordScale)
 		for i = 1, STRAND_STATIONS do
@@ -291,7 +295,8 @@ function MarrowKit.pose(kit: Kit, frameAt: FrameAt, o: Pose, parts: { BasePart }
 		hn = held
 		roll = math.atan2(hn:Dot(tipB), hn:Dot(tipN))
 	end
-	thicken(kit.hook, (0.4 + 0.6 * o.hookOpen) * o.hookOut * o.bunch)
+	local grown = (HOOK_BUD + (1 - HOOK_BUD) * o.hookOpen) * o.hookOut
+	thicken(kit.hook, grown * o.bunch)
 	for i = 1, NECK_STATIONS - 1 do
 		local q = (i - 1) / (NECK_STATIONS - 1)
 		local at, tan, n, b = frameAt(NECK_FROM + (NECK_TO - NECK_FROM) * q)
@@ -300,7 +305,7 @@ function MarrowKit.pose(kit: Kit, frameAt: FrameAt, o: Pose, parts: { BasePart }
 	end
 	local at = frameAt(NECK_TO)
 	setBone(kit.hook, NECK_STATIONS, origin, frame(at, hn, tipT))
-	local len = HOOK_LEN * (0.25 + 0.75 * o.hookOpen) * o.hookOut
+	local len = HOOK_LEN * grown
 	local prev = 0
 	for i, q in HOOK_AT do
 		local m = o.curl * ((prev + q) * 0.5) ^ HOOK_BEND
@@ -314,13 +319,14 @@ function MarrowKit.pose(kit: Kit, frameAt: FrameAt, o: Pose, parts: { BasePart }
 
 	-- light in the clefts
 	local clock = Lighting.ClockTime
-	local glow = if clock >= 18 or clock < 6.3 then GLOW_NIGHT else GLOW_DAY
+	local night = clock >= 18 or clock < 6.3
+	local glow = if night then GLOW_NIGHT else GLOW_DAY
 	glow += (GLOW_RAW - glow) * o.raw
 	light(kit.root, glow)
 	for _, cord in kit.cords do
 		light(cord, glow)
 	end
-	light(kit.hook, HOOK_RAW * (1 - o.hard))
+	light(kit.hook, math.max(HOOK_RAW * (1 - o.hard), if night then HOOK_NIGHT else 0))
 	local w = glowStep(glow)
 	if w ~= kit.woundGlow and kit.woundSkin then
 		kit.woundGlow = w

@@ -202,8 +202,8 @@ def look_wound(p, ob):
     q = np.stack([p[:, 0], p[:, 1], p[:, 2] * 0.5], 1)
     big, mid, micro = noise(q, 2.2, 201, 3), noise(q, 7, 202, 3), noise(q, 26, 203, 2)
     # fibres torn outward from the hole
-    count = 34
-    x = (a + 0.20 * noise(q, 2.5, 204, 2)) / TAU * count
+    count = 21
+    x = (a + 0.55 * noise(q, 2.2, 204, 3)) / TAU * count
     k = np.floor(x)
     f = x - k - 0.5
     rnd = np.random.default_rng(205).uniform(0, 1, count)[(k % count).astype(int)]

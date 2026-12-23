@@ -696,3 +696,23 @@ Aaron's ask: a block on F that looks like Carapace. Both forms have it, and only
 - **For the HUD:** `Hud.setGuard(share, shown, broken)`; live values through `Block.guardOf` and `Block.isBroken`.
 
 Checked in Studio with one player against a scripted attacker: both chains, Skewer and Undertow pulls, a hit from behind, guard break and refill, F held through growth, attacks and rolls, and death. Not checked: a second real player, touch, a real gamepad, and leaving the window with F held.
+
+### Marrow v2: sculpted model with textures (Dec 23)
+
+Aaron's ask: a better Blender model for the normal kagune, with texture on every part.
+
+![[kagune_marrow_kit_day.jpg]]
+![[kagune_marrow_kit_growth.jpg]]
+![[kagune_marrow_kit_strikes.jpg]]
+![[kagune_marrow_kit_block.jpg]]
+![[kagune_marrow_kit_night.jpg]]
+
+Before, each tendril was about 90 plain ellipsoids with no texture. Now it is six textured meshes: a root, three braided cords, a neck and hook in one piece, and the torn wound on the back.
+
+- **Build:** `python blender/marrow_kit.py <outdir>` (needs bpy, numpy, scipy, Pillow). Each part is sculpted at 0.5 to 1 million vertices and baked down to a light mesh. `marrow_preview.py` poses the result the way the game does. The looks are in `marrow_surface.py`.
+- **Cost:** 11,410 triangles per tendril (root 2178, cord 1260 x3, hook 2860, wound 2592). Maps are 1024 px, the wound 512.
+- **Textures:** colour, normal, roughness and glow on every part, and metalness on the hook. The glow map is the light in the clefts: faint by day, stronger at night, brightest while it grows. The hook is raw and glowing when new, black when hard, and keeps a faint ember at night.
+- **Motion:** `MarrowKit.luau` puts the bones of each mesh on the same curve as before, so strikes, growth and block kept their timing and paths. The cords no longer spin on the spot, because they now come out of a solid root. They wring against each other instead, harder during a strike.
+- **Pulse:** Roblox bones cannot scale. The root has two bones at each station, and pulling them apart widens it there.
+- **Fallback:** without the templates in `ReplicatedStorage.Hollow.Combat.MarrowKit`, the old ellipsoid tendrils appear and the console says so.
+- **To change a texture:** set every map on a new SurfaceAppearance, then parent it to the template, one part every 28 s. Studio limits texture pack uploads and only warns in the console.

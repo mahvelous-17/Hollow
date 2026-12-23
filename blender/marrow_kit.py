@@ -191,12 +191,12 @@ def wound(rings=14, sides=96):
     s = np.linspace(0, 1, rings)
 
     def edge(A):
-        r = 0.54 + 0.07 * np.clip(-np.sin(A), 0, 1) + 0.025 * np.sin(5 * A + 0.7) + 0.015 * np.sin(11 * A)
+        r = (0.47 + 0.05 * np.clip(-np.sin(A), 0, 1) + 0.035 * np.sin(3 * A + 0.7) + 0.022 * np.sin(7 * A + 2.1)
+             + 0.016 * np.sin(13 * A) + 0.010 * np.sin(23 * A + 0.4))
         # vessels running off under the skin, long ones only downward
-        for c, w, ln in ((-1.50, 0.085, 0.42), (-1.12, 0.07, 0.22), (-0.80, 0.08, 0.30), (-1.95, 0.08, 0.27), (-2.32, 0.09, 0.36),
-                         (-0.32, 0.09, 0.13), (-2.85, 0.08, 0.11), (0.42, 0.10, 0.10), (1.05, 0.08, 0.06), (1.72, 0.10, 0.12), (2.5, 0.09, 0.08)):
+        for c, w, ln in ((-1.62, 0.13, 0.40), (-0.86, 0.10, 0.27), (-2.42, 0.16, 0.16), (-0.10, 0.13, 0.10), (1.25, 0.18, 0.09)):
             d = np.arctan2(np.sin(A - c), np.cos(A - c)) / w
-            r = r + ln * np.exp(-np.abs(d) ** 1.25)
+            r = r + ln * np.exp(-np.abs(d) ** 1.8)
         return r
 
     def fn(S, A):
