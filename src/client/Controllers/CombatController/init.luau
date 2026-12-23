@@ -650,6 +650,7 @@ function CombatController.init()
 	Tendrils.init(fxFolder, Fx.emerge)
 	Myriad.init(fxFolder, function(model, event, tail, pos, dir, quick)
 		Fx.grow(model, event, tail, pos, dir, quick)
+		MyriadAudio.grow(event, pos, quick)
 		if event == "swell" and not quick then
 			Poses.play(model, "Draw")
 		end

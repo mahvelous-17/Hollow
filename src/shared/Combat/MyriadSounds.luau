@@ -206,23 +206,27 @@ M.Grow = {
 		{ clip = "stab", vol = 0.45, pitch = { 0.62, 0.72 }, peakAt = 0.015 },
 		{ clip = "crack", vol = 0.48, pitch = { 0.75, 0.88 }, peakAt = 0.03, stop = 0.4 },
 		{ clip = "splat", vol = 0.28, pitch = { 0.8, 0.95 }, from = 0.03, stop = 0.6 },
-		{ clip = "gristle", vol = 0.36, pitch = { 0.85, 1 }, from = 0.1, stop = 0.8 },
-		{ clip = "slime", vol = 0.24, pitch = { 0.7, 0.8 }, from = 0.12, stop = 0.9, detail = true },
+		-- it comes in three heaves, each one stretching wet flesh
+		{ clip = "slime", vol = 0.24, pitch = { 0.8, 0.9 }, peakAt = 0.16, stop = 0.3, detail = true },
+		{ clip = "gristle", vol = 0.36, pitch = { 0.85, 1 }, from = 0.4, stop = 0.5 },
+		{ clip = "slime", vol = 0.3, pitch = { 0.7, 0.8 }, peakAt = 0.48, stop = 0.4 },
+		{ clip = "slime", vol = 0.24, pitch = { 0.62, 0.7 }, peakAt = 0.79, stop = 0.4, detail = true },
 	},
 	-- its plates and blades flick open from root to tip
 	spread = {
 		{ clip = "crackle", vol = 0.3, pitch = { 1.05, 1.25 }, from = 0, stop = 0.8 },
 		{ clip = "ripple", vol = 0.16, pitch = { 1.15, 1.3 }, from = 0.25, stop = 0.6, detail = true },
 	},
-	-- attacking from cold: straight out, no build-up
+	-- attacking from cold: straight out, no build-up (all three arms at once, so quiet)
 	quick = {
-		{ clip = "stab", vol = 0.3, pitch = { 0.75, 0.85 }, peakAt = 0.015 },
-		{ clip = "crack", vol = 0.28, pitch = { 0.95, 1.05 }, peakAt = 0.03, stop = 0.3 },
+		{ clip = "stab", vol = 0.17, pitch = { 0.75, 0.85 }, peakAt = 0.015 },
+		{ clip = "crack", vol = 0.16, pitch = { 0.95, 1.05 }, peakAt = 0.03, stop = 0.3 },
 	},
 	retract = {
 		{ clip = "ripple", vol = 0.32, pitch = { 0.95, 1.1 }, from = 0, stop = 0.5 },
-		{ clip = "slime", vol = 0.32, pitch = { 0.75, 0.85 }, from = 0.1, stop = 0.6 },
-		{ clip = "gut", vol = 0.32, pitch = { 0.7, 0.8 }, peakAt = 0.62 }, -- the back closes
+		{ clip = "slime", vol = 0.32, pitch = { 0.75, 0.85 }, from = 0.12, stop = 0.6 },
+		{ clip = "gristle", vol = 0.32, pitch = { 0.8, 0.9 }, from = 0.3, stop = 0.45 },
+		{ clip = "gut", vol = 0.32, pitch = { 0.7, 0.8 }, peakAt = 0.9 }, -- the back closes
 	},
 } :: { [string]: { Layer } }
 
