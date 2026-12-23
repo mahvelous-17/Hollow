@@ -115,7 +115,7 @@ M.Moves = {
 			L = { at(0, -6.5, 5, 0), at(0.17, -5.4, 4.8, 2.4), at(0.27, -0.4, 0.8, -12.5), at(0.31, -0.4, 0.8, -12), at(0.42, -4.6, 3.4, -6) },
 		},
 		low = { at(0, 4, -1.6, -5), at(0.26, -5.5, -1.4, 0.5), at(0.37, 0, -0.4, -13), at(0.43, 0, -0.3, -13.2) },
-		smears = { { side = "R", from = 0.06, to = 0.22 }, { side = "L", from = 0.16, to = 0.32 }, { side = "Low", from = 0.26, to = 0.45 } },
+		smears = { { side = "R", from = 0.1, to = 0.22 }, { side = "L", from = 0.19, to = 0.32 }, { side = "Low", from = 0.28, to = 0.45 } },
 		sound = { swing = "swing", swingAt = 0.1, hit = "hit" },
 	} :: Move,
 

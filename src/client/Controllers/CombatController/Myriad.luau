@@ -48,6 +48,7 @@
 
 local CollectionService = game:GetService("CollectionService")
 local Lighting = game:GetService("Lighting")
+local ContentProvider = game:GetService("ContentProvider")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
@@ -92,7 +93,7 @@ local WAVE_LAG = 0.07
 local WAVE_HZ_IDLE, WAVE_HZ_STRIKE = 0.45, 0.8
 local WAVE_AMP_IDLE, WAVE_AMP_STRIKE = 0.1, 0.06
 
-local KIT_TINT = Color3.fromRGB(62, 13, 40) -- FileMesh fallback only
+local KIT_TINT = Color3.fromRGB(40, 20, 42) -- seen until the textures load, and in the FileMesh fallback
 
 --[[ Blender kit (blender/myriad_kit.py, 1 unit = 1 stud). Each piece points
 	along Blender +Y, dorsal +Z, right +X. Roblox imports it turned 180 degrees
@@ -370,6 +371,7 @@ local function kitPart(name: string, kind: string, parent: Instance): BasePart
 	local mesh: SpecialMesh? = nil
 	if tpl and tpl:IsA("MeshPart") then
 		p = tpl:Clone()
+		p.Color = KIT_TINT -- hidden by the textures; without it they show up white until loaded
 	else
 		if not kitWarned then
 			kitWarned = true
@@ -1129,6 +1131,15 @@ function Myriad.init(folder: Folder, emergeCallback: (Model, { Vector3 }) -> ())
 	fxFolder = folder
 	onEmerge = emergeCallback
 	RunService:BindToRenderStep("HollowMyriad", Enum.RenderPriority.Character.Value + 3, step)
+	-- fetch the kit early, or the first attack shows bare white meshes
+	task.spawn(function()
+		local kit = Shared:WaitForChild("MyriadKit", 20)
+		if kit then
+			pcall(function()
+				ContentProvider:PreloadAsync(kit:GetDescendants())
+			end)
+		end
+	end)
 end
 
 function Myriad.setOut(model: Model, out: boolean)

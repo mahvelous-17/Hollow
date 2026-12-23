@@ -1700,11 +1700,23 @@ function Fx.furrow(from: Vector3, spot: Vector3, delay: number)
 	light.Shadows = false
 	light.Parent = glow
 	glow.Parent = fxFolder
-	tween(light, delay, { Brightness = 5 })
+	-- the same glow washes the whole street pink in the dark
+	local hour = game:GetService("Lighting").ClockTime
+	tween(light, delay, { Brightness = if hour >= 18 or hour < 6.3 then 3.2 else 5 })
 	task.delay(delay + 0.05, function()
 		tween(light, 0.4, { Brightness = 0 })
 	end)
 	Debris:AddItem(glow, delay + 0.6)
+end
+
+--- The shell bursting open: slabs of road thrown up in a ring as wide as the hit.
+function Fx.burst(pos: Vector3)
+	for i = 1, 12 do
+		local a = i / 12 * math.pi * 2
+		local out = Vector3.new(math.cos(a), 0, math.sin(a))
+		local reach = if i % 2 == 0 then 8.6 else 6.4
+		groundSlab(pos + out * reach, out, Vector3.new(2.3, 0.5, 1.7), math.rad(30), 0.4, 0.07, 0.35)
+	end
 end
 
 --- A hit stopped by the shell: hard sparks off the armour, no blood.

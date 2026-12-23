@@ -242,7 +242,8 @@ local function playMyriadExtras(attacker: Model, root: BasePart?, move: MarrowLa
 	for _, smear in move.smears or {} do
 		task.delay(smear.from, function()
 			if attacker.Parent then
-				Fx.swoosh(attacker, smear.side, Myriad.tip :: any, smear.to - smear.from, move.heavy)
+				-- three heavy trails on one ring would burn out to white
+				Fx.swoosh(attacker, smear.side, Myriad.tip :: any, smear.to - smear.from, move.heavy and not move.spin)
 			end
 		end)
 	end
@@ -261,7 +262,7 @@ local function playMyriadExtras(attacker: Model, root: BasePart?, move: MarrowLa
 			if root and root.Parent then
 				Fx.slam(root.Position - Vector3.new(0, 2.5, 0), true) -- dust off the road
 				if move.id == "Bristle" then
-					Fx.shockRing(root.Position, Vector3.yAxis, 4, 21, 0.24) -- shows its reach
+					Fx.burst(root.Position) -- shows its reach
 				end
 			end
 		end)
@@ -342,7 +343,7 @@ local function playMove(attacker: Model, moveId: string, aim: Vector3, predicted
 			return
 		end
 		-- the smear flares at the contact frame, hit or miss
-		Fx.boostSwoosh(attacker, if move.heavy then 1.3 else 0.9)
+		Fx.boostSwoosh(attacker, if move.spin then 0.4 elseif move.heavy then 1.3 else 0.9)
 		if move.heavy and not move.smears then
 			local slamPos = (CFrame.lookAt(root.Position, root.Position + aim) * CFrame.new(0, -2.5, -8)).Position
 			Fx.slam(slamPos)
@@ -561,9 +562,13 @@ local function onReject(kind: string, _reason: string)
 		lastLashCancel = -math.huge
 		Hud.setCombo(0)
 	end
-	if kind == "Skewer" and _reason == "cooldown" then
-		-- keep local cooldown; server is ahead by at most the leeway
-		return
+	if kind ~= "Lash" and _reason ~= "cooldown" and player.Character then
+		-- the server never started the move, so its cooldown is not running either
+		local kit = Kits.of(player.Character)
+		local id = if kind == "Guard" then kit.Guard else kit.Skewer
+		if id then
+			readyAt[id] = 0
+		end
 	end
 end
 

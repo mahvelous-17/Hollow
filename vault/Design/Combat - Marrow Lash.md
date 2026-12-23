@@ -602,4 +602,18 @@ Myriad no longer borrows the Marrow moves. G switches form, and the HUD and touc
 - **Where to tune:** `src/shared/Combat/MyriadMoves.luau` holds every number and tail path. `Kits.luau` says which input does what in each form.
 - **Server:** still decides every hit. `Combat.Erupt` tells clients where a Burrow comes up. The attribute `GuardUntil` marks a closed shell. Drumbeat deals its later hits through the move's `hits` list.
 
-Checked in Studio with one player against office workers: damage of every move, the drag, Burrow at range, a Carapace block (7 became 2, no stun) and its burst, and that Marrow's M1s and Skewer still work. Stepped frame by frame, the tails ease back after every move with no rebound (under 0.1 stud). Not checked: a second real player, network lag, gamepad, touch, night.
+Checked in Studio with one player against office workers: damage of every move, the drag, Burrow at range, a Carapace block (7 became 2, no stun) and its burst, and that Marrow's M1s and Skewer still work. Stepped frame by frame, the tails ease back after every move with no rebound (under 0.1 stud). See the polish pass below for night, lag and gamepad.
+
+#### Polish pass (Dec 23)
+
+![[kagune_myriad_moveset_night.jpg]]
+
+Moves, controls and damage are unchanged.
+
+- **First use:** the armour showed up plain white until its textures loaded. The kit now loads early, and its base colour is dark plum (`KIT_TINT`), so an unloaded part no longer flashes.
+- **Trails:** Drumbeat's trails start with the stab instead of the wind-up. Millstone uses thinner trails so the ring stays red instead of burning out to white.
+- **Carapace burst:** a ring of road slabs lifts around the player (`Fx.burst`), so its reach is visible.
+- **Burrow at night:** the warning glow is dimmer after dark, because it turned the whole street pink.
+- **Cooldowns under lag:** if the server refuses a Burrow, Carapace or Skewer, its button no longer shows a cooldown that isn't running.
+
+Also checked in Studio: every move at night or by day with about 0.25 s round-trip lag, the gamepad buttons, being hit by an NPC using the M1 chain and Burrow, and stepping off a Burrow (it misses). Not checked: a second real player, touch buttons, and forcing a refused move to see the cooldown clear.
