@@ -2,7 +2,11 @@
 --[[
 	Procedural full-body movement animation for player characters (client only).
 
-	Why procedural: Roblox's stock walk and run play at a fixed stride, so feet slide and the body
+	Layers, bottom to top: human motion clips (Motion) for the hips, spine and arms; feet placed by
+	hand so they lock to the ground; springs that make the chest and arms trail the hips; then rolls,
+	air and guard poses.
+
+	Why feet are procedural: Roblox's stock walk and run play at a fixed stride, so feet slide and the body
 	never reacts. Here the feet are placed first. A planted foot moves back at exactly the ground
 	speed, a two-bone solver bends hip and knee to reach it, and the body leans with the real
 	acceleration and turn rate. No animation uploads are needed, and it fits any R15 avatar.
@@ -18,6 +22,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Hollow = ReplicatedStorage:WaitForChild("Hollow")
 local Config = require(Hollow:WaitForChild("Config"))
+local Motion = require(script.Parent:WaitForChild("Motion"))
 
 local DODGES = Config.Dodges
 local VIEW_RANGE = 140 -- studs from the camera; further away the stock animation is fine
@@ -47,6 +52,8 @@ type Rig = {
 	phase: number, vel: Vector3, acc: Vector3, yaw: number, yawRate: number,
 	air: number, fallSpeed: number, grounded: boolean,
 	dip: number, dipVel: number, drop: number,
+	bendF: number, bendFVel: number, bendS: number, bendSVel: number, -- the chest trailing the hips
+	seed: number,
 	guard: number, weight: number,
 	dodge: { kind: string, start: number }?,
 	conns: { RBXScriptConnection },
@@ -138,7 +145,8 @@ local function build(model: Model): Rig?
 		pelvis0 = pelvis0, params = params,
 		phase = 0, vel = Vector3.zero, acc = Vector3.zero, yaw = yaw, yawRate = 0,
 		air = 0, fallSpeed = 0, grounded = true,
-		dip = 0, dipVel = 0, drop = 0, guard = 0, weight = 0,
+		dip = 0, dipVel = 0, drop = 0,
+		bendF = 0, bendFVel = 0, bendS = 0, bendSVel = 0, seed = math.random() * 100, guard = 0, weight = 0,
 		dodge = nil, conns = {},
 	}
 end
@@ -261,8 +269,8 @@ end
 -- at ground speed; everything between is a smooth curve through the rows.
 type Row = { number }
 local WALK: { Row } = { { 0.3, -0.3, 0.17, -34 }, { 0.58, 0.1, 0.12, -8 }, { 0.84, 0.42, 0.08, 12 } }
-local JOG: { Row } = { { 0.27, -0.62, 0.42, -78 }, { 0.55, 0.06, 0.38, -34 }, { 0.82, 0.5, 0.19, 2 } }
-local SPRINT: { Row } = { { 0.25, -0.66, 0.62, -95 }, { 0.53, 0.14, 0.58, -42 }, { 0.8, 0.66, 0.3, 0 } }
+local JOG: { Row } = { { 0.29, -0.67, 0.48, -82 }, { 0.55, -0.12, 0.45, -44 }, { 0.82, 0.42, 0.18, 2 } }
+local SPRINT: { Row } = { { 0.27, -0.7, 0.66, -98 }, { 0.54, 0, 0.6, -48 }, { 0.82, 0.62, 0.27, 0 } }
 
 local keys: { Row } = { { 0, 0, 0, 0 }, { 0, 0, 0, 0 }, { 0, 0, 0, 0 }, { 0, 0, 0, 0 }, { 1, 0, 0, 0 } }
 local function curve(s: number, c: number, first: number, last: number): number
@@ -323,6 +331,9 @@ local function wanted(rig: Rig): boolean
 end
 
 local out: { [string]: CFrame } = {}
+local moved: Motion.Pose, rested: Motion.Pose = {}, {}
+local GAITS, REST = { Motion.Walk, Motion.Run, Motion.Dash }, { Motion.Idle }
+local gaitWeights, restWeights = { 0, 0, 0 }, { 1 }
 
 local function animate(rig: Rig, dt: number, now: number)
 	local root = rig.root
@@ -419,10 +430,19 @@ local function animate(rig: Rig, dt: number, now: number)
 	local y = -L * (0.025 + 0.035 * run + 0.015 * sprint + 0.05 * guard * (1 - run))
 	y += moving * mix(0.022, -0.05 - 0.01 * sprint, run) * L * bob
 	local forward = clamp(-acc.Z, -75, 75)
-	local leanF = 9 * gallop + 11 * sprint * ahead + forward * (if forward > 0 then 0.17 else 0.24) + 4 * guard - dip / L * 40
+	local kick = forward * (if forward > 0 then 0.17 else 0.24) + 4 * guard - dip / L * 40 -- reaction to forces
+	local leanF = 9 * gallop + 11 * sprint * ahead + kick
 	local leanS = clamp(rig.yawRate * speed * 0.16, -15, 15) - clamp(acc.X, -60, 60) * 0.09
 	leanF *= 1 - air * 0.6
 	leanS *= 1 - air
+	-- The chest hangs on a soft spring behind the hips, so starts, stops, turns and landings ripple up
+	-- the body and settle instead of every part arriving on the same frame.
+	for _ = 1, steps do
+		rig.bendFVel += (120 * (kick - rig.bendF) - 13 * rig.bendFVel) * h
+		rig.bendF += rig.bendFVel * h
+		rig.bendSVel += (120 * (leanS - rig.bendS) - 13 * rig.bendSVel) * h
+		rig.bendS += rig.bendSVel * h
+	end
 	-- hips turn toward the travel direction while the chest keeps facing ahead
 	local travel = math.atan2(-dir.X, if dir.Z <= 0.25 then -dir.Z else dir.Z)
 	if dir.Z > 0.25 then
@@ -439,6 +459,23 @@ local function animate(rig: Rig, dt: number, now: number)
 		+ Vector3.new(sway * 0.05 * L, y + dip + rig.drop * (1 - air) + breath * 0.008, 0)
 	pelvis *= CFrame.Angles(0, rad(hipYaw + pelvisSwing), 0)
 		* deg(-leanF * 0.45, 0, leanS * 0.6 + sway * 1.6 + sin(TAU * phase) * mix(2.2, 1.2, run) * moving)
+
+	-- ---- human motion: clips blended by speed and played on the same stride phase as the feet
+	local wander = math.noise(now * 0.55, rig.seed) -- no two strides are quite the same
+	gaitWeights[1] = 1 - run
+	gaitWeights[2] = run * (1 - sprint)
+	gaitWeights[3] = run * sprint
+	local offset = Motion.sample(moved, GAITS, gaitWeights, phase + 0.05, 1.08 + 0.16 * wander)
+	local restOffset = Motion.sample(rested, REST, restWeights, now / 5.6 + rig.seed, 1)
+	for name, cf in moved do
+		moved[name] = rested[name]:Lerp(cf, moving)
+	end
+	offset = restOffset:Lerp(offset, moving)
+	local human = (1 - air) * mix(1 - 0.8 * guard, ahead, moving)
+	local force = deg(-kick * 0.4, 0, leanS * 0.6)
+	local humanPelvis = rig.pelvis0 + Vector3.new(offset.X * L, offset.Y * L + dip + rig.drop, offset.Z * L)
+	humanPelvis *= force * moved.Root
+	pelvis = pelvis:Lerp(humanPelvis, human)
 
 	-- ---- dodge progress
 	local dodge = rig.dodge
@@ -536,11 +573,19 @@ local function animate(rig: Rig, dt: number, now: number)
 	local chest = CFrame.Angles(0, rad(chestYaw), 0)
 		* deg(-leanF - 3 * guard + breath * 1.1 * (1 - run) - air * 7 - 13 * stepW, 0, leanS - sway * 0.2)
 	local waist, neck = rig.joints.Waist, rig.joints.Neck
+	-- same chest from the clip, thrown around by the spring
+	local trail = deg(-rig.bendF - 13 * stepW, 2 * wander * moving, rig.bendS)
+	local humanChest = trail * moved.Root * moved.Waist
+	chest = chest:Lerp(humanChest, human)
 	out.Waist = (pelvisRot * waist.r0):Inverse() * chest * waist.r1
 	-- the head stays level and looks into the turn first
 	local look = clamp(rig.yawRate * 5.5, -34, 34)
 	local head = CFrame.Angles(0, rad(chestYaw * 0.2 + look), 0)
 		* deg(-leanF * 0.35 - guard + breath * 0.5 * (1 - run) - air * 3 - 5 * stepW, 0, leanS * 0.4)
+	-- the eyes stay on the road: keep only part of what the body does
+	local humanHead = CFrame.Angles(0, rad(look), 0) * deg(-rig.bendF * 0.3 - 5 * stepW, 0, rig.bendS * 0.35)
+		* ID:Lerp(moved.Root * moved.Waist * moved.Neck, 0.6)
+	head = head:Lerp(humanHead, human)
 	out.Neck = (chest * neck.r0):Inverse() * head * neck.r1
 
 	-- ---- arms: opposite the legs, elbows close up with speed
@@ -567,8 +612,14 @@ local function animate(rig: Rig, dt: number, now: number)
 		end
 		px += stepW * 24
 		pz += stepW * 16 - dip / L * 40
-		out[side .. "Shoulder"] = deg(px, s * yawIn, s * pz)
-		out[side .. "Elbow"] = deg(math.max(e, 2), 0, 0)
+		-- arms trail the chest: they swing on when the body stops and lag when it starts
+		local late = clamp(rig.bendFVel * 0.11, -26, 26)
+		local arm = human * (1 - 0.7 * stepW) * (1 - g * 0.8)
+		local shoulder, elbowJoint = rig.joints[side .. "Shoulder"], rig.joints[side .. "Elbow"]
+		local humanArm = deg(late - dip / L * 30, 0, s * (math.abs(late) * 0.2 - dip / L * 40) + clamp(rig.bendSVel * 0.06, -12, 12)) * moved[side .. "Shoulder"]
+		local humanElbow = deg(math.abs(late) * 0.5, 0, 0) * moved[side .. "Elbow"]
+		out[side .. "Shoulder"] = shoulder.r0:Inverse() * deg(px, s * yawIn, s * pz):Lerp(humanArm, arm) * shoulder.r1
+		out[side .. "Elbow"] = elbowJoint.r0:Inverse() * deg(math.max(e, 2), 0, 0):Lerp(humanElbow, arm) * elbowJoint.r1
 		out[side .. "Wrist"] = ID
 	end
 

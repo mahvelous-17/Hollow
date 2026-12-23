@@ -52,7 +52,8 @@ Adding a key = one line in `src/shared/StateKeys.luau`. Not persisted yet (DataS
 | Attribute | Set by | Type |
 | --- | --- | --- |
 | Sprinting | Movement | bool |
-| Dodging | Movement | bool |
+| Dodging | Movement | bool, true for exactly the i-frames |
+| DodgeKind, DodgeDir, DodgeStart | Movement | "Roll" or "Backstep", world direction, server time |
 | IFrameUntil | Movement | number, server time |
 | Attacking | Combat | bool. Blocks sprint and dodge |
 | StunnedUntil | Combat | number, server time. Blocks move, sprint, dodge |
@@ -60,11 +61,11 @@ Time base everywhere: `workspace:GetServerTimeNow()`, never os.clock.
 Helpers: `ReplicatedStorage.Hollow.CharacterState` -> `hasIFrames(char)`, `isStunned(char)`, `canAct(char)`.
 
 ## Input (ContextActionService, names prefixed "Hollow_")
-Taken by the controller: LeftShift / L3 sprint (hold), Q / ButtonB dodge, LeftControl / R3 combat camera lock. Mouse wheel = zoom.
+Taken by the controller: LeftShift / ButtonB (hold = sprint, tap = roll), L3 sprint, Q roll, LeftControl / middle mouse / R3 lock-on, LeftAlt frees the cursor. Mouse wheel = zoom.
 
 ## Camera (client) : StarterPlayerScripts.Hollow.Controllers.CameraController
 - `shake(intensity, duration)`, `punchFov(deltaDegrees, duration)`
-- `setCombatLock(on)` : mouse centred, character faces camera yaw
+- `setCombatLock(on)`, `isCombatLocked()`, `combatLockChanged`, `getLockPosition()` : lock-on to the nearest target in view; the character faces it
 - `setScripted(on)` : hands workspace.CurrentCamera to you (cutscenes, the train intro). Call setScripted(false) to give it back.
 - `CameraController.ShoulderOffset` is tunable in Config.
 
@@ -81,12 +82,18 @@ There is no Rojo server running on the shared machine yet, so Studio is updated 
 - If you install Rojo later: `rojo serve` with the `default.project.json` at the repo root. It only maps the three Hollow folders and ignores everything else (`$ignoreUnknownInstances`), so the city, props and other people's work are never touched.
 
 ## Movement feel (current numbers, see Config)
-- Walk 13, sprint 25 studs/s with a 0.35 s ramp. Sprint drains 14/s, regen 28/s after 0.9 s (1.6 s if you ran dry). Running dry stops the sprint until stamina reaches 35 and you press sprint again.
-- Dodge: Q, 22 stamina, 0.5 s cooldown, ~15 studs in 0.26 s, i-frames 0.28 s, one air dodge before landing. With no direction held it is a backstep. Leaves two red afterimages, with a small FOV punch and shake.
-- Camera: over the right shoulder (2.3 studs), FOV 70 -> 80 while sprinting, slight bob and roll into turns, wall-safe shoulder offset. LeftControl toggles combat lock.
+- `Controllers.CharacterController` owns speed and heading: Jog 13, sprint 24 studs/s, with acceleration, braking and turn rates, so runs curve and turning back plants first. API: `dodged`, `isSprinting()`, `isDodging()`, `face(direction, seconds)`.
+- Sprint drains 14/s, regen 28/s after 0.9 s (1.6 s if you ran dry). Running dry stops the sprint until stamina reaches 35 and you press sprint again.
+- Roll: 22 stamina, 12.5 studs in 0.72 s, i-frames 0.43 s. With no direction held it is a backstep (14 stamina, 6.5 studs, i-frames 0.24 s). No air dodge.
+- Camera: centred behind the character, mouse always turns the view, drifts behind you slowly, FOV 66 -> 71 while sprinting. The cursor frees itself when a menu or button shows.
 - StarterPlayer.EnableMouseLockOption is off because Shift is sprint.
 
+## Body animation (client) : CharacterController.Locomotion and CharacterController.Motion
+- Every client animates all nearby R15 players from replicated velocity and the Dodge attributes, through `Combat.Poses.before`, so attack poses stack on top.
+- `Motion` holds walk, run, sprint and idle clips as a few sine waves per joint. `Locomotion` blends them by speed, places the feet itself so they never slide, and hangs the chest and arms on springs.
+- To replace a clip, keep phase 0 on the right foot's furthest reach and regenerate its rows.
+
 ## Not done yet (next steps)
-- Real dodge and sprint animations (ids go in `Config.Animations`; the procedural lean stays as a fallback).
+- Rolls, jumps, strafing and backpedalling are still formula driven, not human motion clips.
 - DataStore persistence behind `PlayerState` (same API).
 - Server-side speed sanity check (anti-cheat) once combat is in.

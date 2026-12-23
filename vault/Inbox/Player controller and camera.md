@@ -2,20 +2,31 @@
 
 The runtime foundation every other system builds on. Full API: `docs/FOUNDATION.md` in the repo.
 
-![[56_player_camera_sprint.jpg]]
-*Sprinting down the main street: over-the-shoulder camera, FOV opens up, slim stamina bar bottom centre, hunger meter bottom left.*
+![[81_sprint_ingame.jpg]]
+*Sprinting down the main street, camera centred behind the character.*
+
+![[80_run_cycle_frames.jpg]]
+*One run stride, 0.07 s apart, side and back view. Orange is the right side, blue the left.*
 
 ## Controls
 | Key | Action |
 | --- | --- |
-| WASD | Walk |
+| WASD | Run |
 | Left Shift (hold) | Sprint, uses stamina |
-| Q | Dodge in the direction you move, or backstep. Costs stamina, short i-frames, red afterimages |
-| Left Ctrl | Combat lock: mouse centred, character faces the camera |
+| Left Shift (tap) or Q | Roll in the direction you move, backstep when standing still |
+| Left Ctrl or middle mouse | Lock on to a target; flick the mouse to switch |
+| Left Alt | Free the cursor |
 | Mouse wheel | Zoom |
 
+## How FromSoftware animates, and what we took
+| What they do | Source | In Hollow |
+| --- | --- | --- |
+| Player motion is mostly made by hand from scratch in 3ds Max Biped, sometimes from motion capture | [Staff interview, machine translated](https://www.neogaf.com/threads/from-software-hiring-spree-continues-recruitment-page-interviews-with-18-employees-on-making-of-elden-ring-and-more.1638563/) | Walk, run, sprint and idle play human motion clips instead of sine formulas |
+| Poses are exaggerated beyond what a real person does, and judged from the back view | Same interview | Swing is about 8% bigger than the source, and checked from behind |
+| Force comes from the waist, not only the upper body | [CGWORLD on the Demon Prince](https://cgworld.jp/regular/from2.html) | Hips lead; chest, then arms, follow on springs |
+| Committed starts, stops and rolls | Our own observation, not sourced | Slower acceleration and braking, a lean that overshoots and settles |
+
 ## Design choices
-- Walk is a calm 13 studs/s (about 4.5 m/s) so the city reads at walking pace; sprint is 25. Running dry stops the sprint until you recover and press again, so a chase has real tension.
-- The camera keeps Roblox's own input and wall handling and adds a cinematic layer: shoulder offset, sprint FOV, bob, lean into turns, shake and FOV punches that combat can call.
-- The server owns stamina, cooldowns and dodge i-frames so PvP can't be cheated by editing the client.
-- Shift lock is off because Shift is sprint; Ctrl gives the same aiming feel.
+- Jog is 13 studs/s (about 4.5 m/s) so the city reads at street pace; sprint is 24. Running dry stops the sprint until you recover and press again.
+- Feet are placed by code, so they never slide and they find kerbs and stairs.
+- The server owns stamina, cooldowns and i-frames so PvP can't be cheated by editing the client.

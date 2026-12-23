@@ -9,10 +9,10 @@ Config.Movement = {
 	BackpedalMult = 0.78, -- moving away from a locked target
 
 	-- Weight. Speeds are studs/s, accelerations studs/s^2, turn rates rad/s.
-	Accel = 52, -- standing to jog in ~0.25 s
+	Accel = 42, -- standing to jog in ~0.3 s
 	SprintAccel = 24, -- jog to sprint in ~0.45 s
-	Brake = 58, -- letting go of the stick
-	SprintBrake = 46, -- a sprint takes a few steps to stop
+	Brake = 38, -- letting go of the stick
+	SprintBrake = 36, -- a sprint takes a few steps to stop
 	PivotBrake = 82, -- turning back on yourself: plant, then go
 	PivotAngle = 2.2, -- radians between heading and stick that count as turning back
 	TurnSlow = 13, -- turn rate standing or jogging slowly
