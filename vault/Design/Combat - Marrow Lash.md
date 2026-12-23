@@ -681,3 +681,18 @@ Aaron's ask: no kagune popping out on a click. Q pulls it out, Q puts it away.
 ![[kagune_marrow_growth_side.jpg]]
 
 Checked in Studio with one player, both forms. Not checked: a second player's view, gamepad and touch buttons, and the EditableMesh version of the tendrils (off in the experience's settings, so the parts version is what shows).
+
+### Block: hold F (Dec 23)
+
+![[kagune_block_marrow.jpg]]
+![[kagune_block_myriad.jpg]]
+
+Aaron's ask: a block on F that looks like Carapace. Both forms have it, and only while the kagune is out. Every number is in `src/shared/Combat/Block.luau`.
+
+- **Held:** the kagune closes round the body (0.12 s) and opens on release. Walk speed is 35%, with no attacks, sprint or roll. Q still puts the kagune away.
+- **Front 200 degrees:** 25% damage, no stun, knockback or pull. A hit from behind lands in full and drops the block.
+- **Guard:** 60 points. A blocked hit costs its unblocked damage, times 1.5 if heavy. It refills 12 a second, 1.5 s after the last blocked hit. At zero it breaks: 1.3 s stun, and no block until half is back.
+- **Against Carapace (R, Myriad only):** Carapace is a timed 1 s guard that bursts for 10 when hit and has a 10 s cooldown. Block has neither.
+- **For the HUD:** `Hud.setGuard(share, shown, broken)`; live values through `Block.guardOf` and `Block.isBroken`.
+
+Checked in Studio with one player against a scripted attacker: both chains, Skewer and Undertow pulls, a hit from behind, guard break and refill, F held through growth, attacks and rolls, and death. Not checked: a second real player, touch, a real gamepad, and leaving the window with F held.
