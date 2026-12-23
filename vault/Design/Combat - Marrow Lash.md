@@ -702,6 +702,7 @@ Checked in Studio with one player against a scripted attacker: both chains, Skew
 Aaron's ask: a better Blender model for the normal kagune, with texture on every part.
 
 ![[kagune_marrow_kit_day.jpg]]
+![[kagune_marrow_kit_front.jpg]]
 ![[kagune_marrow_kit_growth.jpg]]
 ![[kagune_marrow_kit_strikes.jpg]]
 ![[kagune_marrow_kit_block.jpg]]
@@ -716,3 +717,14 @@ Before, each tendril was about 90 plain ellipsoids with no texture. Now it is si
 - **Pulse:** Roblox bones cannot scale. The root has two bones at each station, and pulling them apart widens it there.
 - **Fallback:** without the templates in `ReplicatedStorage.Hollow.Combat.MarrowKit`, the old ellipsoid tendrils appear and the console says so.
 - **To change a texture:** set every map on a new SurfaceAppearance, then parent it to the template, one part every 28 s. Studio limits texture pack uploads and only warns in the console.
+
+Checked in Studio with one player: idle, growth, Q pressed again halfway through growth, M1, E, block, switching form with G, day and night. No script errors, about 60 fps. Not checked: a second player's view, phones, and several Marrow players at once.
+
+| Part | model | color | normal | rough | glow | metal |
+|---|---|---|---|---|---|---|
+| Root | 100803360353237 | 125176919098740 | 77443918293244 | 111173195237665 | 124552918937175 | |
+| Strand | 124972440453038 | 116522992490322 | 114271065919014 | 99064014808680 | 133319426955606 | |
+| Hook | 75120956681451 | 84585273059005 | 106262807150329 | 126402005345435 | 74072415245851 | 93928443963513 |
+| Wound | 117107651148394 | 81579698344674 | 87804878897620 | 104387583129662 | 91604358439302 | |
+
+The Wound template needs a `Center` attribute, the middle of the mesh in the part's axes: (-0.0485, 0.1, -0.2245).
