@@ -80,16 +80,16 @@ local KIT_TINT = Color3.fromRGB(62, 13, 40) -- FileMesh fallback only
 type KitDef = { mesh: string, color: string, center: Vector3, size: Vector3 }
 local KIT: { [string]: KitDef } = {
 	Plate = {
-		mesh = "rbxassetid://90076173430118",
-		color = "rbxassetid://74183192551619",
-		center = Vector3.new(0, 0.1705, -0.19),
-		size = Vector3.new(1.07047, 1.3475, 1.38),
+		mesh = "rbxassetid://132885783799005",
+		color = "rbxassetid://77269161095796",
+		center = Vector3.new(0, 0.131, -0.19),
+		size = Vector3.new(1.158, 1.358, 1.38),
 	},
 	PlateCracked = { -- same plate, denser dark-red cracking for the far lengths
-		mesh = "rbxassetid://90076173430118",
-		color = "rbxassetid://104600320529795",
-		center = Vector3.new(0, 0.1705, -0.19),
-		size = Vector3.new(1.07047, 1.3475, 1.38),
+		mesh = "rbxassetid://132885783799005",
+		color = "rbxassetid://87347895130295",
+		center = Vector3.new(0, 0.131, -0.19),
+		size = Vector3.new(1.158, 1.358, 1.38),
 	},
 	Blade = {
 		mesh = "rbxassetid://86895474937548",
@@ -109,12 +109,13 @@ local KIT: { [string]: KitDef } = {
 		center = Vector3.new(0, 0.036, 0.85),
 		size = Vector3.new(1.04, 0.8101, 2.3),
 	},
-	-- a thin dark crack shell, sleeved over each core link (no colour map)
-	Seam = {
-		mesh = "rbxassetid://90846702400477",
+	-- the plates' squashed hexagon as an open sleeve over each core link
+	-- (no colour map: a see-through dark red shell around the bright core)
+	CoreHex = {
+		mesh = "rbxassetid://94238904275952",
 		color = "",
-		center = Vector3.new(-0.00195, 0, 0),
-		size = Vector3.new(1.04008, 1.04399, 1),
+		center = Vector3.zero,
+		size = Vector3.new(1, 0.9469, 1),
 	},
 }
 
@@ -205,7 +206,7 @@ type Tail = {
 	-- shows the same bending red tube and never the end of a separate piece
 	coreLinks: { Part },
 	coreBalls: { Part },
-	coreCracks: { BasePart },
+	coreShells: { BasePart },
 	coreNight: boolean?,
 	wound: BasePart,
 	pos: { Vector3 },
@@ -351,9 +352,15 @@ end
 
 --- One piece of the flesh core: red by day (shaded by the plate rims, so a
 --- gap is brightest in its middle), Neon at night via HollowDayNight.
-local CORE = Color3.fromRGB(214, 20, 36) -- hot red by day, so the gaps read against the dark armour
--- Neon blooms with brightness: a darker red at night keeps each gap a crisp line
-local CORE_NIGHT = Color3.fromRGB(112, 8, 20)
+-- The gap glows from the middle out: a thin hot core inside a see-through
+-- dark red hexagonal shell, so each gap is bright down its centre and falls
+-- off to dark red at its edges (the shell is thickest seen edge-on).
+local CORE = Color3.fromRGB(255, 92, 70) -- hot centre by day
+-- Neon blooms with brightness: a darker centre at night keeps each gap crisp
+local CORE_NIGHT = Color3.fromRGB(170, 18, 26)
+local SHELL = Color3.fromRGB(150, 10, 26)
+local SHELL_ALPHA = 0.55
+local CORE_THIN = 0.55 -- hot core radius as a share of the shell's
 local isNight = false
 local CORE_SUB = 3 -- core pieces per node interval
 local function corePart(name: string, shape: Enum.PartType, parent: Instance): Part
@@ -470,13 +477,18 @@ local function buildTail(def: TailDef, index: number, folder: Model): Tail
 	local nodes = def.segs + 2
 	local links: { Part } = {}
 	local balls: { Part } = {}
-	local cracks: { BasePart } = {}
+	local shells: { BasePart } = {}
 	local samples = (nodes - 1) * CORE_SUB + 1
 	for k = 1, samples do
 		balls[k] = corePart("CoreJoint" .. index .. "_" .. k, Enum.PartType.Ball, folder)
 		if k < samples then
 			links[k] = corePart("Core" .. index .. "_" .. k, Enum.PartType.Cylinder, folder)
-			cracks[k] = kitPart("CoreCracks" .. index .. "_" .. k, "Seam", folder)
+			local sh = kitPart("CoreShell" .. index .. "_" .. k, "CoreHex", folder)
+			sh.Color = SHELL
+			sh.Material = Enum.Material.SmoothPlastic
+			sh.Transparency = SHELL_ALPHA
+			sh.CastShadow = false
+			shells[k] = sh
 		end
 	end
 	return {
@@ -486,7 +498,7 @@ local function buildTail(def: TailDef, index: number, folder: Model): Tail
 		spear = kitPart("Spear" .. index, "Spear", folder),
 		coreLinks = links,
 		coreBalls = balls,
-		coreCracks = cracks,
+		coreShells = shells,
 		coreNight = nil,
 		wound = glow("Wound" .. index, SEAM, folder),
 		pos = table.create(nodes, Vector3.zero),
@@ -825,7 +837,7 @@ local function updateTail(
 	-- 7. the flesh core: a Catmull-Rom curve through every node, from inside
 	-- the wound to just inside the spear collar
 	do
-		local links, balls, cracks = tail.coreLinks, tail.coreBalls, tail.coreCracks
+		local links, balls, shells = tail.coreLinks, tail.coreBalls, tail.coreShells
 		if tail.coreNight ~= isNight then
 			tail.coreNight = isNight
 			local c = if isNight then CORE_NIGHT else CORE
@@ -861,7 +873,7 @@ local function updateTail(
 				local r = W * widthAt(u) * 0.3 * (0.75 + 0.25 * smooth(u / 0.12))
 				k += 1
 				local ball = balls[k]
-				setSize(ball, Vector3.one * (2 * r))
+				setSize(ball, Vector3.one * (2 * r * CORE_THIN))
 				table.insert(bulkParts, ball)
 				table.insert(bulkCFrames, CFrame.new(q))
 				if prevQ then
@@ -869,14 +881,16 @@ local function updateTail(
 					local d = q - prevQ
 					local len = d.Magnitude
 					local rr = math.min(r, prevR)
-					setSize(link, Vector3.new(math.max(len, 0.01), 2 * rr, 2 * rr))
+					setSize(link, Vector3.new(math.max(len, 0.01), 2 * rr * CORE_THIN, 2 * rr * CORE_THIN))
 					local x = if len > 1e-4 then d / len else Vector3.xAxis
 					local y = x:Cross(Vector3.yAxis)
 					y = if y.Magnitude > 1e-3 then y.Unit else x:Cross(Vector3.zAxis).Unit
 					table.insert(bulkParts, link)
 					table.insert(bulkCFrames, CFrame.fromMatrix((q + prevQ) * 0.5, x, y))
-					-- fine dark cracks over the red, just proud of the link
-					putKit(cracks[k - 1], (q + prevQ) * 0.5, y, x, Vector3.new(2 * rr, math.max(len, 0.01) * 1.02, 2 * rr))
+					-- the hexagonal shell, rolled with the plates (dorsal corner up)
+					-- and a little long so neighbouring shells close up on a bend
+					local dn = tail.dorsal[i]:Lerp(tail.dorsal[i + 1], t)
+					putKit(shells[k - 1], (q + prevQ) * 0.5, x:Cross(dn), x, Vector3.new(2 * rr, math.max(len, 0.01) * 1.06, 2 * rr))
 				end
 				prevQ = q
 				prevR = r

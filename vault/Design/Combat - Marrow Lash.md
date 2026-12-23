@@ -514,3 +514,16 @@ Feedback: the kagune looked dull; sharp parts needed to be sharper and more prom
 ![[kagune_myriad_v7_gameplay.jpg]]
 ![[kagune_myriad_v7_front.jpg]]
 ![[kagune_myriad_v7_night.jpg]]
+
+#### v8: faceted segments, glowing gaps
+
+Feedback: the body ("stem") looked too round.
+
+- **Segments:** the cross-section is now a squashed hexagon (wider than tall) with a corner on the spine and flat faces on the flanks where the talons root. Flat angled faces meet at hard edges (auto-smooth 32°), with extra rings on every crease so they stay crisp. The rear rim has a sharp crest and flares and rakes back at each corner, so it reads as a ring of points rather than a rolled band. There is a V groove behind the rim, a crisp spine ridge and faceted diamond bosses. Edge light sits only on the hard edges.
+- **Gaps:** the crack sleeves are gone. Each core link now has a see-through dark red hexagonal shell (the plate's shape, `CoreHex`) around a thinner hot core. Each gap is bright down the middle and falls off to dark red at the edges, by day and at night.
+- Blades, spearhead and coil are unchanged. Checked front, gameplay camera, night and the four-hit combo (0 Myriad errors).
+
+![[kagune_myriad_v8_gameplay.jpg]]
+![[kagune_myriad_v8_front.jpg]]
+![[kagune_myriad_v8_night.jpg]]
+![[kagune_myriad_v8_combo.jpg]]

@@ -87,50 +87,66 @@ def loft(rings, closed_start=True, closed_end=True):
 
 # ------------------------------------------------------------------ plate
 def build_plate():
-    """Heavy barrel segment, unit size: length 1 along Y (-0.5 rear .. +0.5
-    front), radius ~0.5. A thick rolled rim at the rear locks over the neck of
-    the segment before it; the barrel bellies out and then necks in at the
-    front so it slides under the next rim. Two rounded bosses on the flanks
-    are the sockets the talons grow out of, a low ridge runs down the back
-    and a single short point rises from the rear rim over the spine. Thick
-    wall so the open ends read as heavy armour, not sheet metal."""
-    A = 56  # around
-    L = 36  # along
-    flat = 0.94
-    BOSS = 0.22  # boss angle above the flank (matches the talon roots)
+    """Faceted armour segment, unit size: length 1 along Y (-0.5 rear .. +0.5
+    front). The section is a hexagon with a corner on the spine and the belly
+    and flat faces on both flanks (where the talons root), squashed so it is
+    wider than tall: flat angled faces that meet at hard edges, never a pipe.
+    A sharp-crested rear rim locks over the front of the segment before it;
+    its lip flares out and rakes back at each corner, so the rim reads as a
+    ring of points rather than a rolled band. A V groove behind the rim, a
+    crisp ridge down the spine corner, faceted diamond bosses on the flanks
+    and one tall point raking back over the gap."""
+    A = 60  # around: a multiple of 6 so every hexagon corner is a vertex
+    flat = 0.82
+    SEC = math.pi / 3
+    R = 0.44 / math.cos(SEC / 2)  # flank apothem stays 0.44 (talon roots)
+    BOSS = 0.21  # boss angle above the flank (matches the talon roots)
+    # rings along the length, with extra rings on every crease so the creases
+    # are hard edges instead of being smeared between samples
+    ts = sorted(set([round(k / 30, 5) for k in range(31)] +
+                    [0.07, 0.14, 0.155, 0.19, 0.225, 0.29, 0.45, 0.61, 0.8, 0.975]))
+    L = len(ts) - 1
     rings_out, rings_in, hi = [], [], []
 
     def ang(th, c):
         return math.atan2(math.sin(th - c), math.cos(th - c))
 
-    for li in range(L + 1):
-        t = li / L  # 0 = rear, 1 = front
+    def tri(x, w):
+        return max(0.0, 1 - abs(x) / w)
+
+    for t in ts:  # 0 = rear, 1 = front
         ring_o, ring_i = [], []
         for ai in range(A):
             th = 2 * math.pi * ai / A
             spine = ang(th, math.pi / 2)
+            rel = ((th - math.pi / 2) % SEC) - SEC / 2           # -30..30 deg inside a face
+            corner = (abs(rel) / (SEC / 2)) ** 6                  # 1 on a hexagon corner
+            hexr = R * math.cos(SEC / 2) / math.cos(rel)
             point = max(0.0, 1 - abs(spine) / 0.3) ** 2.2 * smooth(1 - t / 0.24)
-            ridge = math.exp(-(spine / 0.07) ** 2)
+            ridge = tri(spine, 0.21)
             boss = 0.0
             for c in (BOSS, math.pi - BOSS):
-                boss = max(boss, math.exp(-(ang(th, c) / 0.3) ** 2 - ((t - 0.45) / 0.14) ** 2))
-            rim = math.exp(-((t - 0.07) / 0.06) ** 2)            # thick rolled rear rim
-            groove = math.exp(-((t - 0.19) / 0.035) ** 2)        # crisp groove behind it
-            neck = smooth((t - 0.8) / 0.2)                       # front necks in under the next rim
-            r = 0.44
-            r += 0.1 * rim - 0.035 * groove
-            r += 0.012 * math.sin(math.pi * min(1.0, max(0.0, (t - 0.15) / 0.7)))  # near-straight sides
+                boss = max(boss, tri(ang(th, c), 0.315) * tri(t - 0.45, 0.16))
+            rim = tri(t - 0.07, 0.07)                            # sharp-crested rear rim
+            groove = tri(t - 0.19, 0.035)                        # V groove behind it
+            neck = smooth((t - 0.8) / 0.2)                       # front steps in under the next rim
+            r = hexr
+            r += (0.09 + 0.07 * corner) * rim - 0.035 * groove   # the rim flares at the corners
             r -= 0.035 * neck
-            r += 0.07 * ridge * (1 - neck)
-            r += 0.09 * boss
+            r += 0.05 * ridge * (1 - neck)
+            r += 0.07 * boss
             r += 0.34 * point
-            r -= 0.04 * smooth((t - 0.975) / 0.025)              # front edge rolls in
-            y = -0.5 + t - 0.38 * point * (1 - t) ** 4           # the point rakes back over the gap
+            r -= 0.04 * smooth((t - 0.975) / 0.025)
+            # the point and the corner lips rake back over the gap
+            y = -0.5 + t - 0.38 * point * (1 - t) ** 4 - 0.07 * corner * rim * (1 - t) ** 2
             ring_o.append((math.cos(th) * r, y, math.sin(th) * r * flat))
             ri = r - 0.075
             ring_i.append((math.cos(th) * ri, y + 0.015 * (1 - t), math.sin(th) * ri * flat))
-            # pale rim light: rear rim crest, the ridge, the boss crowns, the point
-            hi.append(max(0.85 * rim ** 3, 0.7 * ridge ** 2 * (1 - neck), 0.55 * boss ** 4, point ** 2))
+            # pale edge light on every hard edge: rim crest, hexagon corners,
+            # the spine ridge, the boss crowns and the point
+            edge = (abs(rel) / (SEC / 2)) ** 24                   # only the corner itself
+            hi.append(max(0.85 * rim ** 3, 0.5 * edge * (1 - neck) * (1 - rim),
+                          0.75 * ridge ** 3 * (1 - neck), 0.3 * boss ** 6, point ** 2))
         rings_out.append(ring_o)
         rings_in.append(ring_i)
 
@@ -153,8 +169,32 @@ def build_plate():
         faces.append((i, off_in + i, off_in + j, j))
         a, b = L * n, off_in + L * n
         faces.append((a + i, a + j, b + j, b + i))
-    ob = make_mesh("MyriadPlate", verts, faces, auto_smooth_deg=50)
+    ob = make_mesh("MyriadPlate", verts, faces, auto_smooth_deg=32)
     set_attr(ob, hi + [0.0] * len(hi))
+    return ob
+
+
+def build_core_hex():
+    """Sleeve over the flesh core, the same squashed hexagon as the plates so
+    the red in a gap follows the armour's shape instead of reading as a tube.
+    Width 1 across the flats, length 1 along Y, open ends. In game it is a
+    half-see-through dark red shell around a thin bright core, so each gap is
+    bright down its middle and falls off to dark red at the edges."""
+    A = 6
+    SEC = math.pi / 3
+    R = 0.5 / math.cos(SEC / 2)
+    flat = 0.82
+    ring = [(math.cos(math.pi / 2 + k * SEC) * R, math.sin(math.pi / 2 + k * SEC) * R * flat) for k in range(A)]
+    rings = [[(x, y, z) for x, z in ring] for y in (-0.5, 0.5)]
+    verts, faces = loft(rings, closed_start=False, closed_end=False)
+    ob = make_mesh("MyriadCoreHex", verts, faces, auto_smooth_deg=20)
+    # outward winding
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(ob.data)
+    bm.free()
+    ob.data.update()
     return ob
 
 
@@ -513,16 +553,17 @@ spike = build_crescent("MyriadSpike", [(-0.1, 0.2), (0.26, 0.2), (0.48, 0.02), (
                        heel=2, S=40, C=12, spine=0.6, bevel=0.12)
 spear = build_spear()
 seam = build_seam()
+corehex = build_core_hex()
 joint = build_joint()
 
 ARMOR = material("Armor", (0.06, 0.012, 0.04), 0.32)
 BLADEM = material("Blade", (0.02, 0.005, 0.012), 0.28)
-for ob, m in ((plate, ARMOR), (blade, BLADEM), (spike, BLADEM), (spear, ARMOR), (seam, BLADEM), (joint, BLADEM)):
+for ob, m in ((plate, ARMOR), (blade, BLADEM), (spike, BLADEM), (spear, ARMOR), (seam, BLADEM), (joint, BLADEM), (corehex, BLADEM)):
     ob.data.materials.clear()
     ob.data.materials.append(m)
 
 stats = {}
-for ob in (plate, blade, spike, spear, seam, joint):
+for ob in (plate, blade, spike, spear, seam, joint, corehex):
     apply_and_center(ob)
     tris = sum(len(p.vertices) - 2 for p in ob.data.polygons)
     bb = [ob.matrix_world @ __import__("mathutils").Vector(c) for c in ob.bound_box]
@@ -714,7 +755,7 @@ if BAKE:
     bake_piece(plate, TEX["MyriadPlate"], OUT, kinds=("color",), suffix="Cracked")
 
 # one GLB per piece
-for ob in (plate, blade, spike, spear, seam, joint):
+for ob in (plate, blade, spike, spear, seam, joint, corehex):
     for o in scene.objects:
         o.select_set(False)
     ob.select_set(True)
