@@ -554,6 +554,9 @@ function CombatService.start()
 		stateOf(char).combo = 0
 		char:SetAttribute("KaguneForm", form)
 		player:SetAttribute("KaguneForm", form) -- kept across respawns
+		if form == "Myriad" then
+			marrowOut(char, stateOf(char)) -- switching to it pulls it out
+		end
 	end)
 
 	local npc = script:FindFirstChild("NpcTarget")

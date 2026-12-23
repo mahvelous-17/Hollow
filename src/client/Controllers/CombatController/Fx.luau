@@ -150,6 +150,19 @@ local function buildEmitters()
 		SpreadAngle = Vector2.new(60, 60),
 		Acceleration = Vector3.new(0, -20, 0),
 	})
+	-- blood running off an arm that has just grown
+	makeEmitter("Drip", {
+		Texture = TEX_SMOKE,
+		Color = ColorSequence.new(COLORS.sinew),
+		LightEmission = 0.05,
+		LightInfluence = 0.8,
+		Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.22), NumberSequenceKeypoint.new(1, 0.08) }),
+		Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.05), NumberSequenceKeypoint.new(1, 0.7) }),
+		Lifetime = NumberRange.new(0.4, 0.65),
+		Speed = NumberRange.new(0.5, 2),
+		SpreadAngle = Vector2.new(30, 30),
+		Acceleration = Vector3.new(0, -45, 0),
+	})
 end
 
 local function emitAt(name: string, pos: Vector3, count: number, facing: Vector3?)
@@ -1165,6 +1178,27 @@ function Fx.emerge(model: Model, anchors: { Vector3 })
 	end
 end
 
+--- Myriad's pull-out, stage by stage (Myriad.GrowEvent). `tail` is 1 to 3, or 0
+--- for the whole kagune; `quick` means an attack is hurrying it out.
+function Fx.grow(model: Model, event: string, tail: number, pos: Vector3, dir: Vector3, quick: boolean)
+	local torso = model:FindFirstChild("UpperTorso") :: BasePart?
+	if event == "swell" then
+		if torso then
+			Fx.sound("emerge", torso)
+		end
+	elseif event == "tear" then
+		-- the skin gives way: blood out and down, no light show
+		emitAt("Ichor", pos, if quick then 8 else 14, dir + Vector3.new(0, 0.5, 0))
+		emitAt("Emerge", pos, 5, dir + Vector3.new(0, 0.3, 0))
+		Fx.bloodDrops(pos, dir, if quick then 3 else 6)
+		if model == Players.LocalPlayer.Character and not quick then
+			Fx.shake(0.12, 0.16)
+		end
+	elseif event == "drip" then
+		emitAt("Drip", pos, 1, Vector3.new(0, -1, 0))
+	end
+end
+
 -- --------------------------------------------------------------- victim feedback
 local flashing: { [Model]: Highlight } = {}
 
@@ -1628,6 +1662,40 @@ local function groundAt(pos: Vector3): (Vector3?, Color3, Enum.Material)
 		return hit.Position, hit.Instance.Color, hit.Instance.Material
 	end
 	return hit.Position, Color3.fromRGB(80, 78, 74), hit.Material
+end
+
+--- Drops of blood that land on the ground behind `pos` and dry up after a while.
+function Fx.bloodDrops(pos: Vector3, dir: Vector3, count: number)
+	local across = dir:Cross(Vector3.yAxis)
+	for i = 1, count do
+		local out = 0.6 + math.random() * 2
+		task.delay(0.22 + out * 0.08, function()
+			local ground = groundAt(pos + dir * out + across * (math.random() - 0.5) * 2.4)
+			if not ground then
+				return
+			end
+			local size = 0.12 + math.random() ^ 2 * 0.45
+			local drop = Instance.new("Part")
+			drop.Name = "BloodDrop"
+			drop.Shape = Enum.PartType.Cylinder
+			drop.Anchored = true
+			drop.CanCollide = false
+			drop.CanQuery = false
+			drop.CanTouch = false
+			drop.CastShadow = false
+			drop.Material = Enum.Material.Concrete -- a glossy one mirrors the sky and turns lilac
+			drop.Color = Color3.fromRGB(84, 0, 4)
+			drop.Size = Vector3.new(0.04, size * 0.4, size * 0.4)
+			-- each at its own height, so overlapping drops don't flicker
+			drop.CFrame = CFrame.new(ground + Vector3.new(0, 0.012 + math.random() * 0.02, 0)) * CFrame.Angles(0, math.random() * 6, math.pi / 2)
+			drop.Parent = fxFolder
+			tween(drop, 0.12, { Size = Vector3.new(0.04, size, size * (0.7 + 0.3 * math.random())) })
+			task.delay(3, function()
+				tween(drop, 1, { Transparency = 1 })
+			end)
+			Debris:AddItem(drop, 4.2)
+		end)
+	end
 end
 
 --- A slab of the ground itself, pushed up and tilted, sinking back after `hold`.
