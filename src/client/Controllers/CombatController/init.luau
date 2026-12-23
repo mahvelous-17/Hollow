@@ -5,6 +5,8 @@
 	Inputs (ContextActionService, "Hollow_" names):
 	  Hollow_CombatLash    M1 / R2 / touch   tap or hold for the 4-hit chain
 	  Hollow_CombatSkewer  E  / Y  / touch   thrust + drag, 6 s cooldown
+	  Hollow_CombatGuard   R  / L2 / touch   Myriad only: armoured guard, 10 s cooldown
+	What each input does depends on the kagune form (shared Combat/Kits).
 
 	Responsiveness: the attacker's client plays the pose, tendrils, sound and even
 	the impact (predicted with the shared Hitbox query) the frame the button is
@@ -27,6 +29,7 @@ local Workspace = game:GetService("Workspace")
 local Shared = ReplicatedStorage:WaitForChild("Hollow"):WaitForChild("Combat")
 local Deps = require(Shared:WaitForChild("Deps"))
 local Hitbox = require(Shared:WaitForChild("Hitbox"))
+local Kits = require(Shared:WaitForChild("Kits"))
 local MarrowLash = require(Shared:WaitForChild("MarrowLash"))
 local Poses = require(Shared:WaitForChild("Poses"))
 
@@ -45,17 +48,24 @@ local CastRemote: RemoteEvent
 local HitRemote: RemoteEvent
 local RejectRemote: RemoteEvent
 local FormRemote: RemoteEvent
+local EruptRemote: RemoteEvent
 
 -- local timeline (os.clock)
 local cancelAt = 0
 local comboIdx = 0
 local lastLashCancel = -math.huge
 local finisherLock = 0
-local skewerReadyAt = 0
+local readyAt: { [string]: number } = {} -- by move id
 local buffered: { kind: string, at: number }? = nil
 local lashHeld = false
 local rotateToken = 0
-local predictedHits: { [Model]: number } = {}
+-- hits already shown for a victim that the server has not confirmed yet
+local predictedHits: { [Model]: { n: number, at: number } } = {}
+local function notePredicted(victim: Model)
+	local p = predictedHits[victim]
+	local t = os.clock()
+	predictedHits[victim] = { n = if p and t - p.at < 1 then p.n + 1 else 1, at = t }
+end
 
 --- Which kagune renderer a character uses: the segmented Myriad form or the
 --- default Marrow tendrils (character attribute KaguneForm, set by the server).
@@ -169,12 +179,21 @@ local function victimReact(victim: Model, move: MarrowLash.Move)
 	Fx.hitFlash(victim, move.heavy)
 end
 
-local function impactAt(attacker: Model, victim: Model, move: MarrowLash.Move, aim: Vector3, mine: boolean)
+local function impactAt(attacker: Model, victim: Model, move: MarrowLash.Move, aim: Vector3, mine: boolean, guarded: boolean?)
 	local vroot = victim:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if not vroot then
 		return
 	end
 	local pos = vroot.Position + Vector3.new(0, 0.8, 0) - aim * 0.6
+	if guarded or Kits.isGuarding(victim, Deps.now()) then
+		Fx.guard(pos - aim * 1.6, aim)
+		Poses.freeze(attacker, move.hitstop)
+		kagune(attacker).freeze(attacker, move.hitstop)
+		if mine then
+			Fx.shake(move.shake * 0.8, 0.15)
+		end
+		return
+	end
 	Fx.impact(pos, aim, move.heavy)
 	Fx.sound(move.sound.hit, pos)
 	Fx.sound("hitWet", pos, if move.heavy then 1.3 else 1)
@@ -184,7 +203,7 @@ local function impactAt(attacker: Model, victim: Model, move: MarrowLash.Move, a
 	if mine then
 		-- combo escalation: level 1 for the light lashes, 2 for the third lash
 		-- and the skewer, 3 for the finisher (bigger cut, double air ring)
-		local level = if move.heavy then 3 elseif move.id == "Lash3" or move.id == "Skewer" then 2 else 1
+		local level = move.level or if move.heavy then 3 elseif move.id == "Lash3" or move.id == "Skewer" then 2 else 1
 		Fx.pop(pos, aim, level, { attacker, victim })
 		if move.heavy then
 			Fx.speedLines(0.28)
@@ -204,15 +223,62 @@ local ARCS: { [string]: { roll: number, radius: number, mirror: boolean } } = {
 	Lash4 = { roll = math.pi / 2, radius = 10, mirror = true },
 }
 
+--- The local player's own hit, shown at once; the server confirms it later.
+local function predictHit(attacker: Model, move: MarrowLash.Move, aim: Vector3)
+	local hum = attacker:FindFirstChildOfClass("Humanoid")
+	if not attacker.Parent or not hum or hum.Health <= 0 or Deps.isStunned(attacker) then
+		return
+	end
+	for _, v in Hitbox.query(attacker, aim, move.hitbox, { fxFolder }) do
+		if not Deps.hasIFrames(v) then
+			notePredicted(v)
+			impactAt(attacker, v, move, aim, true)
+		end
+	end
+end
+
+--- The extra beats of a Myriad move: a trail per tail, and the later hits.
+local function playMyriadExtras(attacker: Model, root: BasePart?, move: MarrowLash.Move, aim: Vector3, predicted: boolean)
+	for _, smear in move.smears or {} do
+		task.delay(smear.from, function()
+			if attacker.Parent then
+				Fx.swoosh(attacker, smear.side, Myriad.tip :: any, smear.to - smear.from, move.heavy)
+			end
+		end)
+	end
+	for _, more in move.hits or {} do
+		task.delay(more.at - 0.07, function()
+			if root and root.Parent then
+				Fx.sound(move.sound.swing, root)
+			end
+		end)
+		if predicted then
+			task.delay(more.at, predictHit, attacker, move, aim)
+		end
+	end
+	if move.spin or move.id == "Bristle" then
+		task.delay(move.hitAt, function()
+			if root and root.Parent then
+				Fx.slam(root.Position - Vector3.new(0, 2.5, 0), true) -- dust off the road
+				if move.id == "Bristle" then
+					Fx.shockRing(root.Position, Vector3.yAxis, 4, 21, 0.24) -- shows its reach
+				end
+			end
+		end)
+	end
+end
+
 --- Visual timeline for any attacker. predicted=true for the local player's own moves.
 local function playMove(attacker: Model, moveId: string, aim: Vector3, predicted: boolean)
-	local move = MarrowLash.Moves[moveId]
+	local move = Kits.find(moveId)
 	if not move then
 		return
 	end
 	Poses.play(attacker, moveId)
 	kagune(attacker).strike(attacker, moveId)
 	local root = attacker:FindFirstChild("HumanoidRootPart") :: BasePart?
+
+	playMyriadExtras(attacker, root, move, aim, predicted)
 
 	-- smooth smear that follows each swinging hook through the fast part of the swing
 	local swooshFrom = math.max(move.hitAt - 0.2, 0)
@@ -221,7 +287,7 @@ local function playMove(attacker: Model, moveId: string, aim: Vector3, predicted
 	local getTip = if myriad then Myriad.tip else Tendrils.tip
 	task.delay(swooshFrom, function()
 		if attacker.Parent then
-			for side in move.tendrils do
+			for side in (if move.smears then {} else move.tendrils) do
 				Fx.swoosh(attacker, side, getTip :: any, move.hitAt - swooshFrom + 0.14, move.heavy)
 			end
 		end
@@ -277,14 +343,18 @@ local function playMove(attacker: Model, moveId: string, aim: Vector3, predicted
 		end
 		-- the smear flares at the contact frame, hit or miss
 		Fx.boostSwoosh(attacker, if move.heavy then 1.3 else 0.9)
-		if move.heavy then
+		if move.heavy and not move.smears then
 			local slamPos = (CFrame.lookAt(root.Position, root.Position + aim) * CFrame.new(0, -2.5, -8)).Position
 			Fx.slam(slamPos)
 			if predicted then
 				Fx.shake(0.45, 0.35)
 			end
 		end
-		if predicted then
+		if predicted and move.smears then
+			if not move.burrow and not move.harmless then
+				predictHit(attacker, move, aim)
+			end
+		elseif predicted then
 			local hum = attacker:FindFirstChildOfClass("Humanoid")
 			if not hum or hum.Health <= 0 or Deps.isStunned(attacker) then
 				return
@@ -295,7 +365,7 @@ local function playMove(attacker: Model, moveId: string, aim: Vector3, predicted
 			end
 			for _, v in victims do
 				if not Deps.hasIFrames(v) then
-					predictedHits[v] = os.clock()
+					notePredicted(v)
 					impactAt(attacker, v, move, aim, true)
 				end
 			end
@@ -320,6 +390,7 @@ local function tryAttack(kind: string): boolean
 		return false
 	end
 
+	local kit = Kits.of(char)
 	local moveId: string
 	if kind == "Lash" then
 		if t < finisherLock then
@@ -330,25 +401,30 @@ local function tryAttack(kind: string): boolean
 		end
 		local chained = comboIdx > 0 and comboIdx < 4 and t <= lastLashCancel + MarrowLash.COMBO_WINDOW
 		comboIdx = if chained then comboIdx + 1 else 1
-		moveId = MarrowLash.LASH_CHAIN[comboIdx]
+		moveId = kit.chain[comboIdx]
 	else
-		if t < skewerReadyAt then
-			Hud.pulse("Skewer")
+		local special = if kind == "Guard" then kit.Guard else kit.Skewer
+		if not special then
 			return false
 		end
-		moveId = "Skewer"
+		if t < (readyAt[special] or 0) then
+			Hud.pulse(kind)
+			return false
+		end
+		moveId = special
 		comboIdx = 0
-		skewerReadyAt = t + MarrowLash.SKEWER_COOLDOWN
 	end
-	local move = MarrowLash.Moves[moveId]
+	local move = Kits.find(moveId) :: MarrowLash.Move
+	if kind ~= "Lash" then
+		readyAt[moveId] = t + Kits.cooldown(move)
+	end
 
 	cancelAt = t + move.cancelAt
 	if kind == "Lash" then
 		lastLashCancel = cancelAt
 	end
-	if moveId == "Lash4" then
+	if comboIdx == 4 then
 		finisherLock = t + move.endAt + MarrowLash.COMBO_RESET
-		comboIdx = 4
 	end
 	buffered = nil
 
@@ -356,8 +432,8 @@ local function tryAttack(kind: string): boolean
 	faceAim(hum, root, aim, move.endAt * 0.85)
 	AttackRemote:FireServer(kind, aim)
 	playMove(char, moveId, aim, true)
-	Hud.setCombo(if moveId == "Skewer" then 0 else comboIdx)
-	Hud.pulse(if moveId == "Skewer" then "Skewer" else "Lash")
+	Hud.setCombo(comboIdx)
+	Hud.pulse(kind)
 	return true
 end
 
@@ -380,19 +456,71 @@ local function onSkewer(_: string, state: Enum.UserInputState, _input: InputObje
 	return Enum.ContextActionResult.Pass
 end
 
+local function onGuard(_: string, state: Enum.UserInputState, _input: InputObject): Enum.ContextActionResult
+	if state == Enum.UserInputState.Begin then
+		tryAttack("Guard")
+	end
+	return Enum.ContextActionResult.Sink
+end
+
+--- Names on the HUD and touch buttons, and the guard key, follow the form.
+local function refreshKit()
+	local char = player.Character
+	local kit = if char then Kits.of(char) else Kits.Marrow
+	Hud.setKit(kit)
+	ContextActionService:SetTitle("Hollow_CombatSkewer", kit.Skewer)
+	ContextActionService:UnbindAction("Hollow_CombatGuard")
+	if kit.Guard then
+		ContextActionService:BindAction("Hollow_CombatGuard", onGuard, true, Enum.KeyCode.R, Enum.KeyCode.ButtonL2)
+		ContextActionService:SetTitle("Hollow_CombatGuard", kit.Guard)
+		ContextActionService:SetPosition("Hollow_CombatGuard", UDim2.new(1, -320, 1, -190))
+	end
+end
+
 -- --------------------------------------------------------------- remotes
 local function onCast(attacker: Model, moveId: string, aim: Vector3)
-	if typeof(attacker) ~= "Instance" or attacker == player.Character then
+	if typeof(attacker) ~= "Instance" then
 		return
+	end
+	if attacker == player.Character then
+		-- our own moves were predicted, except the counter: only the server starts it
+		if moveId ~= "Bristle" then
+			return
+		end
+		cancelAt = os.clock() + (Kits.find(moveId) :: MarrowLash.Move).cancelAt
+		comboIdx = 0
 	end
 	playMove(attacker, moveId, aim, false)
 end
 
-local function onHit(attacker: Model, victim: Model, moveId: string, damage: number, killed: boolean, velocity: Vector3, pos: Vector3)
+local function onErupt(attacker: Model, spot: Vector3, delay: number)
+	local root = typeof(attacker) == "Instance" and attacker:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not root then
+		return
+	end
+	local aim = flat(spot - root.Position)
+	Fx.furrow(root.Position + aim * 6.5 - Vector3.new(0, 3, 0), spot, delay)
+	task.delay(delay - 0.07, function()
+		-- a stunned digger never brings it up (the server drops the hit as well)
+		local hum = attacker:FindFirstChildOfClass("Humanoid")
+		if not attacker.Parent or not hum or hum.Health <= 0 or Deps.isStunned(attacker) then
+			return
+		end
+		Myriad.erupt(attacker, spot, aim, 0.07)
+		Fx.slam(spot)
+		Fx.sound("slam", spot, 0.8)
+		local cam = Workspace.CurrentCamera
+		if cam and (cam.CFrame.Position - spot).Magnitude < 60 then
+			Fx.shake(0.4, 0.3)
+		end
+	end)
+end
+
+local function onHit(attacker: Model, victim: Model, moveId: string, damage: number, killed: boolean, velocity: Vector3, pos: Vector3, guarded: boolean?)
 	if typeof(victim) ~= "Instance" then
 		return
 	end
-	local move = MarrowLash.Moves[moveId]
+	local move = Kits.find(moveId)
 	if not move then
 		return
 	end
@@ -401,18 +529,19 @@ local function onHit(attacker: Model, victim: Model, moveId: string, damage: num
 	local aim = if aimRoot then flat(pos - aimRoot.Position) else Vector3.new(0, 0, -1)
 
 	if mine then
-		local predictedAt = predictedHits[victim]
-		if not predictedAt or os.clock() - predictedAt > 1 then
-			impactAt(attacker, victim, move, aim, true) -- server found a hit we missed
+		local shown = predictedHits[victim]
+		if shown and shown.n > 0 and os.clock() - shown.at < 1 then
+			shown.n -= 1
+		else
+			impactAt(attacker, victim, move, aim, true, guarded) -- server found a hit we missed
 		end
-		predictedHits[victim] = nil
 		Fx.damageNumber(pos, damage, move.heavy, killed)
 		Fx.healthBar(victim)
 	else
-		impactAt(attacker, victim, move, aim, false)
+		impactAt(attacker, victim, move, aim, false, guarded)
 	end
 
-	if victim == player.Character then
+	if victim == player.Character and not guarded then
 		local root = victim:FindFirstChild("HumanoidRootPart") :: BasePart?
 		if root and typeof(velocity) == "Vector3" then
 			pushBody(root, velocity, if move.heavy then 0.22 else 0.14, false)
@@ -451,6 +580,9 @@ local function watchCharacter(char: Model)
 		end
 		Tendrils.setOut(char, out and not myriad)
 		Myriad.setOut(char, out and myriad)
+		if char == player.Character then
+			refreshKit()
+		end
 	end
 	char:GetAttributeChangedSignal("MarrowOut"):Connect(sync)
 	char:GetAttributeChangedSignal("KaguneForm"):Connect(sync)
@@ -464,7 +596,9 @@ local function watchPlayer(p: Player)
 	p.CharacterAdded:Connect(function(c)
 		watchCharacter(c)
 		if p == player then
-			cancelAt, comboIdx, finisherLock, skewerReadyAt = 0, 0, 0, 0
+			cancelAt, comboIdx, finisherLock = 0, 0, 0
+			table.clear(readyAt)
+			refreshKit()
 			buffered = nil
 			lashHeld = false
 			Hud.setCombo(0)
@@ -483,6 +617,7 @@ function CombatController.init()
 	HitRemote = Deps.event("Combat", "Hit")
 	RejectRemote = Deps.event("Combat", "Reject")
 	FormRemote = Deps.event("Combat", "Form")
+	EruptRemote = Deps.event("Combat", "Erupt")
 
 	local camera: any = nil
 	local controllers = script.Parent
@@ -525,6 +660,7 @@ function CombatController.start()
 	CastRemote.OnClientEvent:Connect(onCast)
 	HitRemote.OnClientEvent:Connect(onHit)
 	RejectRemote.OnClientEvent:Connect(onReject)
+	EruptRemote.OnClientEvent:Connect(onErupt)
 
 	for _, p in Players:GetPlayers() do
 		watchPlayer(p)
@@ -557,7 +693,10 @@ function CombatController.start()
 			comboIdx = 0
 			Hud.setCombo(0)
 		end
-		Hud.setSkewerCooldown(skewerReadyAt - t, MarrowLash.SKEWER_COOLDOWN)
+		local kit = if player.Character then Kits.of(player.Character) else Kits.Marrow
+		for slot, id in { Skewer = kit.Skewer, Guard = kit.Guard } do
+			Hud.setCooldown(slot, (readyAt[id] or 0) - t, Kits.cooldown(Kits.find(id) :: MarrowLash.Move))
+		end
 	end)
 end
 

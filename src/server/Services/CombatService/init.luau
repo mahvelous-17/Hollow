@@ -3,7 +3,7 @@
 	CombatService — server authority for Marrow Lash (and later abilities).
 
 	Flow for one attack:
-	  client  -> Combat.Attack(moveKind, aimDir)        "Lash" or "Skewer"
+	  client  -> Combat.Attack(moveKind, aimDir)        "Lash", "Skewer" or "Guard"
 	  server     validates (types, rate, alive, stun, busy, cooldown, combo order),
 	             picks the move (Lash1..4 by its own combo clock), sets Attacking,
 	             slows the attacker through Movement, broadcasts Combat.Cast to the
@@ -11,6 +11,7 @@
 	             attacker's *server* position and applies damage, stun, knockback.
 	  server  -> Combat.Hit(attacker, victim, moveId, damage, killed, velocity, pos)
 	             to everyone (impact VFX, damage numbers, victim flinch/knockback).
+	  server  -> Combat.Erupt(attacker, spot, delay)  Burrow: where it comes up, and when
 	  server  -> Combat.Reject(reason) to the attacker if a request was refused,
 	             so the client can drop its predicted pose.
 
@@ -21,11 +22,14 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Hollow"):WaitForChild("Combat")
 local Deps = require(Shared:WaitForChild("Deps"))
 local Hitbox = require(Shared:WaitForChild("Hitbox"))
+local Kits = require(Shared:WaitForChild("Kits"))
 local MarrowLash = require(Shared:WaitForChild("MarrowLash"))
+local MyriadMoves = require(Shared:WaitForChild("MyriadMoves"))
 
 local CombatService = {}
 
@@ -44,7 +48,8 @@ type State = {
 	lastLashCancel: number, -- server time the last lash became cancellable
 	busyUntil: number,
 	finisherLock: number,
-	skewerReadyAt: number,
+	readyAt: { [string]: number }, -- by move id
+	guardMove: string?, -- the guard that is up and has not been hit yet
 	moveToken: number,
 	marrowToken: number,
 	stunToken: number,
@@ -58,10 +63,11 @@ local CastRemote: RemoteEvent
 local HitRemote: RemoteEvent
 local RejectRemote: RemoteEvent
 local FormRemote: RemoteEvent
+local EruptRemote: RemoteEvent
 
 local Movement: any = nil
 
-local VALID_KIND = { Lash = true, Skewer = true }
+local VALID_KIND = { Lash = true, Skewer = true, Guard = true }
 
 -- ------------------------------------------------------------------ helpers
 local function stateOf(model: Model): State
@@ -72,7 +78,7 @@ local function stateOf(model: Model): State
 			lastLashCancel = -math.huge,
 			busyUntil = 0,
 			finisherLock = 0,
-			skewerReadyAt = 0,
+			readyAt = {},
 			moveToken = 0,
 			marrowToken = 0,
 			stunToken = 0,
@@ -162,6 +168,8 @@ function CombatService.stun(victim: Model, duration: number)
 	s.stunToken += 1
 	s.moveToken += 1 -- interrupts a move that has not reached its hit frame yet
 	s.combo = 0
+	s.guardMove = nil
+	victim:SetAttribute("GuardUntil", nil)
 	local token = s.stunToken
 	local player = Players:GetPlayerFromCharacter(victim)
 	local hum = victim:FindFirstChildOfClass("Humanoid")
@@ -233,7 +241,12 @@ function CombatService.onHit(fn: (HitInfo) -> ()): () -> ()
 end
 
 -- ------------------------------------------------------------------ resolve
-local function resolve(attacker: Model, player: Player?, move: MarrowLash.Move, aimDir: Vector3, token: number)
+type Hit = { damage: number, stun: number, knockback: number, lift: number }
+
+local startMove: (Model, Player?, MarrowLash.Move, Vector3, boolean) -> ()
+
+--- One damage frame of a move. `spot` is the ground point of a burrowing move.
+local function resolve(attacker: Model, player: Player?, move: MarrowLash.Move, blow: Hit, aimDir: Vector3, token: number, spot: Vector3?)
 	local s = stateOf(attacker)
 	if s.moveToken ~= token then
 		return -- interrupted (stunned) before the hit frame
@@ -246,7 +259,9 @@ local function resolve(attacker: Model, player: Player?, move: MarrowLash.Move, 
 		return
 	end
 
-	local victims = Hitbox.query(attacker, aimDir, move.hitbox)
+	local victims = if spot
+		then Hitbox.queryAt(attacker, CFrame.new(spot) * move.hitbox.offset, move.hitbox.size, spot, spot + Vector3.new(0, 2, 0))
+		else Hitbox.query(attacker, aimDir, move.hitbox)
 	if move.pull and #victims > 1 then
 		victims = { victims[1] } -- Skewer drags only the first body in line
 	end
@@ -264,14 +279,19 @@ local function resolve(attacker: Model, player: Player?, move: MarrowLash.Move, 
 			continue
 		end
 
-		hum:TakeDamage(move.damage)
+		-- a closed shell takes the edge off the hit, and opens on whoever is near
+		local guarded = Kits.isGuarding(victim, Deps.now())
+		local damage = if guarded then math.ceil(blow.damage * MyriadMoves.GUARD_DAMAGE) else blow.damage
+		hum:TakeDamage(damage)
 		local killed = hum.Health <= 0
 
 		-- knockback / pull
 		local away = flatUnit(vroot.Position - root.Position, aimDir)
 		local velocity: Vector3
 		local pushTime = if move.heavy then 0.22 else 0.12
-		if move.pull then
+		if guarded then
+			velocity = Vector3.zero
+		elseif move.pull then
 			local target = root.Position + aimDir * move.pull
 			local delta = target - vroot.Position
 			velocity = Vector3.new(delta.X, 0, delta.Z) / 0.2 + Vector3.new(0, move.lift, 0)
@@ -280,19 +300,25 @@ local function resolve(attacker: Model, player: Player?, move: MarrowLash.Move, 
 			end
 			pushTime = 0.2
 		else
-			velocity = away * move.knockback + Vector3.new(0, move.lift, 0)
+			local push = blow.knockback
+			if push < 0 then
+				-- a drag stops 4 studs out instead of pulling the target through
+				local gap = ((vroot.Position - root.Position) * Vector3.new(1, 0, 1)).Magnitude - 4
+				push = -math.clamp(gap / pushTime, 0, -push)
+			end
+			velocity = away * push + Vector3.new(0, blow.lift, 0)
 		end
 
-		if not killed then
-			CombatService.stun(victim, move.stun)
+		if not killed and not guarded then
+			CombatService.stun(victim, blow.stun)
 		end
 		local victimPlayer = Players:GetPlayerFromCharacter(victim)
-		if not victimPlayer then
+		if not victimPlayer and not guarded then
 			CombatService.push(victim, velocity, pushTime, move.heavy and not killed)
 		end
 
 		local hitPos = vroot.Position + Vector3.new(0, 0.8, 0)
-		HitRemote:FireAllClients(attacker, victim, move.id, move.damage, killed, velocity, hitPos)
+		HitRemote:FireAllClients(attacker, victim, move.id, damage, killed, velocity, hitPos, guarded)
 
 		local info: HitInfo = {
 			attacker = attacker,
@@ -300,13 +326,50 @@ local function resolve(attacker: Model, player: Player?, move: MarrowLash.Move, 
 			victim = victim,
 			victimPlayer = victimPlayer,
 			move = move.id,
-			damage = move.damage,
+			damage = damage,
 			killed = killed,
 		}
 		for _, fn in table.clone(hitListeners) do
 			task.spawn(fn, info)
 		end
+
+		local vs = stateOf(victim)
+		if guarded and not killed and vs.guardMove then
+			vs.guardMove = nil
+			local toward = flatUnit(root.Position - vroot.Position, vroot.CFrame.LookVector)
+			startMove(victim, victimPlayer, MyriadMoves.Moves.Bristle, toward, true)
+			-- the shell still covers the body until it has burst
+			victim:SetAttribute("GuardUntil", Deps.now() + MyriadMoves.Moves.Bristle.hitAt + 0.05)
+		end
 	end
+end
+
+--- Where a burrowing move comes up: on the ground under the first target ahead,
+--- or a fixed distance ahead when there is none (short of any wall).
+local function burrowSpot(attacker: Model, move: MarrowLash.Move, aimDir: Vector3): Vector3?
+	local root = attacker:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local burrow = move.burrow
+	if not root or not burrow then
+		return nil
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	local ignore: { Instance } = { attacker }
+	for _, m in Hitbox.query(attacker, aimDir, burrow.seek) do
+		table.insert(ignore, m)
+	end
+	params.FilterDescendantsInstances = ignore
+	params.RespectCanCollide = true
+	local from: Vector3
+	local target = ignore[2] and ignore[2]:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if target then
+		from = target.Position
+	else
+		local wall = Workspace:Raycast(root.Position, aimDir * burrow.reach, params)
+		from = root.Position + aimDir * (if wall then math.max(wall.Distance - 2, 0) else burrow.reach)
+	end
+	local ground = Workspace:Raycast(from + Vector3.new(0, 1, 0), Vector3.new(0, -16, 0), params)
+	return if ground then ground.Position else nil
 end
 
 --- Start a move for any humanoid model. Returns the move id, or nil + reason.
@@ -331,6 +394,7 @@ function CombatService.performMove(attacker: Model, kind: string, aimDir: Vector
 		return nil, "busy"
 	end
 
+	local kit = Kits.of(attacker)
 	local moveId: string
 	if kind == "Lash" then
 		if now + MarrowLash.SERVER_LEEWAY < s.finisherLock then
@@ -339,25 +403,42 @@ function CombatService.performMove(attacker: Model, kind: string, aimDir: Vector
 		local chained = s.combo > 0 and s.combo < 4 and now <= s.lastLashCancel + MarrowLash.COMBO_WINDOW + MarrowLash.SERVER_LEEWAY
 		local idx = if chained then s.combo + 1 else 1
 		s.combo = idx
-		moveId = MarrowLash.LASH_CHAIN[idx]
+		moveId = kit.chain[idx]
 	else
-		if now + MarrowLash.SERVER_LEEWAY < s.skewerReadyAt then
+		local special = if kind == "Guard" then kit.Guard else kit.Skewer
+		if not special then
+			return nil, "kind"
+		end
+		if now + MarrowLash.SERVER_LEEWAY < (s.readyAt[special] or 0) then
 			return nil, "cooldown"
 		end
-		s.skewerReadyAt = now + MarrowLash.SKEWER_COOLDOWN
 		s.combo = 0
-		moveId = "Skewer"
+		moveId = special
 	end
-	local move = MarrowLash.Moves[moveId]
-
-	s.busyUntil = now + move.cancelAt
-	if moveId ~= "Skewer" then
+	local move = Kits.find(moveId) :: MarrowLash.Move
+	local cooldown = Kits.cooldown(move)
+	if cooldown > 0 then
+		s.readyAt[moveId] = now + cooldown
+	end
+	if kind == "Lash" then
 		s.lastLashCancel = now + move.cancelAt
+		if s.combo == #kit.chain then
+			s.finisherLock = now + move.endAt + MarrowLash.COMBO_RESET
+			s.combo = 0
+		end
 	end
-	if moveId == "Lash4" then
-		s.finisherLock = now + move.endAt + MarrowLash.COMBO_RESET
-		s.combo = 0
-	end
+	startMove(attacker, player, move, aimDir, false)
+	return moveId, nil
+end
+
+--- Play a move that has passed every check: state, broadcast and damage frames.
+--- `forced` moves (the counter) were not predicted, so their own client is told too.
+function startMove(attacker: Model, player: Player?, move: MarrowLash.Move, aimDir: Vector3, forced: boolean)
+	local root = attacker:FindFirstChild("HumanoidRootPart") :: BasePart
+	local s = stateOf(attacker)
+	s.busyUntil = Deps.now() + move.cancelAt
+	s.guardMove = nil
+	attacker:SetAttribute("GuardUntil", nil)
 	s.moveToken += 1
 	local token = s.moveToken
 
@@ -374,17 +455,42 @@ function CombatService.performMove(attacker: Model, kind: string, aimDir: Vector
 
 	-- everyone else renders the cast; the attacker already predicted it
 	for _, other in Players:GetPlayers() do
-		if other ~= player then
-			CastRemote:FireClient(other, attacker, moveId, dir)
+		if forced or other ~= player then
+			CastRemote:FireClient(other, attacker, move.id, dir)
 		end
 	end
 
 	-- latency compensation: the client started this move ~one-way-ping ago
 	local comp = 0
-	if player then
+	if player and not forced then
 		comp = math.clamp(player:GetNetworkPing(), 0, 0.1)
 	end
-	task.delay(math.max(move.hitAt - comp, 0.03), resolve, attacker, player, move, dir, token)
+	local burrow, guard = move.burrow, move.guard
+	if burrow then
+		task.delay(math.max(burrow.lockAt - comp, 0.03), function()
+			if s.moveToken ~= token then
+				return
+			end
+			local spot = burrowSpot(attacker, move, dir)
+			if spot then
+				local wait = move.hitAt - burrow.lockAt
+				EruptRemote:FireAllClients(attacker, spot, wait)
+				task.delay(wait, resolve, attacker, player, move, move, dir, token, spot)
+			end
+		end)
+	elseif guard then
+		task.delay(math.max(guard.from - comp, 0.03), function()
+			if s.moveToken == token then
+				s.guardMove = move.id
+				attacker:SetAttribute("GuardUntil", Deps.now() + guard.to - guard.from)
+			end
+		end)
+	elseif not move.harmless then
+		task.delay(math.max(move.hitAt - comp, 0.03), resolve, attacker, player, move, move, dir, token)
+		for _, more in move.hits or {} do
+			task.delay(math.max(more.at - comp, 0.03), resolve, attacker, player, move, more, dir, token)
+		end
+	end
 
 	task.delay(move.endAt, function()
 		if s.moveToken == token and attacker.Parent then
@@ -393,7 +499,6 @@ function CombatService.performMove(attacker: Model, kind: string, aimDir: Vector
 			lockForMove(player, false)
 		end
 	end)
-	return moveId, nil
 end
 
 -- ------------------------------------------------------------------ lifecycle
@@ -412,6 +517,7 @@ function CombatService.init()
 	HitRemote = Deps.event("Combat", "Hit")
 	RejectRemote = Deps.event("Combat", "Reject")
 	FormRemote = Deps.event("Combat", "Form")
+	EruptRemote = Deps.event("Combat", "Erupt")
 end
 
 function CombatService.start()
@@ -432,8 +538,8 @@ function CombatService.start()
 		end
 	end)
 
-	-- kagune form switch (Marrow tendrils / segmented Myriad). Purely visual for
-	-- now: moves, hitboxes and damage are identical, so the client only picks a form.
+	-- kagune form switch (Marrow tendrils / segmented Myriad). The form decides the
+	-- moves too (shared Kits), so it only changes between attacks.
 	FormRemote.OnServerEvent:Connect(function(player: Player, form: any)
 		if not Deps.allow(player, "Combat.Form", 2) then
 			return
@@ -445,6 +551,7 @@ function CombatService.start()
 		if not char or char:GetAttribute("Attacking") == true or not aliveHumanoid(char) then
 			return
 		end
+		stateOf(char).combo = 0
 		char:SetAttribute("KaguneForm", form)
 		player:SetAttribute("KaguneForm", form) -- kept across respawns
 	end)

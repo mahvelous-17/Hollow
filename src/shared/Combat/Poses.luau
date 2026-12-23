@@ -19,6 +19,8 @@
 
 local RunService = game:GetService("RunService")
 
+local MyriadMoves = require(script.Parent:WaitForChild("MyriadMoves"))
+
 export type Key = { t: number, ease: string?, joints: { [string]: { number } } }
 
 type Track = {
@@ -347,7 +349,113 @@ local knockdown: { Key } = {
 	{ t = 0.7, ease = "inout", joints = {} },
 }
 
+-- Myriad: the arms do little, the hips and spine drive the tails.
+local shear: { Key } = {
+	{ t = 0, joints = {} },
+	{ t = 0.12, joints = {
+		Root = { 6, 0, 0, 0, -0.3, 0.2 }, Waist = { 16, 0, 0 }, Neck = { -14, 0, 0 },
+		RightShoulder = { -20, 0, 75 }, LeftShoulder = { -20, 0, -75 }, RightElbow = { 35, 0, 0 }, LeftElbow = { 35, 0, 0 },
+		RightHip = { 16, 0, 0 }, RightKnee = { -28, 0, 0 },
+	} },
+	{ t = 0.22, ease = "out", joints = {
+		Root = { -8, 0, 0, 0, -0.45, -0.25 }, Waist = { -22, 0, 0 }, Neck = { 16, 0, 0 },
+		RightShoulder = { 50, 30, -20 }, LeftShoulder = { 50, -30, 20 }, RightElbow = { 40, 0, 0 }, LeftElbow = { 40, 0, 0 },
+		RightHip = { 28, 0, 0 }, RightKnee = { -36, 0, 0 }, LeftHip = { -12, 0, 0 },
+	} },
+	{ t = 0.48, joints = {} },
+}
+local undertow: { Key } = {
+	{ t = 0, joints = {} },
+	{ t = 0.11, joints = {
+		Root = { 0, 24, 0, 0, -0.6, 0 }, Waist = { -10, 30, 0 }, Neck = { 6, -44, 0 },
+		RightShoulder = { 40, 0, 20 }, LeftShoulder = { -30, 0, -40 },
+		RightHip = { 34, 0, 0 }, RightKnee = { -56, 0, 0 }, LeftHip = { 20, 0, 0 }, LeftKnee = { -50, 0, 0 },
+	} },
+	{ t = 0.21, ease = "out", joints = {
+		Root = { 0, -26, 0, 0, -0.85, 0 }, Waist = { -14, -30, 0 }, Neck = { 8, 46, 0 },
+		RightShoulder = { -25, 0, 45 }, LeftShoulder = { 55, 0, -15 },
+		RightHip = { 48, 0, 0 }, RightKnee = { -74, 0, 0 }, LeftHip = { 12, 0, 0 }, LeftKnee = { -62, 0, 0 },
+	} },
+	{ t = 0.48, joints = {} },
+}
+local drumbeat: { Key } = {
+	{ t = 0, joints = {} },
+	{ t = 0.09, joints = { Root = { 0, -14, 0, 0, -0.35, 0.1 }, Waist = { 4, -22, 0 }, Neck = { 0, 30, 0 }, RightShoulder = { -20, 0, 30 }, LeftShoulder = { 30, 0, -20 } } },
+	{ t = 0.17, ease = "out", joints = { Root = { -5, 12, 0, 0, -0.45, -0.2 }, Waist = { -14, 20, 0 }, Neck = { 8, -30, 0 }, RightShoulder = { 60, 0, 10 }, LeftShoulder = { -20, 0, -30 }, RightHip = { 24, 0, 0 }, RightKnee = { -34, 0, 0 } } },
+	{ t = 0.27, ease = "out", joints = { Root = { -6, -12, 0, 0, -0.5, -0.25 }, Waist = { -16, -20, 0 }, Neck = { 8, 30, 0 }, RightShoulder = { -20, 0, 30 }, LeftShoulder = { 60, 0, -10 }, RightHip = { 26, 0, 0 }, RightKnee = { -36, 0, 0 } } },
+	{ t = 0.37, ease = "out", joints = { Root = { -12, 0, 0, 0, -0.75, -0.3 }, Waist = { -30, 0, 0 }, Neck = { 26, 0, 0 }, RightShoulder = { -35, 0, 40 }, LeftShoulder = { -35, 0, -40 }, RightHip = { 42, 0, 0 }, RightKnee = { -60, 0, 0 }, LeftKnee = { -30, 0, 0 } } },
+	{ t = 0.62, joints = {} },
+}
+local burrow: { Key } = {
+	{ t = 0, joints = {} },
+	{ t = 0.18, joints = { Root = { 6, 0, 0, 0, -0.2, 0.1 }, Waist = { 22, 0, 0 }, Neck = { -8, 0, 0 }, RightShoulder = { 20, 0, 60 }, LeftShoulder = { 20, 0, -60 } } },
+	{ t = 0.3, ease = "out", joints = {
+		Root = { -10, 0, 0, 0, -1.1, -0.2 }, Waist = { -34, 0, 0 }, Neck = { 34, 0, 0 },
+		RightShoulder = { 55, 0, 25 }, LeftShoulder = { 55, 0, -25 },
+		RightHip = { 62, 0, 0 }, RightKnee = { -84, 0, 0 }, LeftHip = { 0, 0, 0 }, LeftKnee = { -64, 0, 0 },
+	} },
+	{ t = 0.62, ease = "linear", joints = {
+		Root = { -10, 0, 0, 0, -1.15, -0.2 }, Waist = { -36, 0, 0 }, Neck = { 36, 0, 0 },
+		RightShoulder = { 52, 0, 28 }, LeftShoulder = { 52, 0, -28 },
+		RightHip = { 64, 0, 0 }, RightKnee = { -86, 0, 0 }, LeftHip = { 0, 0, 0 }, LeftKnee = { -66, 0, 0 },
+	} },
+	{ t = 0.7, ease = "out", joints = {
+		Root = { 2, 0, 0, 0, -0.5, 0 }, Waist = { 14, 0, 0 }, Neck = { -6, 0, 0 },
+		RightShoulder = { 110, 0, 40 }, LeftShoulder = { 110, 0, -40 }, RightHip = { 26, 0, 0 }, RightKnee = { -40, 0, 0 },
+	} },
+	{ t = 1.05, joints = {} },
+}
+local shellJoints = {
+	Root = { -6, 0, 0, 0, -0.75, 0 }, Waist = { -26, 0, 0 }, Neck = { -18, 0, 0 },
+	RightShoulder = { 95, 30, -20 }, LeftShoulder = { 95, -30, 20 }, RightElbow = { 95, 0, 0 }, LeftElbow = { 95, 0, 0 },
+	RightHip = { 48, 0, 0 }, RightKnee = { -66, 0, 0 }, LeftHip = { 14, 0, 0 }, LeftKnee = { -54, 0, 0 },
+}
+local carapace: { Key } = {
+	{ t = 0, joints = {} },
+	{ t = 0.12, ease = "out", joints = shellJoints },
+	{ t = 1.05, ease = "linear", joints = shellJoints },
+	{ t = 1.4, joints = {} },
+}
+local openJoints = {
+	Root = { 6, 0, 0, 0, -0.2, 0 }, Waist = { 24, 0, 0 }, Neck = { 12, 0, 0 },
+	RightShoulder = { -10, 0, 95 }, LeftShoulder = { -10, 0, -95 }, RightHip = { 10, 0, 12 }, LeftHip = { 10, 0, -12 },
+}
+local bristle: { Key } = {
+	{ t = 0, joints = shellJoints },
+	{ t = 0.14, ease = "out", joints = openJoints },
+	{ t = 0.28, ease = "linear", joints = openJoints },
+	{ t = 0.6, joints = {} },
+}
+-- the body follows the same turn as the tails, sampled finely enough to blend
+local millstone: { Key } = { { t = 0, joints = {} } }
+do
+	local move = MyriadMoves.Moves.Millstone
+	local spin = move.spin :: { from: number, to: number, turns: number }
+	for i = 0, 16 do
+		local t = spin.from + (spin.to - spin.from) * i / 16
+		local crouch = math.sin(math.pi * i / 16)
+		millstone[i + 2] = {
+			t = t,
+			ease = if i == 0 then "inout" else "linear",
+			joints = {
+				Root = { 0, math.deg(MyriadMoves.spinAt(move, t)), 0, 0, -0.45 - 0.45 * crouch, 0 },
+				Waist = { -10 - 12 * crouch, 0, 0 }, Neck = { 10, 0, 0 },
+				RightShoulder = { 0, 0, 40 + 40 * crouch }, LeftShoulder = { 0, 0, -40 - 40 * crouch },
+				RightHip = { 30, 0, 0 }, RightKnee = { -52, 0, 0 }, LeftHip = { -4, 0, 0 }, LeftKnee = { -40, 0, 0 },
+			},
+		}
+	end
+	table.insert(millstone, { t = move.endAt, joints = {} })
+end
+
 local DATA: { [string]: { Key } } = {
+	Shear = shear,
+	Undertow = undertow,
+	Drumbeat = drumbeat,
+	Millstone = millstone,
+	Burrow = burrow,
+	Carapace = carapace,
+	Bristle = bristle,
 	Lash1 = lash1,
 	Lash2 = mirrorKeys(lash1),
 	Lash3 = lash3,

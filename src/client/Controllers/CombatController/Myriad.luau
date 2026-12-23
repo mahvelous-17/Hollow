@@ -42,7 +42,8 @@
 	Rendering: anchored parts (kit MeshParts only) placed
 	with one Workspace:BulkMoveTo per frame; sizes change only while growing.
 
-	API mirrors Tendrils: init, setOut, hide, strike, freeze, tip.
+	API mirrors Tendrils: init, setOut, hide, strike, freeze, tip; plus erupt.
+	The moves themselves are data in shared Combat/MyriadMoves.
 ]]
 
 local CollectionService = game:GetService("CollectionService")
@@ -51,12 +52,15 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
-local MarrowLash = require(ReplicatedStorage:WaitForChild("Hollow"):WaitForChild("Combat"):WaitForChild("MarrowLash"))
+local Shared = ReplicatedStorage:WaitForChild("Hollow"):WaitForChild("Combat")
+local Kits = require(Shared:WaitForChild("Kits"))
+local MarrowLash = require(Shared:WaitForChild("MarrowLash"))
+local MyriadMoves = require(Shared:WaitForChild("MyriadMoves"))
 local Tendrils = require(script.Parent:WaitForChild("Tendrils"))
 
 local Myriad = {}
 
-type Side = "R" | "L"
+type Side = "R" | "L" | "Low"
 
 -- ------------------------------------------------------------------ tuning
 -- Overall size of the whole kagune: 1 is the large build, smaller keeps the
@@ -137,8 +141,7 @@ local KIT: { [string]: KitDef } = {
 	rest:   the idle coil: the direction of each link from the wound to the
 	        spear, in HumanoidRootPart space. Neighbours turn by at most 32
 	        degrees, so the gaps between plates stay narrow
-	side:   which strike path of a move this tail follows (nil = its own `paths`)
-	paths:  strike paths of a tail that has no side, by move id
+	side:   which strike path of a move this tail follows (nil = the move's `low`)
 	seed:   "arch" plates face the outside of a rearing arch, "up" for tails
 	        that coil around the body
 ]]
@@ -154,59 +157,31 @@ type TailDef = {
 	c2: Vector3,
 	rest: { Vector3 },
 	side: Side?,
-	paths: { [string]: { MarrowLash.Waypoint } }?,
 	seed: "arch" | "up",
 	sway: Vector3, -- idle sway of the links (right, up, back), in radians
 	phase: number,
 }
 
-local function at(t: number, x: number, y: number, z: number): MarrowLash.Waypoint
-	return { t = t, pos = Vector3.new(x, y, z) }
-end
-
--- The third tail's part in the M1 chain, on the same beats as the other two
--- (contact on each move's hitAt). It works below them, at shin height, so it
--- adds to every hit without crossing the player's view.
-local LOW_PATHS: { [string]: { MarrowLash.Waypoint } } = {
-	-- cuts the legs left to right, against the right tail's sweep
-	Lash1 = {
-		at(0.00, -2.5, -1.6, -4.5),
-		at(0.10, -6.5, -1.2, -2.5),
-		at(0.15, -5.0, -1.8, -7.5),
-		at(0.19, 0.0, -1.7, -10.0),
-		at(0.25, 6.5, -1.5, -6.5),
-		at(0.46, 5.0, -1.5, -4.0),
-	},
-	-- and back again, against the left tail's sweep
-	Lash2 = {
-		at(0.00, 5.0, -1.5, -5.0),
-		at(0.10, 7.5, -1.2, -2.0),
-		at(0.15, 5.5, -1.8, -7.5),
-		at(0.19, 0.0, -1.7, -10.0),
-		at(0.25, -6.5, -1.5, -6.5),
-		at(0.46, -5.0, -1.5, -4.0),
-	},
-	-- swings out to the open left side and stabs in through the cross slash,
-	-- so the player sees it past their own body
-	Lash3 = {
-		at(0.00, -4.0, -1.5, -4.0),
-		at(0.11, -7.0, -1.2, -1.5),
-		at(0.16, -6.0, -1.0, -6.5),
-		at(0.20, -2.5, -0.4, -10.5),
-		at(0.27, -1.5, -0.2, -11.0),
-		at(0.50, -3.5, -1.5, -5.5),
-	},
-	-- hooks up from the low left as the other two slam down, like a jaw closing
-	Lash4 = {
-		at(0.00, -3.5, -1.5, -5.0),
-		at(0.20, -7.5, -1.6, -1.0),
-		at(0.28, -7.0, -1.8, -5.5),
-		at(0.34, -4.0, -1.6, -9.5),
-		at(0.38, -2.5, -0.4, -10.5),
-		at(0.44, -2.0, 1.4, -9.5),
-		at(0.80, -4.0, -1.5, -5.0),
-	},
+-- Burrow: three short tails come up round the spot, lean out, then close over it
+local JAW_DEF: TailDef = {
+	segs = 5,
+	spacing = 1.8,
+	width = 1.6,
+	blade = 1.7,
+	spike = 1.2,
+	spear = Vector3.new(2.1, 2.7, 2.1),
+	anchor = Vector3.zero,
+	c1 = Vector3.zero,
+	c2 = Vector3.zero,
+	rest = table.create(6, Vector3.yAxis),
+	side = nil,
+	seed = "up",
+	sway = Vector3.zero,
+	phase = 0,
 }
+local JAW_RADIUS = 3.4 -- how far from the spot each one breaks the ground
+local JAW_LEAN_OUT, JAW_LEAN_IN = math.rad(32), math.rad(-85) -- tilt at the ground and at the spear
+local JAW_RISE, JAW_HOLD, JAW_SINK = 0.14, 0.42, 0.4
 
 local TAIL_DEFS: { TailDef } = {
 	{ -- main tail: sweeps out to the right, clear of the over-the-shoulder
@@ -283,7 +258,6 @@ local TAIL_DEFS: { TailDef } = {
 			Vector3.new(-0.928, 0.096, 0.359),
 		},
 		side = nil,
-		paths = LOW_PATHS,
 		seed = "up",
 		sway = Vector3.new(0.045, 0.015, 0.04),
 		phase = 4.4,
@@ -291,7 +265,7 @@ local TAIL_DEFS: { TailDef } = {
 }
 
 -- the layouts above are drawn at size 1
-for _, def in TAIL_DEFS do
+for _, def in { TAIL_DEFS[1], TAIL_DEFS[2], TAIL_DEFS[3], JAW_DEF } do
 	def.spacing *= KAGUNE_SIZE
 	def.width *= KAGUNE_SIZE
 	def.blade *= KAGUNE_SIZE
@@ -341,7 +315,10 @@ type Tail = {
 	tipPos: Vector3,
 }
 
+type Jaw = { folder: Model, tails: { Tail }, cf: CFrame, hitAt: number }
+
 type Rig = {
+	jaw: Jaw?, -- built the first time this character uses Burrow
 	model: Model,
 	folder: Model,
 	tails: { Tail },
@@ -639,6 +616,9 @@ local function buildRig(model: Model): Rig
 	}
 	model.Destroying:Once(function()
 		folder:Destroy()
+		if rig.jaw then
+			rig.jaw.folder:Destroy()
+		end
 		rigs[model] = nil
 	end)
 	return rig
@@ -664,8 +644,9 @@ local strikeLens: { number } = {}
 --- Time along the strike path: real time up to contact, then slowing to a stop
 --- CARRY_THROUGH further on, so the tip follows through instead of freezing.
 local function pathTime(move: MarrowLash.Move, lt: number): number
-	local past = lt - move.hitAt
-	return if past <= 0 then lt else move.hitAt + CARRY_THROUGH * (1 - math.exp(-past / CARRY_THROUGH))
+	local settle = move.settleAt or move.hitAt
+	local past = lt - settle
+	return if past <= 0 then lt else settle + CARRY_THROUGH * (1 - math.exp(-past / CARRY_THROUGH))
 end
 
 --- Lay the tail along its strike curve at time lt: fills strikeDirs with evenly
@@ -726,135 +707,37 @@ local function pathFor(def: TailDef, move: MarrowLash.Move): { MarrowLash.Waypoi
 	if def.side then
 		return move.tendrils[def.side]
 	end
-	return if def.paths then def.paths[move.id] else nil
+	return move.low
 end
 
-local function updateTail(
-	rig: Rig,
-	tail: Tail,
-	root: BasePart,
-	lower: BasePart,
-	tcf: CFrame,
-	clock: number,
-	dt: number,
-	turned: number
-)
-	local def = tail.def
-	local nodes = tail.nodes
-	local links = nodes - 1
-	local g = smooth(rig.grow)
-	local anchor = (lower.CFrame * CFrame.new(def.anchor)).Position
-	local dirs, lens = tail.dirs, tail.lens
-
-	-- 1. a new strike for this tail starts from whatever pose it is in ----------
-	local current = rig.strike
-	if current and current ~= tail.strike and pathFor(def, current.move) then
-		tail.strike = current
-		for i = 1, links do
-			tail.fromDirs[i] = dirs[i]
-			tail.fromLens[i] = lens[i]
-		end
-	end
-
-	-- 2. pose: each link's direction and length in root space -------------------
-	local strike = tail.strike
-	local lt, blendIn = 0, 0
-	local hold, recover = RECOVER_HOLD, RECOVER_TIME
-	local path = if strike then pathFor(def, strike.move) else nil
-	if strike and path then
-		local move = strike.move
-		lt = clock - strike.start - strike.frozenFor
-		blendIn = smooth(lt / STRIKE_BLEND)
-		if move.heavy then
-			hold, recover = RECOVER_HOLD_HEAVY, RECOVER_TIME_HEAVY
-		end
-		strikePose(def, path, move, lt, root.CFrame:PointToObjectSpace(anchor), links)
-	end
-	local swayW = clock * 1.1 + rig.phase + def.phase
-	local striking = 0 -- how much of the tail's middle belongs to the strike
+--- Carapace: wind the tail round the body from the wound, close enough to read as
+--- a shell. Each tail has its own direction, radius and height, so they weave
+--- past each other. Fills strikeDirs and strikeLens like strikePose.
+local function wrapPose(def: TailDef, anchor: Vector3, links: number)
+	local turn = if def.side == "L" then -1 else 1
+	local radius = if def.side == "R" then 2.3 elseif def.side == "L" then 3 else 2.7
+	local low = if def.side then -0.9 else -1.9
+	local high = if def.side == "R" then 2.3 elseif def.side == "L" then 1.3 else -1.7
+	local from = anchor
 	for i = 1, links do
-		local u = i / links
-		local sway = def.sway * u
-		local dir = (
-			def.rest[i]
-			+ Vector3.new(
-				math.sin(swayW - u * 2.4) * sway.X,
-				math.sin(swayW * 0.77 - u * 2.1 + 0.7) * sway.Y,
-				math.cos(swayW * 0.63 - u * 2.2) * sway.Z
-			)
-		).Unit
-		local len = def.spacing
-		if strike then
-			local back = smooth((lt - strike.move.hitAt - hold - RECOVER_STAGGER * u) / recover)
-			dir = turnTo(turnTo(tail.fromDirs[i], strikeDirs[i], blendIn), dir, back)
-			local fromLen = tail.fromLens[i]
-			local out = fromLen + (strikeLens[i] - fromLen) * blendIn
-			len = out + (def.spacing - out) * back
-			if i == links // 2 then
-				striking = blendIn * (1 - back)
-			end
-			if i == links and back >= 1 then
-				tail.strike = nil
-			end
-		end
-		dirs[i] = dir
-		lens[i] = len
+		local a = 0.45 + (i - 1) * def.spacing / radius
+		local r = radius * (0.7 + 0.3 * smooth(i / 2))
+		local p = Vector3.new(math.sin(a) * r * turn, low + (high - low) * i / links, math.cos(a) * r)
+		local d = p - from
+		strikeDirs[i] = d.Unit
+		strikeLens[i] = math.clamp(d.Magnitude, def.spacing * 0.6, def.spacing)
+		from += strikeDirs[i] * strikeLens[i]
 	end
+end
 
-	-- 3. plate backs: carried along with the links, then eased to their aligned
-	-- direction (the outside of the coil, or along the strike without a twist)
-	local lines, backs = tail.lines, tail.backs
-	local roll = if rig.live then ease(ROLL_RATE, dt) else 1
-	local chainLine, chainBack = tail.restLines[1], tail.restBacks[1]
-	for i = 1, nodes do
-		local sum = dirs[math.max(i - 1, 1)] + dirs[math.min(i, links)]
-		local line = if sum.Magnitude > 1e-3 then sum.Unit else dirs[math.min(i, links)]
-		local aligned = transport(tail.restBacks[i], tail.restLines[i], line)
-		chainBack = square(transport(chainBack, chainLine, line), line, aligned)
-		chainLine = line
-		if striking > 0 then
-			aligned = aligned:Lerp(chainBack, striking)
-		end
-		local carried = square(transport(backs[i], lines[i], line), line, tail.restBacks[i])
-		local back = square(carried:Lerp(aligned, roll), line, carried)
-		lines[i] = line
-		backs[i] = back
-	end
-
-	-- 4. lay the chain out in the world, each link trailing the body's heading --
-	local rot = root.CFrame.Rotation
-	local pos, tangents = tail.pos, tail.tangents
-	local lag, lagVel = tail.lag, tail.lagVel
-	local gl = 0.15 + 0.85 * g -- growing: the links extend out of the wound
-	pos[1] = anchor
-	for i = 1, links do
-		local rate = TURN_RATE_ROOT + (TURN_RATE_TIP - TURN_RATE_ROOT) * ((i - 1) / (links - 1))
-		-- exact critically damped step toward the body's heading, so the result
-		-- is the same at any frame rate and cannot ring
-		local x = if rig.live then lag[i] - turned else 0
-		local v = if rig.live then lagVel[i] else 0
-		local k = (v + rate * x) * dt
-		local decay = math.exp(-rate * dt)
-		x = (x + k) * decay
-		lag[i] = x
-		lagVel[i] = (v - rate * k) * decay
-		-- a striking tail points where the body faces, so it lands on target
-		local yaw = TURN_LAG_MAX * math.tanh(x / TURN_LAG_MAX) * (1 - striking)
-		local turn = rot * CFrame.Angles(0, yaw, 0)
-		pos[i + 1] = pos[i] + turn:VectorToWorldSpace(dirs[i]) * (lens[i] * gl)
-		tail.dorsal[i + 1] = turn:VectorToWorldSpace(backs[i + 1])
-		if i == 1 then
-			tail.dorsal[1] = turn:VectorToWorldSpace(backs[1])
-		end
-	end
-	for i = 1, nodes do
-		local t = pos[math.min(i + 1, nodes)] - pos[math.max(i - 1, 1)]
-		tangents[i] = if t.Magnitude > 1e-4 then t.Unit else rot.LookVector
-		tail.dorsal[i] = square(tail.dorsal[i], tangents[i], tail.dorsal[i])
-	end
-
-	-- 5. segments ---------------------------------------------------------------
+--- Place every part of a tail along its nodes (pos, tangents, dorsal, lens).
+--- g: how grown it is; gl: length scale while growing; striking: 0..1.
+local function drawTail(rig: Rig, tail: Tail, g: number, gl: number, striking: number)
+	local def, nodes = tail.def, tail.nodes
+	local pos, tangents, lens = tail.pos, tail.tangents, tail.lens
 	local gw = 0.25 + 0.75 * g
+
+	-- segments ---------------------------------------------------------------
 	local W = def.width * gw
 	for i = 1, def.segs do
 		local n = i + 1
@@ -894,7 +777,7 @@ local function updateTail(
 		end
 	end
 
-	-- 6. spearhead --------------------------------------------------------------
+	-- spearhead --------------------------------------------------------------
 	do
 		-- the head follows the last plate's line halfway, so the collar joint
 		-- never gapes open on a tight bend
@@ -911,7 +794,7 @@ local function updateTail(
 		tail.tipPos = P + T * (2 * size.Y - back)
 	end
 
-	-- 7. the flesh core: a Catmull-Rom curve through every node, from inside
+	-- the flesh core: a Catmull-Rom curve through every node, from inside
 	-- the wound to just inside the spear collar
 	do
 		local flesh = tail.flesh
@@ -963,8 +846,143 @@ local function updateTail(
 			end
 		end
 	end
+end
 
-	-- 8. the wound this tail tears out of
+local function updateTail(
+	rig: Rig,
+	tail: Tail,
+	root: BasePart,
+	lower: BasePart,
+	tcf: CFrame,
+	clock: number,
+	dt: number,
+	turned: number
+)
+	local def = tail.def
+	local nodes = tail.nodes
+	local links = nodes - 1
+	local g = smooth(rig.grow)
+	local anchor = (lower.CFrame * CFrame.new(def.anchor)).Position
+	local dirs, lens = tail.dirs, tail.lens
+
+	-- 1. a new strike for this tail starts from whatever pose it is in ----------
+	local current = rig.strike
+	if current and current ~= tail.strike and (current.move.wrap or pathFor(def, current.move)) then
+		tail.strike = current
+		for i = 1, links do
+			tail.fromDirs[i] = dirs[i]
+			tail.fromLens[i] = lens[i]
+		end
+	end
+
+	-- 2. pose: each link's direction and length in root space -------------------
+	local strike = tail.strike
+	local lt, blendIn = 0, 0
+	local hold, recover = RECOVER_HOLD, RECOVER_TIME
+	local path = if strike then pathFor(def, strike.move) else nil
+	-- a spinning move turns the tails with the body (the pose turns the body itself)
+	local frame = root.CFrame
+	if strike and (path or strike.move.wrap) then
+		local move = strike.move
+		lt = clock - strike.start - strike.frozenFor
+		blendIn = smooth(lt / STRIKE_BLEND)
+		if move.heavy then
+			hold, recover = RECOVER_HOLD_HEAVY, RECOVER_TIME_HEAVY
+		end
+		frame *= CFrame.Angles(0, MyriadMoves.spinAt(move, lt), 0)
+		local from = frame:PointToObjectSpace(anchor)
+		if path then
+			strikePose(def, path, move, lt, from, links)
+		else
+			wrapPose(def, from, links)
+		end
+	end
+	local swayW = clock * 1.1 + rig.phase + def.phase
+	local striking = 0 -- how much of the tail's middle belongs to the strike
+	for i = 1, links do
+		local u = i / links
+		local sway = def.sway * u
+		local dir = (
+			def.rest[i]
+			+ Vector3.new(
+				math.sin(swayW - u * 2.4) * sway.X,
+				math.sin(swayW * 0.77 - u * 2.1 + 0.7) * sway.Y,
+				math.cos(swayW * 0.63 - u * 2.2) * sway.Z
+			)
+		).Unit
+		local len = def.spacing
+		if strike then
+			local back = smooth((lt - (strike.move.settleAt or strike.move.hitAt) - hold - RECOVER_STAGGER * u) / recover)
+			dir = turnTo(turnTo(tail.fromDirs[i], strikeDirs[i], blendIn), dir, back)
+			local fromLen = tail.fromLens[i]
+			local out = fromLen + (strikeLens[i] - fromLen) * blendIn
+			len = out + (def.spacing - out) * back
+			if i == links // 2 then
+				striking = blendIn * (1 - back)
+			end
+			if i == links and back >= 1 then
+				tail.strike = nil
+			end
+		end
+		dirs[i] = dir
+		lens[i] = len
+	end
+
+	-- 3. plate backs: carried along with the links, then eased to their aligned
+	-- direction (the outside of the coil, or along the strike without a twist)
+	local lines, backs = tail.lines, tail.backs
+	local roll = if rig.live then ease(ROLL_RATE, dt) else 1
+	local chainLine, chainBack = tail.restLines[1], tail.restBacks[1]
+	for i = 1, nodes do
+		local sum = dirs[math.max(i - 1, 1)] + dirs[math.min(i, links)]
+		local line = if sum.Magnitude > 1e-3 then sum.Unit else dirs[math.min(i, links)]
+		local aligned = transport(tail.restBacks[i], tail.restLines[i], line)
+		chainBack = square(transport(chainBack, chainLine, line), line, aligned)
+		chainLine = line
+		if striking > 0 then
+			aligned = aligned:Lerp(chainBack, striking)
+		end
+		local carried = square(transport(backs[i], lines[i], line), line, tail.restBacks[i])
+		local back = square(carried:Lerp(aligned, roll), line, carried)
+		lines[i] = line
+		backs[i] = back
+	end
+
+	-- 4. lay the chain out in the world, each link trailing the body's heading --
+	local rot = frame.Rotation
+	local pos, tangents = tail.pos, tail.tangents
+	local lag, lagVel = tail.lag, tail.lagVel
+	local gl = 0.15 + 0.85 * g -- growing: the links extend out of the wound
+	pos[1] = anchor
+	for i = 1, links do
+		local rate = TURN_RATE_ROOT + (TURN_RATE_TIP - TURN_RATE_ROOT) * ((i - 1) / (links - 1))
+		-- exact critically damped step toward the body's heading, so the result
+		-- is the same at any frame rate and cannot ring
+		local x = if rig.live then lag[i] - turned else 0
+		local v = if rig.live then lagVel[i] else 0
+		local k = (v + rate * x) * dt
+		local decay = math.exp(-rate * dt)
+		x = (x + k) * decay
+		lag[i] = x
+		lagVel[i] = (v - rate * k) * decay
+		-- a striking tail points where the body faces, so it lands on target
+		local yaw = TURN_LAG_MAX * math.tanh(x / TURN_LAG_MAX) * (1 - striking)
+		local turn = rot * CFrame.Angles(0, yaw, 0)
+		pos[i + 1] = pos[i] + turn:VectorToWorldSpace(dirs[i]) * (lens[i] * gl)
+		tail.dorsal[i + 1] = turn:VectorToWorldSpace(backs[i + 1])
+		if i == 1 then
+			tail.dorsal[1] = turn:VectorToWorldSpace(backs[1])
+		end
+	end
+	for i = 1, nodes do
+		local t = pos[math.min(i + 1, nodes)] - pos[math.max(i - 1, 1)]
+		tangents[i] = if t.Magnitude > 1e-4 then t.Unit else rot.LookVector
+		tail.dorsal[i] = square(tail.dorsal[i], tangents[i], tail.dorsal[i])
+	end
+
+	drawTail(rig, tail, g, gl, striking)
+
+	-- 5. the wound this tail tears out of
 	local back, up = -tcf.LookVector, tcf.UpVector
 	putKit(tail.wound, anchor + back * 0.2, up:Cross(back), up, Vector3.new(1.1, 1.0, 0.8) * KAGUNE_SIZE * math.max(g, 0.02))
 end
@@ -991,6 +1009,52 @@ local function update(rig: Rig, root: BasePart, torso: BasePart, lower: BasePart
 	rig.live = true
 end
 
+--- The tails of Burrow, sliding out of the ground along a fixed curve and back
+--- down the same way. Runs on its own clock, apart from the body's tails.
+local function updateJaw(rig: Rig, jaw: Jaw, clock: number)
+	local t = clock - jaw.hitAt + JAW_RISE / 2 -- halfway out on the damage frame
+	local def = JAW_DEF
+	local full = def.spacing * def.segs
+	local out: number
+	if t < JAW_RISE + JAW_HOLD then
+		out = 1 - (1 - math.clamp(t / JAW_RISE, 0, 1)) ^ 2
+	else
+		out = 1 - smooth((t - JAW_RISE - JAW_HOLD) / JAW_SINK)
+	end
+	if t < 0 or t > JAW_RISE + JAW_HOLD + JAW_SINK then
+		if jaw.folder.Parent then
+			jaw.folder.Parent = nil
+		end
+		return
+	end
+	jaw.folder.Parent = fxFolder
+	-- arc length of the last node; -3 hides the spear as well
+	local head = -3 + (full + 3) * out
+	for k, tail in jaw.tails do
+		local dir = jaw.cf:VectorToWorldSpace(Vector3.new(math.sin(k * math.pi * 2 / 3), 0, -math.cos(k * math.pi * 2 / 3)))
+		for i = 1, tail.nodes do
+			local along = head - (tail.nodes - i) * def.spacing
+			local p = jaw.cf.Position + dir * JAW_RADIUS
+			local lean = JAW_LEAN_OUT
+			if along <= 0 then
+				p += (Vector3.yAxis * math.cos(lean) + dir * math.sin(lean)) * along
+			else
+				local steps = 8
+				for j = 1, steps do
+					local s = along * (j - 0.5) / steps
+					lean = JAW_LEAN_OUT + (JAW_LEAN_IN - JAW_LEAN_OUT) * s / full
+					p += (Vector3.yAxis * math.cos(lean) + dir * math.sin(lean)) * (along / steps)
+				end
+				lean = JAW_LEAN_OUT + (JAW_LEAN_IN - JAW_LEAN_OUT) * along / full
+			end
+			tail.pos[i] = p
+			tail.tangents[i] = Vector3.yAxis * math.cos(lean) + dir * math.sin(lean)
+			tail.dorsal[i] = dir * math.cos(lean) - Vector3.yAxis * math.sin(lean)
+		end
+		drawTail(rig, tail, 1, 1, 0)
+	end
+end
+
 local lastClock = os.clock()
 local function step()
 	local clock = os.clock()
@@ -1005,8 +1069,14 @@ local function step()
 		if not model.Parent then
 			-- old character unparented (respawn without Destroy): drop its rig
 			rig.folder:Destroy()
+			if rig.jaw then
+				rig.jaw.folder:Destroy()
+			end
 			rigs[model] = nil
 			continue
+		end
+		if rig.jaw then
+			updateJaw(rig, rig.jaw, clock)
 		end
 		local root = model:FindFirstChild("HumanoidRootPart") :: BasePart?
 		local torso = (model:FindFirstChild("UpperTorso") or model:FindFirstChild("Torso")) :: BasePart?
@@ -1078,7 +1148,7 @@ function Myriad.hide(model: Model)
 end
 
 function Myriad.strike(model: Model, moveId: string)
-	local move = MarrowLash.Moves[moveId]
+	local move = Kits.find(moveId)
 	if not move then
 		return
 	end
@@ -1086,6 +1156,25 @@ function Myriad.strike(model: Model, moveId: string)
 	local now = os.clock()
 	rig.strike = { move = move, start = now, frozenFor = 0, freezeUntil = 0 }
 	rig.predictedUntil = now + MarrowLash.MARROW_LINGER
+end
+
+--- Burrow: bring the jaw up around `spot` (on the ground), closed `delay` seconds from now.
+function Myriad.erupt(model: Model, spot: Vector3, facing: Vector3, delay: number)
+	local rig = getRig(model)
+	local jaw = rig.jaw
+	if not jaw then
+		local folder = Instance.new("Model")
+		folder.Name = "MyriadJaw_" .. model.Name
+		local tails: { Tail } = {}
+		for i = 1, 3 do
+			tails[i] = buildTail(JAW_DEF, i, folder)
+			tails[i].wound.Parent = nil
+		end
+		jaw = { folder = folder, tails = tails, cf = CFrame.identity, hitAt = 0 }
+		rig.jaw = jaw
+	end
+	jaw.cf = CFrame.lookAlong(spot, facing)
+	jaw.hitAt = os.clock() + delay
 end
 
 function Myriad.freeze(model: Model, duration: number)
@@ -1103,7 +1192,7 @@ function Myriad.tip(model: Model, side: Side): Vector3?
 		return nil
 	end
 	for _, tail in rig.tails do
-		if tail.def.side == side then
+		if (tail.def.side or "Low") == side then
 			return tail.tipPos
 		end
 	end
