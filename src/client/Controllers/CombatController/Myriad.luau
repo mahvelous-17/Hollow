@@ -80,26 +80,26 @@ local KIT_TINT = Color3.fromRGB(62, 13, 40) -- FileMesh fallback only
 type KitDef = { mesh: string, color: string, center: Vector3, size: Vector3 }
 local KIT: { [string]: KitDef } = {
 	Plate = {
-		mesh = "rbxassetid://97598369638467",
-		color = "rbxassetid://108503049853595",
+		mesh = "rbxassetid://128384201783847",
+		color = "rbxassetid://77924568713350",
 		center = Vector3.new(0, 0.0785, -0.11),
-		size = Vector3.new(1.11814, 1.1627, 1.22),
+		size = Vector3.new(1.07047, 1.1627, 1.22),
 	},
 	PlateCracked = { -- same plate, denser dark-red cracking for the far lengths
-		mesh = "rbxassetid://97598369638467",
-		color = "rbxassetid://99717716718812",
+		mesh = "rbxassetid://128384201783847",
+		color = "rbxassetid://134654237463163",
 		center = Vector3.new(0, 0.0785, -0.11),
-		size = Vector3.new(1.11814, 1.1627, 1.22),
+		size = Vector3.new(1.07047, 1.1627, 1.22),
 	},
 	Blade = {
-		mesh = "rbxassetid://136788965796681",
-		color = "rbxassetid://102958074017712",
-		center = Vector3.new(-0.355, 0, -0.75302),
-		size = Vector3.new(1.01, 0.27858, 1.99396),
+		mesh = "rbxassetid://139554404052600",
+		color = "rbxassetid://110201826378233",
+		center = Vector3.new(-0.375, 0, -0.705),
+		size = Vector3.new(1.05, 0.3967, 2.09),
 	},
 	Spike = {
 		mesh = "rbxassetid://85927593680967",
-		color = "rbxassetid://73476525820240",
+		color = "rbxassetid://73132326861185",
 		center = Vector3.new(-0.26, 0, -0.45),
 		size = Vector3.new(0.72, 0.25889, 1.3),
 	},
@@ -705,9 +705,11 @@ local function updateTail(
 		end
 	end
 	-- bend limit, applied to a render copy of the chain only: each link past the
-	-- second joint is turned back toward the one before it, and the rest of the
-	-- tail turns rigidly with it. Doing this inside the solver fed the
-	-- correction back into the Verlet velocities and made the tails shake.
+	-- second joint is turned back toward the one before it, and the nodes after
+	-- it are pulled along behind (follow-the-leader), so the rest of the tail
+	-- keeps its coil instead of swinging out straight. Doing this inside the
+	-- solver fed the correction back into the Verlet velocities and made the
+	-- tails shake.
 	local rpos = tail.rpos
 	for i = 1, nodes do
 		rpos[i] = pos[i]
@@ -722,10 +724,14 @@ local function updateTail(
 			if c < COS_BEND then
 				local ax = u1:Cross(u2)
 				if ax.Magnitude > 1e-4 then
-					local rot = CFrame.fromAxisAngle(ax.Unit, MAX_BEND - math.acos(math.clamp(c, -1, 1)))
-					local pivot = rpos[i - 1]
-					for j = i, nodes do
-						rpos[j] = pivot + rot:VectorToWorldSpace(rpos[j] - pivot)
+					ax = ax.Unit
+					rpos[i] = rpos[i - 1] + (u1 * COS_BEND + ax:Cross(u1) * SIN_BEND) * m2
+					for j = i + 1, nodes do
+						local d = rpos[j] - rpos[j - 1]
+						local m = d.Magnitude
+						if m > 1e-4 then
+							rpos[j] = rpos[j - 1] + d * ((pos[j] - pos[j - 1]).Magnitude / m)
+						end
 					end
 				end
 			end
@@ -771,7 +777,7 @@ local function updateTail(
 		local w = W * widthAt(u)
 		-- the armour plate: a long sleeve with a raised centre ridge, long
 		-- enough to overlap the next one so only a narrow gap of core shows
-		putKit(seg.plate, P, B, T, Vector3.new(w, spacing * 0.96, w))
+		putKit(seg.plate, P, B, T, Vector3.new(w, spacing * 1.0, w))
 
 		-- a pair of chunky hooked talons out of the plate's flanks, each with
 		-- its own fixed size and angle so the rows never read as legs. A left

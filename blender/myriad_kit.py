@@ -119,8 +119,8 @@ def build_plate():
             neck = smooth((t - 0.8) / 0.2)                       # front necks in under the next rim
             r = 0.44
             r += 0.1 * rim - 0.035 * groove
-            r += 0.045 * math.sin(math.pi * min(1.0, max(0.0, (t - 0.15) / 0.7)))  # barrel belly
-            r -= 0.08 * neck
+            r += 0.012 * math.sin(math.pi * min(1.0, max(0.0, (t - 0.15) / 0.7)))  # near-straight sides
+            r -= 0.035 * neck
             r += 0.07 * ridge * (1 - neck)
             r += 0.09 * boss
             r += 0.12 * point
@@ -502,10 +502,10 @@ import os as _os
 plate = build_plate()
 BO = [tuple(float(a) for a in p.split(":")) for p in _os.environ.get("BO", "-0.15:0.36 1.0:0.42 1.0:-0.5 0.4:-1.6").split()]
 BI = [tuple(float(a) for a in p.split(":")) for p in _os.environ.get("BI", "-0.15:-0.4 0.3:-0.4 0.62:-0.8 0.4:-1.6").split()]
-CO = [tuple(float(a) for a in p.split(":")) for p in _os.environ.get("CO", "-0.15:0.24 0.32:0.25 0.62:0.04 0.74:-0.45 0.82:-1.05 0.86:-1.75").split()]
-CI = [tuple(float(a) for a in p.split(":")) for p in _os.environ.get("CI", "-0.15:-0.24 0.18:-0.24 0.38:-0.38 0.54:-0.76 0.7:-1.25 0.86:-1.75").split()]
+CO = [tuple(float(a) for a in p.split(":")) for p in _os.environ.get("CO", "-0.15:0.34 0.34:0.33 0.66:0.08 0.8:-0.45 0.88:-1.05 0.9:-1.75").split()]
+CI = [tuple(float(a) for a in p.split(":")) for p in _os.environ.get("CI", "-0.15:-0.34 0.16:-0.34 0.36:-0.46 0.54:-0.8 0.72:-1.27 0.9:-1.75").split()]
 # chunky talon: a thick root out of the plate, a hard bend, a tapering hook
-blade = build_crescent("MyriadBlade", CO, CI, float(_os.environ.get("BT", "0.28")), heel=2, S=48, C=12, spine=0.6, bevel=0.2)
+blade = build_crescent("MyriadBlade", CO, CI, float(_os.environ.get("BT", "0.4")), heel=2, S=48, C=12, spine=0.6, bevel=0.2)
 spike = build_crescent("MyriadSpike", [(-0.1, 0.2), (0.26, 0.2), (0.48, 0.02), (0.56, -0.35), (0.6, -0.75), (0.62, -1.1)],
                        [(-0.1, -0.2), (0.16, -0.2), (0.3, -0.32), (0.42, -0.6), (0.52, -0.86), (0.62, -1.1)], 0.26,
                        heel=2, S=40, C=12, spine=0.6, bevel=0.2)
@@ -538,7 +538,7 @@ TEX = {"MyriadPlate": 1024, "MyriadSpear": 1024, "MyriadBlade": 1024, "MyriadSpi
 
 
 def nodes_material(name, veins, streaks, shine=None, rough=(0.2, 0.45), tone=((0.022, 0.004, 0.02), (0.085, 0.016, 0.065)),
-                   hi=None):
+                   hi=None, grain_strength=0.35):
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     nt = m.node_tree
@@ -629,7 +629,7 @@ def nodes_material(name, veins, streaks, shine=None, rough=(0.2, 0.45), tone=((0
     Lk.new(rr.outputs["Result"], bsdf.inputs["Roughness"])
     grain = N.new("ShaderNodeTexNoise"); grain.inputs["Scale"].default_value = 40
     Lk.new(tc.outputs["Object"], grain.inputs["Vector"])
-    bump = N.new("ShaderNodeBump"); bump.inputs["Strength"].default_value = 0.35
+    bump = N.new("ShaderNodeBump"); bump.inputs["Strength"].default_value = grain_strength
     bump.inputs["Distance"].default_value = 0.02
     if height is not None:
         add = N.new("ShaderNodeMath"); add.operation = "ADD"
@@ -693,10 +693,11 @@ if BAKE:
                                       rough=(0.03, 0.09), tone=((0.014, 0.004, 0.014), (0.085, 0.02, 0.07)),
                                       hi=(0.52, 0.32, 0.48)),
         # near-black talons with a thin pale violet edge light
-        "MyriadBlade": nodes_material("BladeBake", veins=False, streaks=False, rough=(0.06, 0.16),
-                                      tone=((0.008, 0.002, 0.012), (0.03, 0.008, 0.042)), hi=(0.42, 0.3, 0.5)),
-        "MyriadSpike": nodes_material("SpikeBake", veins=False, streaks=False, rough=(0.06, 0.16),
-                                      tone=((0.008, 0.002, 0.012), (0.03, 0.008, 0.042)), hi=(0.42, 0.3, 0.5)),
+        # clean surface: almost no grain, even roughness, so highlights read as smooth hard lines
+        "MyriadBlade": nodes_material("BladeBake", veins=False, streaks=False, rough=(0.1, 0.12),
+                                      tone=((0.012, 0.003, 0.016), (0.02, 0.005, 0.028)), hi=(0.42, 0.3, 0.5), grain_strength=0.03),
+        "MyriadSpike": nodes_material("SpikeBake", veins=False, streaks=False, rough=(0.1, 0.12),
+                                      tone=((0.012, 0.003, 0.016), (0.02, 0.005, 0.028)), hi=(0.42, 0.3, 0.5), grain_strength=0.03),
     }
     for ob in (plate, blade, spike, spear):
         ob.data.materials.clear()

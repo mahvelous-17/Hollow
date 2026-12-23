@@ -487,3 +487,16 @@ After a hit the striking tail whipped back along the strike path, overshot its r
 Measured on the striking tail: the overshoot past rest went from about 3 studs to about 0.3; all four hits of the combo chain cleanly.
 
 The default Marrow tendrils had the same whip-back along the strike path, so they got the same recovery (`RECOVER_TIME` 0.4 s, `RECOVER_DAMP` 0.5, `RECOVER_HOLD` 0.06 s in `Tendrils.luau`). Checked with a full four-hit combo: no script errors, tendrils settle at rest.
+
+#### v6c: straighter segments, coil back, thicker blades
+
+- **Segments:** near-straight sides (belly 0.012, neck 0.035) so the tail reads as one armoured body, not a string of beads.
+- **Coil back:** the render-copy bend limit now turns only the offending link and pulls the following nodes along behind it (follow-the-leader). The v5d version rotated the whole rest of the tail rigidly, which unrolled the coils so the tails stuck out straight.
+- **Blades:** wider root and body (outline widened, thickness 0.4, was 0.28), clean surface (grain bump 0.03, even roughness) so the shine is smooth hard lines instead of speckle.
+- **Gaps:** plates now span the full node spacing (1.0, was 0.96); the necked front slides under the next rim.
+- Checked day, night, the gameplay camera and the combo: no script errors.
+
+![[kagune_myriad_v6c_front.jpg]]
+![[kagune_myriad_v6c_gameplay.jpg]]
+![[kagune_myriad_v6c_night.jpg]]
+![[kagune_myriad_v6c_hit3.jpg]]
