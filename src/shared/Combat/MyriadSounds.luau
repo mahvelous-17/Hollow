@@ -24,7 +24,7 @@ export type Layer = {
 	from: number?, -- seconds into the cue at which it starts
 	skip: number?, -- seconds of the clip to jump past
 	stop: number?, -- seconds it may play before it fades out
-	x: number?, -- studs to the right of the body it comes from
+	tail: string?, -- the arm it travels with: "R", "L" or "Low"; otherwise the body
 	detail: boolean?, -- too fine to hear from far away
 }
 
@@ -37,42 +37,42 @@ end
 M.Clips = {
 	-- air
 	whip = { take(9126229255, 0.086, 0.191, 0.52), take(9126229488, 0.113, 0.235, 0.6), take(9126229409, 0.154, 0.234, 0.52) },
-	sweep = { take(9120629728, 0.162, 0.394, 0.77) },
+	sweep = { take(9120629728, 0.162, 0.394, 0.77), take(9120629739, 0.397, 0.619, 0.39) },
 	push = { take(9120728815, 0.097, 0.12, 0.68), take(9120729007, 0.088, 0.139, 0.41), take(9120728883, 0.106, 0.122, 0.56), take(9120729339, 0.095, 0.111, 0.59) },
 	flick = { take(9120627691, 0.012, 0.079, 0.63), take(9120629501, 0.117, 0.192, 0.5) },
-	spin = { take(9125959352, 0.097, 0.293, 0.54) },
+	spin = { take(9125959352, 0.097, 0.293, 0.54), take(9125959472, 0.243, 0.493, 0.44) },
 	-- armour plates and bone
-	clack = { take(9113542363, 0.102, 0.156, 0.52), take(9113542208, 0.086, 0.138, 0.82), take(9113738454, 0.088, 0.105, 0.57) },
-	ripple = { take(9113542386, 0.104, 0.513, 0.53), take(9113538757, 0.046, 0.248, 0.43), take(9113540932, 0.103, 0.277, 0.51) },
-	crackle = { take(9113542694, 0.057, 0.701, 0.6) },
-	crack = { take(9113546532, 0.031, 0.046, 0.67), take(9113540587, 0.044, 0.098, 0.36) },
+	clack = { take(9113542363, 0.102, 0.156, 0.52), take(9113542208, 0.086, 0.138, 0.82), take(9113738454, 0.088, 0.105, 0.57), take(9113541546, 0.154, 0.188, 0.53), take(9113542098, 0.083, 0.084, 0.48), take(9113542109, 0.107, 0.11, 0.42) },
+	ripple = { take(9113542386, 0.104, 0.513, 0.53), take(9113538757, 0.046, 0.248, 0.43), take(9113540932, 0.103, 0.277, 0.51), take(9113542554, 0.04, 0.169, 0.52), take(9113542557, 0.046, 0.17, 0.59), take(9113544113, 0.091, 0.175, 0.49) },
+	crackle = { take(9113542694, 0.057, 0.701, 0.6), take(9113543052, 0.06, 0.497, 0.81) },
+	crack = { take(9113546532, 0.031, 0.046, 0.67), take(9113540587, 0.044, 0.098, 0.36), take(9113546474, 0.019, 0.12, 0.34) },
 	shell = { take(9120490790, 0.185, 0.19, 0.26) },
 	creak = { take(9125405369, 0.157, 0.875, 0.38), take(9125407481, 0.179, 0.753, 0.52) },
 	strain = { take(9125405388, 0.237, 1.041, 0.6) },
 	-- flesh
 	chop = { take(9116482367, 0.082, 0.096, 0.48), take(9116484222, 0.078, 0.083, 0.5), take(9116484665, 0.083, 0.108, 0.51), take(9116481543, 0.084, 0.092, 0.51) },
 	hack = { take(9116485127, 0.106, 0.169, 0.99), take(9116485130, 0.117, 0.19, 0.97) },
-	stab = { take(9125619646, 0.059, 0.079, 0.71), take(9113511790, 0.004, 0.01, 0.93) },
-	gut = { take(9113484620, 0.036, 0.043, 0.57) },
-	skull = { take(9113509723, 0.029, 0.03, 0.55) },
+	stab = { take(9125619646, 0.059, 0.079, 0.71), take(9113511790, 0.004, 0.01, 0.93), take(9125619589, 0.066, 0.067, 0.62), take(9125619609, 0.1, 0.101, 0.57) },
+	gut = { take(9113484620, 0.036, 0.043, 0.57), take(9113513536, 0.022, 0.054, 0.3) },
+	skull = { take(9113509723, 0.029, 0.03, 0.55), take(9113510005, 0.002, 0.004, 0.53), take(9113510003, 0.003, 0.006, 0.55), take(9113510153, 0.003, 0.005, 0.56) },
 	splat = { take(9114741337, 0.557, 0.591, 0.68), take(9114741339, 0.584, 0.64, 0.6) },
 	slime = { take(9119990452, 0.128, 0.165, 0.54), take(9119990528, 0.337, 0.394, 0.31) },
-	gurgle = { take(9113607285, 0.55, 0.586, 0.71) },
+	gurgle = { take(9113607285, 0.55, 0.586, 0.71), take(9113607683, 0.075, 0.128, 0.51) },
 	gristle = { take(9119560180, 0.2, 0.21, 0.32), take(9119559515, 0.405, 0.623, 0.31), take(9119558965, 0.077, 0.711, 0.26) },
 	-- road
-	rock = { take(9118613208, 0.105, 0.113, 0.74), take(9118612665, 0.103, 0.14, 0.77) },
+	rock = { take(9118613208, 0.105, 0.113, 0.74), take(9118612665, 0.103, 0.14, 0.77), take(9118612306, 0.105, 0.113, 0.77) },
 	grind = { take(9118617328, 0.073, 0.234, 0.97) },
-	dirt = { take(9118598469, 0.003, 0.005, 1) },
+	dirt = { take(9118598469, 0.003, 0.005, 1), take(9118598279, 0.003, 0.005, 0.92), take(9118598729, 0.004, 0.009, 1), take(9118597462, 0.008, 0.011, 0.72) },
 	rumble = { take(9114222038, 0.399, 1.179, 0.25) },
 	debris = { take(9125869505, 0.002, 0.401, 0.39), take(9125869797, 0.002, 0.019, 0.35) },
 } :: { [string]: { Take } }
 
--- One stab of Drumbeat, landing `at` seconds in, from the tail on side `x`.
-local function stab(at: number, x: number, vol: number, pitch: number): { Layer }
+-- One stab of Drumbeat, landing `at` seconds in.
+local function stab(at: number, tail: string, vol: number, pitch: number): { Layer }
 	return {
-		{ clip = "flick", vol = 0.34 * vol, pitch = { pitch, pitch * 1.08 }, peakAt = at - 0.03, stop = 0.08, x = x },
-		{ clip = "push", vol = 0.3 * vol, pitch = { 1.1, 1.2 }, peakAt = at - 0.02, x = x },
-		{ clip = "clack", vol = 0.16 * vol, pitch = { 0.9, 1.05 }, peakAt = at, x = x, detail = true },
+		{ clip = "flick", vol = 0.34 * vol, pitch = { pitch, pitch * 1.08 }, peakAt = at - 0.03, stop = 0.08, tail = tail },
+		{ clip = "push", vol = 0.3 * vol, pitch = { 1.1, 1.2 }, peakAt = at - 0.02, tail = tail },
+		{ clip = "clack", vol = 0.16 * vol, pitch = { 0.9, 1.05 }, peakAt = at, tail = tail, detail = true },
 	}
 end
 
@@ -90,25 +90,25 @@ end
 M.Moves = {
 	Shear = {
 		{ clip = "ripple", vol = 0.15, pitch = { 0.95, 1.1 }, from = 0, stop = 0.4, detail = true },
-		{ clip = "whip", vol = 0.2, pitch = { 1, 1.08 }, peakAt = 0.15, x = 5 },
-		{ clip = "whip", vol = 0.18, pitch = { 0.88, 0.96 }, peakAt = 0.18, x = -5 },
+		{ clip = "whip", vol = 0.2, pitch = { 1, 1.08 }, peakAt = 0.15, tail = "R" },
+		{ clip = "whip", vol = 0.18, pitch = { 0.88, 0.96 }, peakAt = 0.18, tail = "L" },
 		{ clip = "push", vol = 0.25, pitch = { 1, 1.1 }, peakAt = 0.16 },
 		-- the two blades scrape past each other
 		{ clip = "clack", vol = 0.24, pitch = { 0.8, 0.9 }, peakAt = 0.2 },
 	},
 	Undertow = {
 		{ clip = "ripple", vol = 0.13, pitch = { 0.85, 0.95 }, from = 0, stop = 0.4, detail = true },
-		{ clip = "sweep", vol = 0.42, pitch = { 1.25, 1.35 }, peakAt = 0.17, x = -3 },
+		{ clip = "sweep", vol = 0.42, pitch = { 1.25, 1.35 }, peakAt = 0.17, tail = "Low" },
 		-- the plates drag along the road
-		{ clip = "grind", vol = 0.2, pitch = { 0.85, 0.95 }, peakAt = 0.19, stop = 0.34 },
+		{ clip = "grind", vol = 0.2, pitch = { 0.85, 0.95 }, peakAt = 0.19, stop = 0.34, tail = "Low" },
 	},
-	Drumbeat = join({ stab(0.17, 4, 0.9, 1.1), stab(0.27, -4, 0.95, 1.02), stab(0.37, 0, 1.15, 0.9) }),
+	Drumbeat = join({ stab(0.17, "R", 0.9, 1.1), stab(0.27, "L", 0.95, 1.02), stab(0.37, "Low", 1.15, 0.9) }),
 	Auger = {
 		-- three tails twist tight...
-		{ clip = "creak", vol = 0.26, pitch = { 1.25, 1.35 }, from = 0.02, skip = 0.2, stop = 0.3, x = 3 },
-		{ clip = "crackle", vol = 0.24, pitch = { 1.3, 1.4 }, from = 0.04, stop = 0.34, x = 3 },
+		{ clip = "creak", vol = 0.26, pitch = { 1.25, 1.35 }, from = 0.02, skip = 0.2, stop = 0.3, tail = "R" },
+		{ clip = "crackle", vol = 0.24, pitch = { 1.3, 1.4 }, from = 0.04, stop = 0.34, tail = "R" },
 		-- ...and are driven through
-		{ clip = "sweep", vol = 0.42, pitch = { 0.92, 1 }, peakAt = 0.33 },
+		{ clip = "sweep", vol = 0.42, pitch = { 0.92, 1 }, peakAt = 0.33, tail = "R" },
 		{ clip = "push", vol = 0.42, pitch = { 0.75, 0.85 }, peakAt = 0.34 },
 		{ clip = "spin", vol = 0.25, pitch = { 1.3, 1.4 }, peakAt = 0.3, stop = 0.6 },
 		{ clip = "rock", vol = 0.42, pitch = { 0.9, 1 }, peakAt = 0.37, stop = 1.1 },
@@ -120,7 +120,7 @@ M.Moves = {
 		-- two tails punch through the road, then the third
 		{ clip = "dirt", vol = 0.5, pitch = { 0.7, 0.78 }, peakAt = 0.28 },
 		{ clip = "rock", vol = 0.36, pitch = { 1.15, 1.25 }, peakAt = 0.29, stop = 0.45 },
-		{ clip = "dirt", vol = 0.36, pitch = { 0.82, 0.9 }, peakAt = 0.32, x = 3 },
+		{ clip = "dirt", vol = 0.36, pitch = { 0.82, 0.9 }, peakAt = 0.32, tail = "Low" },
 	},
 	Carapace = {
 		{ clip = "push", vol = 0.25, pitch = { 1.1, 1.2 }, peakAt = 0.06 },
@@ -229,6 +229,35 @@ M.Grow = {
 		{ clip = "gut", vol = 0.32, pitch = { 0.7, 0.8 }, peakAt = 0.9 }, -- the back closes
 	},
 } :: { [string]: { Layer } }
+
+-- After a move, if no other follows: the plates fold back down.
+M.Settle = {
+	default = {
+		{ clip = "ripple", vol = 0.09, pitch = { 0.85, 1 }, from = 0, stop = 0.45, tail = "R", detail = true },
+		{ clip = "clack", vol = 0.06, pitch = { 0.85, 1 }, from = 0.12, tail = "L", detail = true },
+	},
+	-- the shell opening again when nothing hit it
+	Carapace = {
+		{ clip = "ripple", vol = 0.26, pitch = { 1, 1.12 }, from = 0, stop = 0.5 },
+		{ clip = "push", vol = 0.15, pitch = { 1, 1.1 }, peakAt = 0.12 },
+		{ clip = "clack", vol = 0.16, pitch = { 0.8, 0.9 }, from = 0.16, detail = true },
+	},
+} :: { [string]: { Layer } }
+
+-- On top of the hit that kills.
+M.Kill = {
+	{ clip = "crack", vol = 0.45, pitch = { 0.66, 0.74 }, from = 0.05, stop = 0.6 },
+	{ clip = "gristle", vol = 0.35, pitch = { 0.7, 0.8 }, from = 0.1, stop = 0.7 },
+	{ clip = "splat", vol = 0.3, pitch = { 0.72, 0.82 }, from = 0.16, stop = 1.2 },
+} :: { Layer }
+
+-- Standing still with the arms out: one of these every few seconds, barely there.
+M.Idle = {
+	{ { clip = "ripple", vol = 0.05, pitch = { 0.75, 0.95 }, from = 0, stop = 0.5, detail = true } },
+	{ { clip = "clack", vol = 0.045, pitch = { 0.8, 1 }, from = 0, detail = true } },
+	{ { clip = "creak", vol = 0.045, pitch = { 0.7, 0.8 }, from = 0, skip = 0.2, stop = 0.7, detail = true } },
+	{ { clip = "slime", vol = 0.05, pitch = { 0.65, 0.75 }, from = 0, stop = 0.7, detail = true } },
+} :: { { Layer } }
 
 --- When to start a layer, and where in its clip, so that it peaks (or starts) on
 --- time at this speed. A swing too short for the whole run-up joins it part way.

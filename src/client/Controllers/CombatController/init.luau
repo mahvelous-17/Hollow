@@ -299,7 +299,7 @@ local function playMove(attacker: Model, moveId: string, aim: Vector3, predicted
 		end
 	end)
 
-	local voiced = MyriadAudio.move(moveId, root, function()
+	local voiced = MyriadAudio.move(moveId, root, if move.guard then move.guard.to else move.endAt, function()
 		local hum = attacker:FindFirstChildOfClass("Humanoid")
 		return hum ~= nil and hum.Health > 0 and not Deps.isStunned(attacker)
 	end)
@@ -540,6 +540,9 @@ local function onHit(attacker: Model, victim: Model, moveId: string, damage: num
 	local mine = attacker == player.Character
 	local aimRoot = attacker and attacker:FindFirstChild("HumanoidRootPart") :: BasePart?
 	local aim = if aimRoot then flat(pos - aimRoot.Position) else Vector3.new(0, 0, -1)
+	if killed and attacker and isMyriad(attacker) then
+		MyriadAudio.kill(pos)
+	end
 
 	if mine then
 		local shown = predictedHits[victim]
@@ -646,11 +649,11 @@ function CombatController.init()
 		end
 	end
 	Fx.init(fxFolder, camera)
-	MyriadAudio.init()
+	MyriadAudio.init(Myriad.tip)
 	Tendrils.init(fxFolder, Fx.emerge)
 	Myriad.init(fxFolder, function(model, event, tail, pos, dir, quick)
 		Fx.grow(model, event, tail, pos, dir, quick)
-		MyriadAudio.grow(event, pos, quick)
+		MyriadAudio.grow(model, event, pos, quick)
 		if event == "swell" and not quick then
 			Poses.play(model, "Draw")
 		end
