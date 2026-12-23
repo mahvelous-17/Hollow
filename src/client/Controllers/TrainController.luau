@@ -28,6 +28,22 @@ local shakeAccum = 0
 
 local RUMBLE_RANGE = 75
 
+-- Server time, smoothed. GetServerTimeNow() is re-synced now and then and can step by a few
+-- milliseconds, which made the trains judder against the camera. Follow it with a slowly
+-- corrected offset from the local clock instead; snap only if it drifts by more than 0.25 s.
+local timeOffset: number? = nil
+local function smoothNow(): number
+	local raw = workspace:GetServerTimeNow()
+	local c = os.clock()
+	if timeOffset == nil or math.abs(raw - (c + timeOffset)) > 0.25 then
+		timeOffset = raw - c
+	else
+		timeOffset += (raw - (c + timeOffset)) * 0.01
+	end
+	return c + (timeOffset :: number)
+end
+TrainController.now = smoothNow
+
 local function prepare(model: Model)
 	-- lamps: car local -Z is the direction of travel, so the "End = -1" cab leads
 	for _, d in ipairs(model:GetDescendants()) do
@@ -101,7 +117,7 @@ end
 -- Local-only train (not seen by other players). passX/passIn time its front to reach x.
 function TrainController.spawnLocal(track: string, passX: number?, passIn: number?, speed: number?): Rail.Run
 	local sp = speed or Rail.SPEED
-	local now = workspace:GetServerTimeNow()
+	local now = smoothNow()
 	localId += 1
 	local t0 = now
 	if passX and passIn then
@@ -113,6 +129,7 @@ function TrainController.spawnLocal(track: string, passX: number?, passIn: numbe
 end
 
 local rattled: { [BasePart]: CFrame } = {}
+local rattleT = 0
 local function rattle(k: number, camPos: Vector3)
 	if k <= 0.02 then
 		for p, cf in pairs(rattled) do
@@ -125,16 +142,20 @@ local function rattle(k: number, camPos: Vector3)
 		if p:IsA("BasePart") and (p.Position - camPos).Magnitude < 40 then
 			local base = rattled[p] or p.CFrame
 			rattled[p] = base
-			local a = 0.035 * k
-			p.CFrame = base
-				* CFrame.new((math.random() - 0.5) * a, (math.random() - 0.5) * a, (math.random() - 0.5) * a)
-				* CFrame.Angles((math.random() - 0.5) * a * 0.6, (math.random() - 0.5) * a * 0.6, (math.random() - 0.5) * a * 0.6)
+			-- smooth high-frequency noise per part (seeded by position) instead of a new random pose each frame
+			local a = 0.03 * k
+			local seed = base.Position.X * 0.37 + base.Position.Z * 0.71
+			local function n(o: number): number
+				return math.noise(rattleT * 28, seed, o)
+			end
+			p.CFrame = base * CFrame.new(n(1) * a, n(2) * a * 0.5, n(3) * a) * CFrame.Angles(n(4) * a * 0.5, n(5) * a * 0.5, n(6) * a * 0.5)
 		end
 	end
 end
 
 local function step(dt: number)
-	local now = workspace:GetServerTimeNow()
+	local now = smoothNow()
+	rattleT += dt
 	local runs = Rail.scheduled(now)
 	for i = #extra, 1, -1 do
 		local r = extra[i]
@@ -187,10 +208,11 @@ local function step(dt: number)
 	TrainController.rumble = k
 	rattle(k, camPos)
 	-- gameplay camera shake (the wake-up cutscene shakes its own scripted camera instead)
+	-- short overlapping pulses add up to an even rumble (one long pulse every 0.15 s throbbed)
 	shakeAccum += dt
-	if camera and k > 0.05 and shakeAccum > 0.15 then
+	if camera and k > 0.05 and shakeAccum > 0.1 then
 		shakeAccum = 0
-		pcall(camera.shake, k * 1.8, 0.3) -- degrees of noise rotation (CameraController)
+		pcall(camera.shake, k * 1.1, 0.5) -- degrees of noise rotation (CameraController)
 	end
 end
 
@@ -216,7 +238,8 @@ function TrainController.start()
 			table.insert(extra, run)
 		end
 	end)
-	RunService.Heartbeat:Connect(step)
+	-- move the cars in the render step just before the camera, so train and camera agree every frame
+	RunService:BindToRenderStep("HollowTrains", Enum.RenderPriority.Camera.Value - 2, step)
 end
 
 return TrainController

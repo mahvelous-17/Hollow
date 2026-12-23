@@ -11,6 +11,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local SoundService = game:GetService("SoundService")
+local ContentProvider = game:GetService("ContentProvider")
 local TweenService = game:GetService("TweenService")
 
 local Net = require(ReplicatedStorage.Hollow.Net)
@@ -165,6 +166,50 @@ local function hideOtherUI(hide: boolean)
 	end
 end
 
+-- critically damped spring step (works for numbers and Vector3s): no overshoot, no stair-steps
+local function crit(x: any, v: any, goal: any, w: number, dt: number): (any, any)
+	local e = math.exp(-w * dt)
+	local d = x - goal
+	local k = (v + d * w) * dt
+	return goal + (d + k) * e, (v - k * w) * e
+end
+
+-- everything the first frame needs, so the fade-in doesn't hitch on streaming meshes and sounds
+local function preload(timeout: number)
+	local list: { Instance } = {}
+	local lab = workspace:FindFirstChild("_HeroLab")
+	local apt = lab and lab:FindFirstChild("Prologue")
+	apt = apt and apt:FindFirstChild("Apartment")
+	local unit = apt and apt:FindFirstChild("Unit302")
+	if unit then
+		table.insert(list, unit)
+	end
+	local props = ReplicatedStorage:FindFirstChild("HollowProps")
+	local train = props and props:FindFirstChild("Train")
+	if train then
+		table.insert(list, train)
+	end
+	for _, s in ipairs(SoundService:GetChildren()) do
+		if s:IsA("Sound") then
+			table.insert(list, s)
+		end
+	end
+	local done = false
+	task.spawn(function()
+		if not game:IsLoaded() then
+			game.Loaded:Wait()
+		end
+		pcall(function()
+			ContentProvider:PreloadAsync(list)
+		end)
+		done = true
+	end)
+	local t0 = os.clock()
+	while not done and os.clock() - t0 < timeout do
+		task.wait()
+	end
+end
+
 local function playWakeUp()
 	if playing then
 		return
@@ -190,70 +235,81 @@ local function playWakeUp()
 	hideOtherUI(true)
 	black.BackgroundTransparency = 0
 	clockLabel.Text = "02:45"
+	local fov0 = cam.FieldOfView
 
-	-- lying on the bed: looking at the ceiling, head turned slightly toward the window
+	-- Camera rig, driven once per rendered frame right after the engine camera step. The timeline
+	-- below only sets goals; springs carry the head between them, so nothing steps or snaps.
 	local eye = bed.Position + Vector3.new(0.4, 0.5, -0.4)
 	local up = eye + Vector3.new(0.35, 3, 0.5)
 	local towardWindow = look.Position
-	local lookTarget = up
-	local shakeAmp = 0
+	local rig = {
+		look = up, lookVel = Vector3.zero, lookGoal = up, lookW = 2.0,
+		amp = 0, ampVel = 0, ampGoal = 0,
+		fov = 62, fovGoal = 62, fovVel = 0,
+	}
 	local t0 = os.clock()
-	local conn = RunService.RenderStepped:Connect(function()
+	RunService:BindToRenderStep("HollowIntroCam", Enum.RenderPriority.Camera.Value + 10, function(dt: number)
+		dt = math.min(dt, 1 / 20) -- a long frame must not fling the springs
 		local t = os.clock() - t0
-		local breathe = math.sin(t * 1.4) * 0.04
+		rig.look, rig.lookVel = crit(rig.look, rig.lookVel, rig.lookGoal, rig.lookW, dt)
 		local rumble = Trains and Trains.rumble or 0
-		local amp = math.max(shakeAmp, rumble * 0.9)
-		local shake = Vector3.new(math.noise(t * 18, 1) * amp, math.noise(t * 18, 2) * amp, math.noise(t * 18, 3) * amp) * 0.12
-		cam.CFrame = CFrame.lookAt(eye + Vector3.new(0, breathe, 0) + shake, lookTarget + shake * 4)
+		rig.amp, rig.ampVel = crit(rig.amp, rig.ampVel, math.max(rig.ampGoal, rumble * 0.9), 6, dt)
+		rig.fov, rig.fovVel = crit(rig.fov, rig.fovVel, rig.fovGoal, 1.5, dt)
+		-- breathing: a slow rise and fall with a little pitch
+		local breath = math.sin(t * 1.3)
+		local pos = eye + Vector3.new(0, breath * 0.045, 0)
+		-- shake as rotation from layered low-frequency noise (smooth, not per-frame random)
+		local a = rig.amp
+		local pitch = (math.noise(t * 6.5, 1.3) + math.noise(t * 17, 7.1) * 0.3) * a + breath * 0.25
+		local yaw = (math.noise(t * 6.5, 4.7) + math.noise(t * 17, 2.9) * 0.3) * a
+		local roll = math.noise(t * 4, 9.2) * a * 0.5
+		cam.CFrame = CFrame.lookAt(pos, rig.look) * CFrame.Angles(math.rad(pitch), math.rad(yaw), math.rad(roll))
+		cam.FieldOfView = rig.fov
 	end)
-	local function lookAt(target: Vector3, dur: number)
-		local from = lookTarget
-		local s = os.clock()
-		task.spawn(function()
-			while os.clock() - s < dur do
-				local a = (os.clock() - s) / dur
-				a = a * a * (3 - 2 * a)
-				lookTarget = from:Lerp(target, a)
-				task.wait()
-			end
-			lookTarget = target
-		end)
+	local function lookAt(target: Vector3, speed: number)
+		rig.lookGoal = target
+		rig.lookW = speed
 	end
 
-	-- 0s: black, rain, the clock
+	-- 0s: black, rain, the clock (the scene loads behind it)
 	fade(clockLabel, "TextTransparency", 0, 1.2)
-	task.wait(2.4)
+	local tClock = os.clock()
+	preload(6)
+	task.wait(math.max(0, 2.4 - (os.clock() - tClock)))
 	fade(clockLabel, "TextTransparency", 1, 1.0)
-	-- 3s: eyes open (two slow blinks)
+	-- eyes open: two slow blinks
 	fade(black, "BackgroundTransparency", 0.35, 1.2)
 	task.wait(1.3)
-	fade(black, "BackgroundTransparency", 0.9, 0.25)
-	task.wait(0.35)
-	fade(black, "BackgroundTransparency", 0.1, 0.2)
+	fade(black, "BackgroundTransparency", 0.9, 0.3)
+	task.wait(0.45)
+	fade(black, "BackgroundTransparency", 0.15, 0.22)
 	task.wait(0.4)
 	fade(black, "BackgroundTransparency", 1, 1.6)
-	-- the train: front passes the apartment (x ~48) about 6.5 s from now on the near track
+	-- the train: front passes the apartment about 6.5 s from now on the near track
 	if Trains and Trains.spawnLocal then
 		Trains.spawnLocal("S", 30, 6.5)
 	end
-	task.wait(3.5)
-	lookAt(towardWindow, 2.5) -- the light pulls the eyes to the window
-	task.wait(6.5)
-	-- 14s: it's gone. Back to the ceiling. Quiet.
-	lookAt(up, 3)
+	task.wait(3.2)
+	lookAt(towardWindow, 1.4) -- the light pulls the eyes to the window
+	rig.fovGoal = 58
+	task.wait(6.8)
+	-- it's gone. Back to the ceiling. Quiet.
+	lookAt(up, 1.2)
+	rig.fovGoal = 62
 	task.wait(3.2)
 	-- the hunger
-	shakeAmp = 0.35
+	rig.ampGoal = 0.6
 	if Hunger and Hunger.growl then
 		Hunger.growl(1)
 	else
 		oneShot(Sounds.StomachGrowl, 1)
 	end
-	lookAt(eye + Vector3.new(1.2, -0.6, -2.5), 1.2) -- glance down at the stomach
-	task.wait(0.8)
-	shakeAmp = 0
+	lookAt(eye + Vector3.new(1.2, -0.6, -2.5), 3.2) -- glance down at the stomach
+	task.wait(0.9)
+	rig.ampGoal = 0
 	IntroController.say("...", 1.2)
 	task.wait(1.6)
+	lookAt(up + Vector3.new(0.6, 0, 0.4), 1.6)
 	IntroController.say("Hungry.", 2.4)
 	task.wait(3)
 	if Hunger and Hunger.growl then
@@ -261,10 +317,11 @@ local function playWakeUp()
 	end
 	IntroController.say("When did I last eat?", 2.6)
 	task.wait(2.8)
-	-- sit up and hand control back
-	fade(black, "BackgroundTransparency", 0, 0.5)
-	task.wait(0.6)
-	conn:Disconnect()
+	-- sit up: the eyes close for a moment and open on the player
+	fade(black, "BackgroundTransparency", 0, 0.35)
+	task.wait(0.4)
+	RunService:UnbindFromRenderStep("HollowIntroCam")
+	cam.FieldOfView = fov0
 	setCharacterHidden(false)
 	hideOtherUI(false)
 	cam.CameraType = Enum.CameraType.Custom
@@ -272,7 +329,8 @@ local function playWakeUp()
 		Camera.setScripted(false)
 	end
 	Net.event("Prologue", "IntroDone"):FireServer()
-	fade(black, "BackgroundTransparency", 1, 0.8)
+	task.wait(0.15) -- one camera update behind the black, so the first visible frame is settled
+	fade(black, "BackgroundTransparency", 1, 0.7)
 	IntroController.setObjective("Find something to eat")
 	playing = false
 end
