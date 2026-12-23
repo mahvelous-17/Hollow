@@ -82,7 +82,7 @@ There is no Rojo server running on the shared machine yet, so Studio is updated 
 - If you install Rojo later: `rojo serve` with the `default.project.json` at the repo root. It only maps the three Hollow folders and ignores everything else (`$ignoreUnknownInstances`), so the city, props and other people's work are never touched.
 
 ## Movement feel (current numbers, see Config)
-- `Controllers.CharacterController` owns speed and heading: Jog 13, sprint 24 studs/s, with acceleration, braking and turn rates, so runs curve and turning back plants first. API: `dodged`, `isSprinting()`, `isDodging()`, `face(direction, seconds)`.
+- `Controllers.CharacterController` owns speed and heading: Jog 12, sprint 20 studs/s, with acceleration, braking and turn rates, so runs curve and turning back plants first. API: `dodged`, `isSprinting()`, `isDodging()`, `face(direction, seconds)`.
 - Sprint drains 14/s, regen 28/s after 0.9 s (1.6 s if you ran dry). Running dry stops the sprint until stamina reaches 35 and you press sprint again.
 - Roll: 22 stamina, 12.5 studs in 0.72 s, i-frames 0.43 s. With no direction held it is a backstep (14 stamina, 6.5 studs, i-frames 0.24 s). No air dodge.
 - Camera: centred behind the character, mouse always turns the view, drifts behind you slowly, FOV 66 -> 71 while sprinting. The cursor frees itself when a menu or button shows.
