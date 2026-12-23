@@ -5,7 +5,8 @@ An open-world Tokyo ghoul game for Roblox.
 ## Repo layout
 | Folder | What it is |
 | --- | --- |
-| `src/` | Luau scripts that build and dress the prototype city in Roblox Studio |
+| `src/shared`, `src/server`, `src/client` | Game runtime (player state, movement, camera, HUD). See [docs/FOUNDATION.md](docs/FOUNDATION.md) |
+| `src/*.lua` | Luau scripts that build and dress the prototype city in Roblox Studio |
 | `blender/` | Blender Python scripts for the modular building kits, plus exported `.glb` kits and previews in `out/` |
 | `assets/` | Textures, such as the night skybox |
 | `vault/` | Shared Obsidian vault (notes, research, screenshots) |
