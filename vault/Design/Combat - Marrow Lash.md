@@ -594,7 +594,7 @@ Myriad no longer borrows the Marrow moves. G switches form, and the HUD and touc
 | M1, hit 1 | Shear | The two upper tails close from both sides like scissors | 7 |
 | M1, hit 2 | Undertow | The low tail hooks the legs and drags the target up to 4 studs from you | 7 |
 | M1, hit 3 | Drumbeat | Three stabs, one tail after another | 3 + 3 + 4 |
-| M1, hit 4 | Millstone | A full spin with every tail out; hits all around and knocks away | 14 |
+| M1, hit 4 | Auger | The three tails twist into one drill over the right shoulder and ram straight ahead; launches and knocks away | 14 |
 | E / Y | Burrow (8 s) | The tails dive into the road and come up as a closing jaw under the first target within 32 studs, or 18 studs ahead if there is none | 14, launches |
 | R / L2 | Carapace (10 s) | The tails wrap the body for about 1 s. A hit in that time does 20% damage and no stun, and the shell bursts open on everyone within about 10 studs | 10 on the burst |
 
@@ -611,9 +611,22 @@ Checked in Studio with one player against office workers: damage of every move, 
 Moves, controls and damage are unchanged.
 
 - **First use:** the armour showed up plain white until its textures loaded. The kit now loads early, and its base colour is dark plum (`KIT_TINT`), so an unloaded part no longer flashes.
-- **Trails:** Drumbeat's trails start with the stab instead of the wind-up. Millstone uses thinner trails so the ring stays red instead of burning out to white.
+- **Trails:** Drumbeat's trails start with the stab instead of the wind-up.
 - **Carapace burst:** a ring of road slabs lifts around the player (`Fx.burst`), so its reach is visible.
 - **Burrow at night:** the warning glow is dimmer after dark, because it turned the whole street pink.
 - **Cooldowns under lag:** if the server refuses a Burrow, Carapace or Skewer, its button no longer shows a cooldown that isn't running.
 
 Also checked in Studio: every move at night or by day with about 0.25 s round-trip lag, the gamepad buttons, being hit by an NPC using the M1 chain and Burrow, and stepping off a Burrow (it misses). Not checked: a second real player, touch buttons, and forcing a refused move to see the cooldown clear.
+
+#### Auger replaces the spin finisher (Dec 23)
+
+![[kagune_myriad_auger.jpg]]
+
+The fourth M1 was Millstone, a full-body spin (still in the two moveset pictures above). Aaron didn't like it, so Auger took its place.
+
+- **Same:** 14 damage, stun, knockback and the moment it hits.
+- **Different:** it only hits in front (9 wide, 16 long). Millstone hit all around, so the chain no longer clears people behind you.
+- **Tuning:** `braid` on the move sets when the tails wind up and how many turns. `BRAID_RADIUS` and `BRAID_FROM` in `Myriad.luau` set how thick the drill is and where it starts. It starts over the right shoulder because a drill from the chest was hidden behind the player's own body.
+- **Effects:** the road splits along the drill's path (`Fx.wake`).
+
+Checked in Studio with one player: the whole chain hits, someone standing at the side is not hit, and the tails return to rest without a bounce.

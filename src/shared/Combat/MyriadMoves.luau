@@ -8,7 +8,7 @@
 	    Shear      the two upper tails close from both sides like scissors
 	    Undertow   the low tail hooks the legs and drags the target a step closer
 	    Drumbeat   three stabs, one tail after another
-	    Millstone  the whole body spins once with every tail out: hits all around
+	    Auger      all three tails twist into one drill and ram straight ahead
 	  E  Burrow    the tails dive into the ground and come up as a closing jaw
 	               under the nearest target ahead. The cracks show where; step off.
 	  R  Carapace  the tails wrap round the body. A hit in that window does a fifth
@@ -119,32 +119,33 @@ M.Moves = {
 		sound = { swing = "swing", swingAt = 0.1, hit = "hit" },
 	} :: Move,
 
-	Millstone = {
-		id = "Millstone",
+	Auger = {
+		id = "Auger",
 		hitAt = 0.36,
 		settleAt = 0.5,
-		cancelAt = 0.76,
-		endAt = 0.92,
+		cancelAt = 0.7,
+		endAt = 0.86,
 		damage = 14,
 		stun = 1.1,
 		knockback = 58,
 		lift = 26,
 		heavy = true,
 		level = 3,
-		hitbox = box(22, 8, 22, 0, 0, 0),
+		hitbox = box(9, 8, 16, 0, 0, -8),
 		hitstop = 0.16,
 		shake = 0.55,
-		lunge = 6,
+		lunge = 18,
 		moveSpeed = 0.15,
-		-- body and tails turn together, so each tail only has to stay stretched out
-		spin = { from = 0.16, to = 0.56, turns = 1 },
+		-- the tails wind round one line while it cocks back over the right shoulder,
+		-- and are one drill by the time it drives forward
+		braid = { from = 0.06, to = 0.26, turns = 1 },
 		tendrils = {
-			R = { at(0, 5, 3, -3), at(0.16, 7.5, 2.4, 3), at(0.3, 10.5, 1, -3), at(0.5, 10, 0.8, -3.6) },
-			L = { at(0, -5, 3, -3), at(0.16, -7.5, 2.8, 4), at(0.3, -10, 1.8, 4.6), at(0.5, -9.6, 1.6, 4.6) },
+			R = { at(0, 5.8, 4.2, -4.5), at(0.12, 5, 6, 2.5), at(0.21, 3.6, 5.4, 4.6), at(0.29, 2.2, 3, -5.5), at(0.36, 0, 0.9, -12), at(0.44, 0, 0.8, -13) },
+			L = { at(0, -4.6, 3.4, -6), at(0.12, 0.5, 6.4, 1.5), at(0.21, 3.6, 5.4, 4.6), at(0.29, 2.2, 3, -5.5), at(0.36, 0, 0.9, -12), at(0.44, 0, 0.8, -13) },
 		},
-		low = { at(0, 0, -1, -8), at(0.16, -3, -1.6, -7), at(0.3, -3.6, -1.6, -10), at(0.5, -3.6, -1.6, -9.6) },
-		smears = { { side = "R", from = 0.16, to = 0.58 }, { side = "L", from = 0.16, to = 0.58 }, { side = "Low", from = 0.16, to = 0.58 } },
-		sound = { swing = "swingHeavy", swingAt = 0.2, hit = "slam" },
+		low = { at(0, 0, -0.4, -11), at(0.12, 6, 1.5, -2), at(0.21, 3.6, 5.4, 4.6), at(0.29, 2.2, 3, -5.5), at(0.36, 0, 0.9, -12), at(0.44, 0, 0.8, -13) },
+		smears = {}, -- the drill itself is the picture
+		sound = { swing = "swingHeavy", swingAt = 0.22, hit = "slam" },
 	} :: Move,
 
 	Burrow = {
@@ -231,17 +232,6 @@ M.Moves = {
 	} :: Move,
 } :: { [string]: Move }
 
-M.CHAIN = { "Shear", "Undertow", "Drumbeat", "Millstone" }
-
---- How far the body has turned (radians) at time lt of a spinning move. Eases in
---- and out, and a full turn ends exactly where it started.
-function M.spinAt(move: Move, lt: number): number
-	local s = move.spin
-	if not s then
-		return 0
-	end
-	local x = math.clamp((lt - s.from) / (s.to - s.from), 0, 1)
-	return (x * x * (3 - 2 * x)) * s.turns * 2 * math.pi
-end
+M.CHAIN = { "Shear", "Undertow", "Drumbeat", "Auger" }
 
 return M

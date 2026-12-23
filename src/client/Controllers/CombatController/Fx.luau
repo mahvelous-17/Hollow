@@ -1709,6 +1709,21 @@ function Fx.furrow(from: Vector3, spot: Vector3, delay: number)
 	Debris:AddItem(glow, delay + 0.6)
 end
 
+--- Auger: two rows of road pushed up and apart along the line it drives down.
+function Fx.wake(pos: Vector3, aim: Vector3)
+	local dir = (aim * Vector3.new(1, 0, 1)).Unit
+	local right = dir:Cross(Vector3.yAxis)
+	for i = 1, 5 do
+		task.delay((i - 1) * 0.014, function()
+			for _, s in { 1, -1 } do
+				local at = pos + dir * (3.5 + 2.1 * i + 0.5 * s) + right * s * (1.5 + 0.25 * i)
+				local facing = (right * s + dir * (math.random() - 0.5)).Unit -- never a straight kerb
+				groundSlab(at, facing, Vector3.new(1.3 + 0.5 * math.random(), 0.5, 1.7), math.rad(20 + 5 * i), 0.35, 0.06, 0.4)
+			end
+		end)
+	end
+end
+
 --- The shell bursting open: slabs of road thrown up in a ring as wide as the hit.
 function Fx.burst(pos: Vector3)
 	for i = 1, 12 do

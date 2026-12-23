@@ -19,7 +19,6 @@
 
 local RunService = game:GetService("RunService")
 
-local MyriadMoves = require(script.Parent:WaitForChild("MyriadMoves"))
 
 export type Key = { t: number, ease: string?, joints: { [string]: { number } } }
 
@@ -426,33 +425,31 @@ local bristle: { Key } = {
 	{ t = 0.28, ease = "linear", joints = openJoints },
 	{ t = 0.6, joints = {} },
 }
--- the body follows the same turn as the tails, sampled finely enough to blend
-local millstone: { Key } = { { t = 0, joints = {} } }
-do
-	local move = MyriadMoves.Moves.Millstone
-	local spin = move.spin :: { from: number, to: number, turns: number }
-	for i = 0, 16 do
-		local t = spin.from + (spin.to - spin.from) * i / 16
-		local crouch = math.sin(math.pi * i / 16)
-		millstone[i + 2] = {
-			t = t,
-			ease = if i == 0 then "inout" else "linear",
-			joints = {
-				Root = { 0, math.deg(MyriadMoves.spinAt(move, t)), 0, 0, -0.45 - 0.45 * crouch, 0 },
-				Waist = { -10 - 12 * crouch, 0, 0 }, Neck = { 10, 0, 0 },
-				RightShoulder = { 0, 0, 40 + 40 * crouch }, LeftShoulder = { 0, 0, -40 - 40 * crouch },
-				RightHip = { 30, 0, 0 }, RightKnee = { -52, 0, 0 }, LeftHip = { -4, 0, 0 }, LeftKnee = { -40, 0, 0 },
-			},
-		}
-	end
-	table.insert(millstone, { t = move.endAt, joints = {} })
-end
+local auger: { Key } = {
+	{ t = 0, joints = {} },
+	{ t = 0.2, joints = {
+		Root = { 8, -24, 0, 0, -0.55, 0.5 }, Waist = { 14, -34, 0 }, Neck = { -8, 52, 0 },
+		RightShoulder = { -30, 0, 55 }, LeftShoulder = { 60, 0, -15 }, LeftElbow = { 40, 0, 0 },
+		RightHip = { -14, 0, 0 }, RightKnee = { -40, 0, 0 }, LeftHip = { 38, 0, 0 }, LeftKnee = { -50, 0, 0 },
+	} },
+	{ t = 0.35, ease = "out", joints = {
+		Root = { -16, 14, 0, 0, -0.95, -0.6 }, Waist = { -32, 20, 0 }, Neck = { 36, -30, 0 },
+		RightShoulder = { 70, 0, 15 }, LeftShoulder = { -50, 0, -35 }, RightElbow = { 15, 0, 0 },
+		RightHip = { 62, 0, 0 }, RightKnee = { -76, 0, 0 }, LeftHip = { -30, 0, 0 }, LeftKnee = { -26, 0, 0 },
+	} },
+	{ t = 0.54, ease = "linear", joints = {
+		Root = { -17, 14, 0, 0, -1, -0.7 }, Waist = { -33, 20, 0 }, Neck = { 37, -30, 0 },
+		RightShoulder = { 68, 0, 17 }, LeftShoulder = { -48, 0, -37 }, RightElbow = { 15, 0, 0 },
+		RightHip = { 63, 0, 0 }, RightKnee = { -77, 0, 0 }, LeftHip = { -30, 0, 0 }, LeftKnee = { -27, 0, 0 },
+	} },
+	{ t = 0.86, joints = {} },
+}
 
 local DATA: { [string]: { Key } } = {
 	Shear = shear,
 	Undertow = undertow,
 	Drumbeat = drumbeat,
-	Millstone = millstone,
+	Auger = auger,
 	Burrow = burrow,
 	Carapace = carapace,
 	Bristle = bristle,

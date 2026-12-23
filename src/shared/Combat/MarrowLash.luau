@@ -48,7 +48,7 @@ export type Move = {
 	level: number?, -- feedback size 1..3
 	cooldown: number?,
 	harmless: boolean?, -- never hits
-	spin: { from: number, to: number, turns: number }?, -- the body turns with the tails
+	braid: { from: number, to: number, turns: number }?, -- the tails wind round one line
 	burrow: { lockAt: number, seek: { size: Vector3, offset: CFrame }, reach: number }?,
 	guard: { from: number, to: number }?, -- hits taken in this window are blocked
 	wrap: boolean?, -- the tails coil round the body

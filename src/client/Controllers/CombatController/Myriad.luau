@@ -56,7 +56,6 @@ local Workspace = game:GetService("Workspace")
 local Shared = ReplicatedStorage:WaitForChild("Hollow"):WaitForChild("Combat")
 local Kits = require(Shared:WaitForChild("Kits"))
 local MarrowLash = require(Shared:WaitForChild("MarrowLash"))
-local MyriadMoves = require(Shared:WaitForChild("MyriadMoves"))
 local Tendrils = require(script.Parent:WaitForChild("Tendrils"))
 
 local Myriad = {}
@@ -85,6 +84,8 @@ local WHIP_DELAY = 0.03 -- the middle of the tail trails the tip by this much
 local RECOVER_HOLD, RECOVER_HOLD_HEAVY = 0.09, 0.2 -- from contact to the start of the return
 local RECOVER_TIME, RECOVER_TIME_HEAVY = 0.5, 0.65 -- the return itself, per link
 local RECOVER_STAGGER = 0.1 -- the spear starts back this much later than the root
+local BRAID_RADIUS = 2.64 * KAGUNE_SIZE -- Auger: how far each tail sits from the middle of the drill
+local BRAID_FROM = Vector3.new(5, 5, 0.5) -- where that line starts: over the right shoulder, in the player's view
 local ROLL_RATE = 14 -- how fast a plate's back settles to its aligned direction
 
 -- blade ripple: a slow retrograde wave, one master phase per rig
@@ -665,10 +666,27 @@ local function strikePose(def: TailDef, path: { MarrowLash.Waypoint }, move: Mar
 	-- the tail draws a loop rather than doubling over itself
 	local behind = math.max(tip.Z - anchor.Z, 0)
 	local c2 = (anchor + def.c2 + Vector3.new(0, behind * 0.3, behind * 1.3)):Lerp(anchor:Lerp(late, 0.66) + Vector3.yAxis, lunge)
+	local braid = move.braid
+	local wound, drill, phase, axis, axisLen = 0, 0, 0, CFrame.identity, 0
+	if braid then
+		wound = smooth((lt - braid.from) / (braid.to - braid.from))
+		drill = 0.4 * smooth((lt - braid.to) / 0.3) -- keeps boring in through the hit
+		phase = math.rad(if def.side == "R" then 90 elseif def.side == "L" then 210 else 330)
+		axis = CFrame.lookAt(BRAID_FROM, tip)
+		axisLen = (tip - BRAID_FROM).Magnitude
+	end
 	curvePts[1] = anchor
 	local total = 0
 	for k = 1, CURVE_STEPS do
 		local p = bezier(anchor, c1, c2, tip, k / CURVE_STEPS)
+		if braid then
+			-- wound round the line to the shared point: apart at the wound, tightest at the tip
+			local u = k / CURVE_STEPS
+			local a = phase + (braid.turns * u + drill) * wound * 2 * math.pi
+			local r = BRAID_RADIUS * (1 - 0.85 * u)
+			local on = axis * Vector3.new(math.cos(a) * r, math.sin(a) * r, -u * axisLen)
+			p = p:Lerp(on, wound * smooth((u - 0.12) / 0.3))
+		end
 		total += (p - curvePts[k]).Magnitude
 		curvePts[k + 1] = p
 		curveAt[k + 1] = total
@@ -882,7 +900,6 @@ local function updateTail(
 	local lt, blendIn = 0, 0
 	local hold, recover = RECOVER_HOLD, RECOVER_TIME
 	local path = if strike then pathFor(def, strike.move) else nil
-	-- a spinning move turns the tails with the body (the pose turns the body itself)
 	local frame = root.CFrame
 	if strike and (path or strike.move.wrap) then
 		local move = strike.move
@@ -891,7 +908,6 @@ local function updateTail(
 		if move.heavy then
 			hold, recover = RECOVER_HOLD_HEAVY, RECOVER_TIME_HEAVY
 		end
-		frame *= CFrame.Angles(0, MyriadMoves.spinAt(move, lt), 0)
 		local from = frame:PointToObjectSpace(anchor)
 		if path then
 			strikePose(def, path, move, lt, from, links)

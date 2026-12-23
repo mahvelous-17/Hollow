@@ -242,8 +242,7 @@ local function playMyriadExtras(attacker: Model, root: BasePart?, move: MarrowLa
 	for _, smear in move.smears or {} do
 		task.delay(smear.from, function()
 			if attacker.Parent then
-				-- three heavy trails on one ring would burn out to white
-				Fx.swoosh(attacker, smear.side, Myriad.tip :: any, smear.to - smear.from, move.heavy and not move.spin)
+				Fx.swoosh(attacker, smear.side, Myriad.tip :: any, smear.to - smear.from, move.heavy)
 			end
 		end)
 	end
@@ -257,13 +256,20 @@ local function playMyriadExtras(attacker: Model, root: BasePart?, move: MarrowLa
 			task.delay(more.at, predictHit, attacker, move, aim)
 		end
 	end
-	if move.spin or move.id == "Bristle" then
+	if move.braid then
+		task.delay(move.hitAt - 0.04, function()
+			if root and root.Parent then
+				Fx.wake(root.Position, aim) -- the road splits along its path
+				Fx.shockRing(root.Position + aim * 8, aim, 1.5, 7, 0.18)
+				Fx.shockRing(root.Position + aim * 13, aim, 1, 5, 0.22)
+			end
+		end)
+	end
+	if move.id == "Bristle" then
 		task.delay(move.hitAt, function()
 			if root and root.Parent then
 				Fx.slam(root.Position - Vector3.new(0, 2.5, 0), true) -- dust off the road
-				if move.id == "Bristle" then
-					Fx.burst(root.Position) -- shows its reach
-				end
+				Fx.burst(root.Position) -- shows its reach
 			end
 		end)
 	end
@@ -343,7 +349,7 @@ local function playMove(attacker: Model, moveId: string, aim: Vector3, predicted
 			return
 		end
 		-- the smear flares at the contact frame, hit or miss
-		Fx.boostSwoosh(attacker, if move.spin then 0.4 elseif move.heavy then 1.3 else 0.9)
+		Fx.boostSwoosh(attacker, if move.heavy then 1.3 else 0.9)
 		if move.heavy and not move.smears then
 			local slamPos = (CFrame.lookAt(root.Position, root.Position + aim) * CFrame.new(0, -2.5, -8)).Position
 			Fx.slam(slamPos)
