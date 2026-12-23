@@ -62,6 +62,8 @@ type Rig = {
 local Locomotion = {}
 --- Local player only: true while locked on, for the ready stance.
 Locomotion.ready = false
+--- Called for each step of the local player: how hard (0 to 1) and which side (1 right, -1 left).
+Locomotion.onStep = nil :: ((weight: number, side: number) -> ())?
 
 local rigs: { [Model]: Rig } = {}
 local JOINTS = {
@@ -269,8 +271,8 @@ end
 -- at ground speed; everything between is a smooth curve through the rows.
 type Row = { number }
 local WALK: { Row } = { { 0.3, -0.3, 0.17, -34 }, { 0.58, 0.1, 0.12, -8 }, { 0.84, 0.42, 0.08, 12 } }
-local JOG: { Row } = { { 0.29, -0.67, 0.48, -82 }, { 0.55, -0.12, 0.45, -44 }, { 0.82, 0.42, 0.18, 2 } }
-local SPRINT: { Row } = { { 0.27, -0.7, 0.66, -98 }, { 0.54, 0, 0.6, -48 }, { 0.82, 0.62, 0.27, 0 } }
+local JOG: { Row } = { { 0.29, -0.78, 0.5, -84 }, { 0.55, -0.1, 0.48, -46 }, { 0.82, 0.55, 0.24, 0 } }
+local SPRINT: { Row } = { { 0.3, -0.7, 0.66, -100 }, { 0.56, -0.1, 0.54, -50 }, { 0.82, 0.8, 0.3, -4 } }
 
 local keys: { Row } = { { 0, 0, 0, 0 }, { 0, 0, 0, 0 }, { 0, 0, 0, 0 }, { 0, 0, 0, 0 }, { 1, 0, 0, 0 } }
 local function curve(s: number, c: number, first: number, last: number): number
@@ -328,6 +330,48 @@ local function wanted(rig: Rig): boolean
 		end
 	end
 	return true
+end
+
+-- One step: scuff and thud, dust when sprinting, and a nudge for the local camera.
+local SCUFFS = { 9118598469, 9118598279, 9118598729, 9118597462 } -- Pro Sound Effects, free on the Creator Store
+local function stepSound(rig: Rig): Sound
+	local pick = math.random(#SCUFFS)
+	local found = rig.root:FindFirstChild("HollowStep" .. pick)
+	if found then
+		return found :: Sound
+	end
+	for i, id in SCUFFS do
+		local s = Instance.new("Sound")
+		s.Name = "HollowStep" .. i
+		s.SoundId = "rbxassetid://" .. id
+		s.RollOffMode = Enum.RollOffMode.InverseTapered
+		s.RollOffMinDistance = 8
+		s.RollOffMaxDistance = 90
+		local dull = Instance.new("EqualizerSoundEffect")
+		dull.HighGain, dull.MidGain, dull.LowGain = -16, -5, 5
+		dull.Parent = s
+		s.Parent = rig.root
+	end
+	return rig.root:FindFirstChild("HollowStep" .. pick) :: Sound
+end
+local function footfall(rig: Rig, leg: Leg, speed: number, sprint: number)
+	local stock = rig.root:FindFirstChild("Running")
+	if stock and stock:IsA("Sound") then
+		stock.Volume = 0 -- the stock loop ignores the feet
+	end
+	local weight = clamp(speed / 24, 0.2, 1)
+	local s = stepSound(rig)
+	s.Volume = 0.1 + 0.3 * weight
+	s.PlaybackSpeed = mix(0.95, 0.72, weight) * (0.94 + math.random() * 0.12)
+	s.TimePosition = 0
+	s:Play()
+	if sprint > 0.4 then
+		local at = rig.root.CFrame * Vector3.new(leg.rest.X, -rig.stand, 0)
+		Locomotion.puff(at, 2)
+	end
+	if rig.model == Players.LocalPlayer.Character and Locomotion.onStep then
+		Locomotion.onStep(weight, leg.side)
+	end
 end
 
 local out: { [string]: CFrame } = {}
@@ -398,19 +442,28 @@ local function animate(rig: Rig, dt: number, now: number)
 
 	-- ---- stride: cadence rises with speed, and a foot is down only as long as the leg can reach
 	local turning = smooth((math.abs(rig.yawRate) - 1.2) / 3) * (1 - moving) -- small steps while turning on the spot
-	local cadence = (0.9 + 0.052 * speed) * math.max(moving, turning * 0.9) -- strides per second
+	-- long strides: a slow, heavy beat reads as power, a quick one as scurrying
+	local cadence = (0.94 + 0.031 * speed) * math.max(moving, turning * 0.9) -- strides per second
 	rig.phase = (rig.phase + cadence * dt) % 1
 	local phase = rig.phase
+	-- a foot lands when its half of the cycle wraps round
+	if grounded and moving > 0.6 and dt < 0.05 then
+		for _, leg in rig.legs do
+			if (phase + leg.phase) % 1 < cadence * dt then
+				footfall(rig, leg, speed, sprint)
+			end
+		end
+	end
 	local ahead = clamp(-dir.Z, 0, 1) -- 1 running forward, 0 for sidesteps and backpedalling
 	local gallop = run * ahead
 	-- a runner lands almost under the body and pushes off far behind it
-	local reach = L * mix(0.4, mix(0.27, 0.32, sprint), gallop) * mix(1, 0.75, math.abs(dir.X))
-	local push = L * mix(0.42, mix(0.56, 0.64, sprint), gallop) * mix(1, 0.75, math.abs(dir.X))
-	local duty = if cadence > 0.1 then clamp((reach + push) * cadence / math.max(speed, 0.1), 0.17, 0.62) else 0.62
+	local reach = L * mix(0.4, mix(0.34, 0.42, sprint), gallop) * mix(1, 0.75, math.abs(dir.X))
+	local push = L * mix(0.42, mix(0.66, 0.8, sprint), gallop) * mix(1, 0.75, math.abs(dir.X))
+	local duty = if cadence > 0.1 then clamp((reach + push) * cadence / math.max(speed, 0.1), 0.15, 0.62) else 0.62
 	local span = if cadence > 0.1 then math.min(speed * duty / cadence / (reach + push), 1.12) else 0
 	reach *= span
 	push *= span
-	local heelUp = mix(0.09, mix(0.17, 0.21, sprint), gallop) * L -- ankle height at toe-off
+	local heelUp = mix(0.09, mix(0.2, 0.27, sprint), gallop) * L -- ankle height at toe-off
 	local toePitch = mix(-26, mix(-46, -54, sprint), gallop)
 	for i = 1, 3 do
 		local row = keys[i + 1]
@@ -465,7 +518,7 @@ local function animate(rig: Rig, dt: number, now: number)
 	gaitWeights[1] = 1 - run
 	gaitWeights[2] = run * (1 - sprint)
 	gaitWeights[3] = run * sprint
-	local offset = Motion.sample(moved, GAITS, gaitWeights, phase + 0.05, 1.08 + 0.16 * wander)
+	local offset = Motion.sample(moved, GAITS, gaitWeights, phase + 0.05, mix(1.4, 1.2, sprint) + 0.2 * wander)
 	local restOffset = Motion.sample(rested, REST, restWeights, now / 5.6 + rig.seed, 1)
 	for name, cf in moved do
 		moved[name] = rested[name]:Lerp(cf, moving)
@@ -473,7 +526,7 @@ local function animate(rig: Rig, dt: number, now: number)
 	offset = restOffset:Lerp(offset, moving)
 	local human = (1 - air) * mix(1 - 0.8 * guard, ahead, moving)
 	local force = deg(-kick * 0.4, 0, leanS * 0.6)
-	local humanPelvis = rig.pelvis0 + Vector3.new(offset.X * L, offset.Y * L + dip + rig.drop, offset.Z * L)
+	local humanPelvis = rig.pelvis0 + Vector3.new(offset.X * L, (offset.Y - bob * gallop * mix(0.05, 0.075, sprint)) * L + dip + rig.drop, offset.Z * L)
 	humanPelvis *= force * moved.Root
 	pelvis = pelvis:Lerp(humanPelvis, human)
 

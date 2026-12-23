@@ -465,6 +465,7 @@ function CharacterController.start()
 		tapAt = nil
 	end)
 
+	Locomotion.onStep = CameraController.footfall
 	Locomotion.start()
 	player.CharacterAdded:Connect(bindCharacter)
 	if player.Character then

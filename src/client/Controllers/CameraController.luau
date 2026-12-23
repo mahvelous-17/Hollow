@@ -70,6 +70,13 @@ function CameraController.punchFov(delta: number, duration: number)
 	table.insert(punches, { a = delta, t = 0, d = math.max(duration, 0.01) })
 end
 
+local bob, bobVel, tilt, tiltVel = 0, 0, 0, 0
+--- The view sinks and tips a touch under each step.
+function CameraController.footfall(weight: number, side: number)
+	bobVel -= 1.5 * weight * weight
+	tiltVel += side * 3.2 * weight * weight
+end
+
 -- ------------------------------------------------------------------ lock-on
 local function alive(t: Target): boolean
 	return t.model.Parent ~= nil and t.root.Parent ~= nil and t.hum.Health > 0
@@ -349,6 +356,12 @@ local function after(dt: number)
 	end
 	roll += (math.rad(-0.8) * turn - roll) * (1 - math.exp(-4 * dt))
 
+	local h = math.min(dt, 0.05)
+	bobVel += (-190 * bob - 17 * bobVel) * h
+	bob += bobVel * h
+	tiltVel += (-120 * tilt - 13 * tiltVel) * h
+	tilt += tiltVel * h
+
 	-- shake (decaying noise)
 	local shakeRot = Vector3.zero
 	local clock = os.clock()
@@ -367,9 +380,9 @@ local function after(dt: number)
 		end
 	end
 
-	local final = CFrame.new(position)
+	local final = CFrame.new(position + Vector3.new(0, if firstPerson then 0 else bob, 0))
 		* clean.Rotation
-		* CFrame.Angles(math.rad(shakeRot.X), math.rad(shakeRot.Y), roll + math.rad(shakeRot.Z))
+		* CFrame.Angles(math.rad(shakeRot.X), math.rad(shakeRot.Y), roll + math.rad(shakeRot.Z + tilt))
 	cam.CFrame = final
 	undo = clean:ToObjectSpace(final)
 end
