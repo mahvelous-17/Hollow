@@ -31,9 +31,11 @@ Aaron wants animations made in Blender. The jog, sprint and backpedal now are: 1
 ## Shiftlock
 Aaron had the automatic target lock-on removed on 23 December 2026 and asked for a normal shiftlock with our own icon. The character faces wherever the camera looks and the view sits over the right shoulder. Sprint only works forward; sideways and backward stay at a jog. It survives a respawn. It is on Left Ctrl because Shift is sprint and roll.
 
-The icon is a hunter's eye with hooked lids and a red slit, drawn in code (`ShiftlockIcon.luau`). It opens when shiftlock comes on, and hides while a menu is open or Left Alt frees the cursor.
+The icon is a hunter's eye with a red slit pupil inside a broken ring of four talons, drawn in code (`ShiftlockIcon`). Aaron found the first version (a bare eye) too big and too basic, so this one is about 40% smaller. It opens when shiftlock comes on, and hides while a menu is open or Left Alt frees the cursor.
 
-![[86_shiftlock_icon.jpg]]
+It reacts to every hit you land, on the same frame as the hit effect: the talons fly out in a spin, flash red and close again, and the pupil goes wide. A finisher adds a white ring and a kill adds a red one. Quick hits in a row make it grow a little. A blocked hit only makes the eye flinch, with no red. A miss does nothing.
+
+![[87_shiftlock_icon_hits.jpg]]
 
 ## Controls
 | Key | Action |
