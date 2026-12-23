@@ -2,17 +2,13 @@
 --[[
 	Procedural full-body movement animation for player characters (client only).
 
-	Layers, bottom to top: recorded human motion (Motion) for the whole body; feet corrected so they
-	lock to the ground; springs that make the chest and arms trail the hips; then rolls,
-	air and guard poses.
-
-	Why feet are procedural: Roblox's stock walk and run play at a fixed stride, so feet slide and the body
+	Why procedural: Roblox's stock walk and run play at a fixed stride, so feet slide and the body
 	never reacts. Here the feet are placed first. A planted foot moves back at exactly the ground
 	speed, a two-bone solver bends hip and knee to reach it, and the body leans with the real
 	acceleration and turn rate. No animation uploads are needed, and it fits any R15 avatar.
 
-	Config.Movement.Gait picks what is shown. "Roblox" (now): the player's own animations, with lean and
-	trailing chest and arms added by overStock; only dodges use the poses below. "Mocap": all of it.
+	Aaron likes the idle: leave everything that shows while standing still as it is. The run is keyed
+	in STRIDES (the foot's path) and shaped in animate by `gallop`: 1 running forward, 0 otherwise.
 
 	Runs from Poses.before (PreSimulation, after the Animator), so attack poses stack on top.
 	Every client animates every player from replicated motion plus the Dodge* attributes.
@@ -25,10 +21,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Hollow = ReplicatedStorage:WaitForChild("Hollow")
 local Config = require(Hollow:WaitForChild("Config"))
-local Motion = require(script.Parent:WaitForChild("Motion"))
 
 local DODGES = Config.Dodges
-local STOCK = Config.Movement.Gait == "Roblox"
 local VIEW_RANGE = 140 -- studs from the camera; further away the stock animation is fine
 local TAU = math.pi * 2
 local ID = CFrame.identity
@@ -43,7 +37,6 @@ type Leg = {
 	rest: Vector3, -- ankle at rest, root space
 	ground: number, -- smoothed ground height under the foot, relative to flat
 	normal: Vector3,
-	slide: Vector3, last: Vector3?, -- keeps a planted foot still while a recording plays
 }
 type Rig = {
 	model: Model, root: BasePart, hum: Humanoid,
@@ -57,20 +50,17 @@ type Rig = {
 	phase: number, vel: Vector3, acc: Vector3, yaw: number, yawRate: number,
 	air: number, fallSpeed: number, grounded: boolean,
 	dip: number, dipVel: number, drop: number,
-	bendF: number, bendFVel: number, bendS: number, bendSVel: number, -- the chest trailing the hips
-	seed: number,
-	guard: number, weight: number,
+	guard: number, weight: number, hipYaw: number,
+	bend: number, bendVel: number, bendS: number, bendSVel: number, -- the chest trailing the hips
 	dodge: { kind: string, start: number }?,
 	conns: { RBXScriptConnection },
-	base: { [string]: CFrame }, wrote: { [string]: CFrame }, -- the stock animation's pose, and what we made of it
-	cover: number, kick: number, side: number, lean: number, -- how much a dodge hides the stock pose; forces on it
 }
 
 local Locomotion = {}
 --- Local player only: true while locked on, for the ready stance.
 Locomotion.ready = false
---- Called for each step of the local player: how hard (0 to 1) and which side (1 right, -1 left).
-Locomotion.onStep = nil :: ((weight: number, side: number) -> ())?
+--- Called for each step the local player takes: weight 0..1, side 1 right or -1 left.
+Locomotion.onStep = nil :: ((number, number) -> ())?
 
 local rigs: { [Model]: Rig } = {}
 local JOINTS = {
@@ -138,7 +128,6 @@ local function build(model: Model): Rig?
 			rest = (shin * ankle.c0).Position,
 			ground = 0,
 			normal = Vector3.yAxis,
-			slide = Vector3.zero, last = nil,
 		}
 	end
 	local params = RaycastParams.new()
@@ -155,9 +144,9 @@ local function build(model: Model): Rig?
 		pelvis0 = pelvis0, params = params,
 		phase = 0, vel = Vector3.zero, acc = Vector3.zero, yaw = yaw, yawRate = 0,
 		air = 0, fallSpeed = 0, grounded = true,
-		dip = 0, dipVel = 0, drop = 0,
-		bendF = 0, bendFVel = 0, bendS = 0, bendSVel = 0, seed = math.random() * 100, guard = 0, weight = 0,
-		dodge = nil, conns = {}, base = {}, wrote = {}, cover = 0, kick = 0, side = 0, lean = 0,
+		dip = 0, dipVel = 0, drop = 0, guard = 0, weight = 0, hipYaw = 0,
+		bend = 0, bendVel = 0, bendS = 0, bendSVel = 0,
+		dodge = nil, conns = {},
 	}
 end
 
@@ -273,30 +262,6 @@ local function solveLeg(out: { [string]: CFrame }, side: string, leg: Leg, pelvi
 	out[side .. "Ankle"] = (shin * leg.ankle.r0):Inverse() * foot * leg.ankle.r1
 end
 
--- The foot's path through the air, one row per moment of the swing:
--- time, forward (leg lengths), height (leg lengths), foot pitch (degrees, negative = heel up).
--- The first and last rows are filled in from the stance so the foot leaves and meets the ground
--- at ground speed; everything between is a smooth curve through the rows.
-type Row = { number }
-local WALK: { Row } = { { 0.3, -0.3, 0.17, -34 }, { 0.58, 0.1, 0.12, -8 }, { 0.84, 0.42, 0.08, 12 } }
-local JOG: { Row } = { { 0.29, -0.78, 0.5, -84 }, { 0.55, -0.1, 0.48, -46 }, { 0.82, 0.55, 0.24, 0 } }
-local SPRINT: { Row } = { { 0.3, -0.7, 0.66, -100 }, { 0.56, -0.1, 0.54, -50 }, { 0.82, 0.8, 0.3, -4 } }
-
-local keys: { Row } = { { 0, 0, 0, 0 }, { 0, 0, 0, 0 }, { 0, 0, 0, 0 }, { 0, 0, 0, 0 }, { 1, 0, 0, 0 } }
-local function curve(s: number, c: number, first: number, last: number): number
-	local i = 1
-	while i < 4 and s > keys[i + 1][1] do
-		i += 1
-	end
-	local a, b = keys[i], keys[i + 1]
-	local h = b[1] - a[1]
-	local ta = if i == 1 then first else (b[c] - keys[i - 1][c]) / (b[1] - keys[i - 1][1])
-	local tb = if i == 4 then last else (keys[i + 2][c] - a[c]) / (keys[i + 2][1] - a[1])
-	local t = clamp((s - a[1]) / h, 0, 1)
-	local t2, t3 = t * t, t * t * t
-	return (2 * t3 - 3 * t2 + 1) * a[c] + (t3 - 2 * t2 + t) * h * ta + (3 * t2 - 2 * t3) * b[c] + (t3 - t2) * h * tb
-end
-
 -- the tucked body for a roll, blended in per joint
 local TUCK: { [string]: CFrame } = {
 	Waist = deg(-48, 0, 0), Neck = deg(-52, 0, 0),
@@ -382,10 +347,32 @@ local function footfall(rig: Rig, leg: Leg, speed: number, sprint: number)
 	end
 end
 
+-- The foot's path through the air while running, one row per moment of the swing:
+-- time, forward (leg lengths), height (leg lengths), foot pitch (degrees, negative = heel up).
+-- The heel folds up behind, passes under the hip, then the knee drives and the foot reaches out.
+-- The first and last rows are filled in from the stance, so the foot leaves and meets the ground at
+-- ground speed.
+type Row = { number }
+local STRIDES: { [string]: { Row } } = {
+	Jog = { { 0.27, -0.58, 0.42, -72 }, { 0.52, -0.14, 0.38, -48 }, { 0.78, 0.38, 0.2, -4 } },
+	Sprint = { { 0.25, -0.66, 0.56, -96 }, { 0.5, -0.2, 0.52, -66 }, { 0.76, 0.42, 0.34, -10 } },
+}
+local keys: { Row } = { { 0, 0, 0, 0 }, { 0, 0, 0, 0 }, { 0, 0, 0, 0 }, { 0, 0, 0, 0 }, { 1, 0, 0, 0 } }
+local function curve(s: number, c: number, first: number, last: number): number
+	local i = 1
+	while i < 4 and s > keys[i + 1][1] do
+		i += 1
+	end
+	local a, b = keys[i], keys[i + 1]
+	local h = b[1] - a[1]
+	local ta = if i == 1 then first else (b[c] - keys[i - 1][c]) / (b[1] - keys[i - 1][1])
+	local tb = if i == 4 then last else (keys[i + 2][c] - a[c]) / (keys[i + 2][1] - a[1])
+	local t = clamp((s - a[1]) / h, 0, 1)
+	local t2, t3 = t * t, t * t * t
+	return (2 * t3 - 3 * t2 + 1) * a[c] + (t3 - 2 * t2 + t) * h * ta + (3 * t2 - 2 * t3) * b[c] + (t3 - t2) * h * tb
+end
+
 local out: { [string]: CFrame } = {}
-local moved: Motion.Pose, rested: Motion.Pose = {}, {}
-local GAITS, REST = { Motion.Walk, Motion.Run, Motion.Dash }, { Motion.Idle }
-local gaitWeights, restWeights = { 0, 0, 0 }, { 1 }
 
 local function animate(rig: Rig, dt: number, now: number)
 	local root = rig.root
@@ -415,7 +402,7 @@ local function animate(rig: Rig, dt: number, now: number)
 	local speed = vel.Magnitude
 	local moving = smooth((speed - 0.3) / 2.2)
 	local run = smooth((speed - 5) / 6)
-	local sprint = smooth((speed - 13) / 6)
+	local sprint = smooth((speed - 14) / 6)
 	local dir = if speed > 0.2 then vel / speed else Vector3.new(0, 0, -1)
 
 	-- ---- landing
@@ -450,58 +437,60 @@ local function animate(rig: Rig, dt: number, now: number)
 
 	-- ---- stride: cadence rises with speed, and a foot is down only as long as the leg can reach
 	local turning = smooth((math.abs(rig.yawRate) - 1.2) / 3) * (1 - moving) -- small steps while turning on the spot
-	-- the pace the recorded people ran at, quickening gently with speed
-	local cadence = (0.75 + 0.0625 * speed) * math.max(moving, turning * 0.9) -- strides per second
+	local ahead = clamp(-dir.Z, 0, 1)
+	local gallop = run * ahead
+	local cadence = mix(0.85 + 0.052 * speed, 0.9 + 0.041 * speed, gallop) * math.max(moving, turning * 0.9) -- strides per second
+	local last = rig.phase
 	rig.phase = (rig.phase + cadence * dt) % 1
 	local phase = rig.phase
 	-- a foot lands when its half of the cycle wraps round
-	if not STOCK and grounded and moving > 0.6 and dt < 0.05 then
+	if grounded and moving > 0.6 and dt < 0.05 then
 		for _, leg in rig.legs do
-			if (phase + leg.phase) % 1 < cadence * dt then
+			if (phase + leg.phase) % 1 < (last + leg.phase) % 1 then
 				footfall(rig, leg, speed, sprint)
 			end
 		end
 	end
-	local ahead = clamp(-dir.Z, 0, 1) -- 1 running forward, 0 for sidesteps and backpedalling
-	local gallop = run * ahead
 	-- a runner lands almost under the body and pushes off far behind it
-	local reach = L * mix(0.4, mix(0.34, 0.42, sprint), gallop) * mix(1, 0.75, math.abs(dir.X))
-	local push = L * mix(0.42, mix(0.66, 0.8, sprint), gallop) * mix(1, 0.75, math.abs(dir.X))
-	local duty = if cadence > 0.1 then clamp((reach + push) * cadence / math.max(speed, 0.1), 0.15, 0.62) else 0.62
-	local span = if cadence > 0.1 then math.min(speed * duty / cadence / (reach + push), 1.12) else 0
+	local narrow = mix(1, 0.72, math.abs(dir.X)) -- shorter sidesteps
+	local reach = L * mix(mix(0.42, 0.62, sprint) * narrow, mix(0.3, 0.36, sprint), gallop)
+	local push = L * mix(mix(0.42, 0.62, sprint) * narrow, mix(0.56, 0.66, sprint), gallop)
+	local duty = if cadence > 0.1 then clamp((reach + push) * cadence / math.max(speed, 0.1), 0.16, 0.62) else 0.62
+	local span = if cadence > 0.1 then math.min(speed * duty / cadence / (reach + push), 1.15) else 0
 	reach *= span
 	push *= span
-	local heelUp = mix(0.09, mix(0.2, 0.27, sprint), gallop) * L -- ankle height at toe-off
-	local toePitch = mix(-26, mix(-46, -54, sprint), gallop)
+	local lift = L * (0.07 + 0.2 * run + 0.17 * sprint)
+	local heelUp = mix(0.13 * (0.4 + 0.6 * run), mix(0.17, 0.22, sprint), gallop) * L -- ankle height at toe-off
+	local toePitch = mix(-38 * (0.5 + 0.5 * run), mix(-46, -56, sprint), gallop)
 	for i = 1, 3 do
-		local row = keys[i + 1]
+		local row, jog, dash = keys[i + 1], STRIDES.Jog[i], STRIDES.Sprint[i]
 		for c = 1, 4 do
-			row[c] = mix(WALK[i][c], mix(JOG[i][c], SPRINT[i][c], sprint), gallop)
+			row[c] = mix(jog[c], dash[c], sprint)
 		end
-		row[2] *= L * math.min(span, 1)
-		row[3] *= L * mix(1, 1.6, run * (1 - ahead))
+		row[2] *= L
+		row[3] *= L
 	end
 	keys[1][2], keys[1][3], keys[1][4] = -push, heelUp, toePitch
-	keys[5][2], keys[5][3], keys[5][4] = reach, 0, mix(10, 3, gallop)
-	local drag = -math.min(speed * (1 - duty) / math.max(cadence, 0.1), 3 * L) -- ground speed per swing
+	keys[5][2], keys[5][3], keys[5][4] = reach, 0, 6
+	local drag = -math.min(speed * (1 - duty) / math.max(cadence, 0.1), 2.2 * L) -- ground speed per swing
 
 	-- ---- pelvis
 	local bob = cos(2 * TAU * (phase - duty / 2)) -- 1 when a leg is under the body
 	local swing = cos(TAU * phase) -- 1 when the right leg is in front
-	local y = -L * (0.025 + 0.035 * run + 0.015 * sprint + 0.05 * guard * (1 - run))
-	y += moving * mix(0.022, -0.05 - 0.01 * sprint, run) * L * bob
+	local y = -L * (0.025 + mix(0.05 * run + 0.03 * sprint, 0.02 + 0.01 * sprint, gallop) + 0.05 * guard * (1 - run))
+	y += moving * mix(0.022, mix(-0.05, mix(-0.055, -0.07, sprint), ahead), run) * L * bob
 	local forward = clamp(-acc.Z, -75, 75)
 	local kick = forward * (if forward > 0 then 0.17 else 0.24) + 4 * guard - dip / L * 40 -- reaction to forces
-	local leanF = 9 * gallop + 11 * sprint * ahead + kick
+	local leanF = mix(2.5 * run + 9 * sprint, 11 + 13 * sprint, gallop) + kick
 	local leanS = clamp(rig.yawRate * speed * 0.16, -15, 15) - clamp(acc.X, -60, 60) * 0.09
 	leanF *= 1 - air * 0.6
 	leanS *= 1 - air
-	-- The chest hangs on a soft spring behind the hips, so starts, stops, turns and landings ripple up
-	-- the body and settle instead of every part arriving on the same frame.
+	-- The chest hangs on a soft spring behind the hips, so starts, stops and turns ripple up the body
+	-- and settle instead of every part arriving on the same frame.
 	for _ = 1, steps do
-		rig.bendFVel += (120 * (kick - rig.bendF) - 13 * rig.bendFVel) * h
-		rig.bendF += rig.bendFVel * h
-		rig.bendSVel += (120 * (leanS - rig.bendS) - 13 * rig.bendSVel) * h
+		rig.bendVel += (130 * (kick - rig.bend) - 14 * rig.bendVel) * h
+		rig.bend += rig.bendVel * h
+		rig.bendSVel += (130 * (leanS - rig.bendS) - 14 * rig.bendSVel) * h
 		rig.bendS += rig.bendSVel * h
 	end
 	-- hips turn toward the travel direction while the chest keeps facing ahead
@@ -509,42 +498,24 @@ local function animate(rig: Rig, dt: number, now: number)
 	if dir.Z > 0.25 then
 		travel = -travel -- walking backwards the hips open the other way
 	end
-	local hipYaw = clamp(math.deg(travel), -65, 65) * 0.55 * moving
+	-- eased, because the side flips when a runner turns back on themselves
+	rig.hipYaw = mix(rig.hipYaw, clamp(math.deg(travel), -65, 65) * 0.55 * moving, 1 - exp(-13 * dt))
+	local hipYaw = rig.hipYaw
 
 	local breath = sin(now * 1.75)
 	local sway = sin(now * 0.62) * (1 - moving) * (1 - guard * 0.5)
-	local pelvisSwing = swing * (4 + 2 * run + 2 * sprint) * moving
+	-- running, the hips drive the leading leg forward and the shoulders wind up against them
+	local pelvisSwing = swing * mix(4 + 5 * run, 7 + 4 * sprint, gallop) * moving
+	local over = cos(TAU * (phase - duty / 2)) -- 1 when the body is above the right foot, -1 the left
+	local stepRoll = mix(sin(TAU * phase) * 2.2, over * (3 + sprint), gallop) * moving -- the free hip drops
+	local shift = over * 0.035 * L * gallop -- over the standing foot
 
 	rig.drop = mix(rig.drop, clamp(math.min(rig.legs[1].ground, rig.legs[2].ground), -0.45 * L, 0), 1 - exp(-12 * dt))
 	local pelvis = rig.pelvis0
 		+ Vector3.new(sway * 0.05 * L, y + dip + rig.drop * (1 - air) + breath * 0.008, 0)
+	pelvis += Vector3.new(shift, 0, 0)
 	pelvis *= CFrame.Angles(0, rad(hipYaw + pelvisSwing), 0)
-		* deg(-leanF * 0.45, 0, leanS * 0.6 + sway * 1.6 + sin(TAU * phase) * mix(2.2, 1.2, run) * moving)
-
-	-- ---- human motion: clips blended by speed and played on the same stride phase as the feet
-	local wander = math.noise(now * 0.55, rig.seed) -- no two strides are quite the same
-	gaitWeights[1] = 1 - run
-	gaitWeights[2] = run * (1 - sprint)
-	gaitWeights[3] = run * sprint
-	-- Faster than the recording: hurry the planted foot and hang longer in the air, then lengthen the
-	-- stride for whatever is left.
-	local need = speed / math.max(cadence * mix(1.97, mix(3.4, 3.47, sprint), run) * L, 0.1)
-	local hurry = clamp(need / 1.1 - 1, 0, 0.35) * run
-	local footScale = clamp(need / (1 + hurry), 0.4, 1.3)
-	local motionPhase = phase + 0.06 + hurry * (sin(2 * TAU * (phase - 0.14)) + sin(2 * TAU * 0.14)) / (2 * TAU)
-	local offset = Motion.sample(moved, GAITS, gaitWeights, motionPhase, 1 + 0.12 * wander)
-	local restOffset = Motion.sample(rested, REST, restWeights, now / 5.6 + rig.seed, 1)
-	for name, cf in moved do
-		moved[name] = (rested[name] or ID):Lerp(cf, moving)
-	end
-	offset = restOffset:Lerp(offset, moving)
-	local human = (1 - air) * mix(1 - 0.8 * guard, ahead, moving)
-	local force = deg(-kick * 0.4, 0, leanS * 0.6)
-	local humanPelvis = rig.pelvis0 + Vector3.new(offset.X * L, offset.Y * L + dip + rig.drop, offset.Z * L)
-	humanPelvis *= force * moved.Root
-	pelvis = pelvis:Lerp(humanPelvis, human)
-
-	local legW = human * moving -- how much of the recorded legs to use
+		* deg(-leanF * 0.45, 0, leanS * 0.6 + sway * 1.6 + stepRoll)
 
 	-- ---- dodge progress
 	local dodge = rig.dodge
@@ -571,14 +542,20 @@ local function animate(rig: Rig, dt: number, now: number)
 		if p < duty then
 			local u = p / duty
 			along = mix(reach, -push, u)
-			local heel = clamp((u - 0.4) / 0.6, 0, 1) ^ 1.8 -- roll onto the toes before leaving the ground
-			pitch = mix(keys[5][4] * (1 - smooth(u / 0.3)), toePitch, heel)
+			-- roll onto the toes before leaving the ground
+			local heel = mix(smooth((u - 0.55) / 0.45), clamp((u - 0.35) / 0.65, 0, 1) ^ 1.8, gallop)
+			pitch = mix(mix(10, 6, gallop) * (1 - smooth(u / 0.25)), toePitch, heel)
 			raise = heel * heelUp
 		else
 			local s = (p - duty) / (1 - duty)
-			along = curve(s, 2, drag, drag)
-			raise = math.max(curve(s, 3, L * mix(0.4, 1.3, gallop), -L * 0.25), 0)
-			pitch = curve(s, 4, -120 * gallop, 0)
+			along = mix(-push, reach, 0.5 - 0.5 * cos(math.pi * s))
+			raise = sin(math.pi * s ^ 0.82) * lift + (1 - smooth(s / 0.4)) * heelUp
+			pitch = mix(toePitch, 10, smooth(s))
+			if gallop > 0 then
+				along = mix(along, curve(s, 2, drag, drag), gallop)
+				raise = mix(raise, math.max(curve(s, 3, L * 1.2, -L * 0.5), 0), gallop)
+				pitch = mix(pitch, curve(s, 4, -130, 0), gallop)
+			end
 		end
 		-- walking backwards or sideways the foot stays flatter
 		pitch *= clamp(-dir.Z, 0.15, 1)
@@ -589,31 +566,9 @@ local function animate(rig: Rig, dt: number, now: number)
 		local rest = leg.rest
 		local stance = (1 - moving) * (1 - 0.35 * turning)
 		-- idle: feet a little apart, one slightly ahead; ready stance: wider and staggered
-		local x = rest.X * mix(1.12, 0.94, moving) + leg.side * 0.1 * guard * stance * L
+		local x = rest.X * mix(1.12, mix(0.9, mix(0.62, 0.8, gallop), run), moving) + leg.side * 0.1 * guard * stance * L
 		local z = rest.Z - leg.side * stance * L * mix(0.04, -0.2, guard)
 		local target = Vector3.new(x, rest.Y + raise, z) + dir * along * moving
-
-		local footRot, kneeRot = ID, ID
-		if legW > 0.001 then
-			local thigh = pelvis * leg.hip.c0 * moved[side .. "Hip"] * leg.hip.c1:Inverse()
-			local shin = thigh * leg.knee.c0 * moved[side .. "Knee"] * leg.knee.c1:Inverse()
-			local at = (shin * leg.ankle.c0).Position - up * rig.drop
-			kneeRot = thigh.Rotation
-			footRot = shin.Rotation * moved[side .. "Ankle"]
-			local spot = Vector3.new(at.X, math.max(at.Y, rest.Y), at.Z * footScale)
-			local last = leg.last
-			if last and at.Y < rest.Y + 0.14 * L and spot.Z > last.Z then
-				-- planted: go back exactly as fast as the ground, whatever the recording does
-				local slide = leg.slide - vel * dt - (spot - last) * Vector3.new(1, 0, 1)
-				leg.slide = if slide.Magnitude > 0.45 * L then slide.Unit * 0.45 * L else slide
-			else
-				leg.slide *= exp(-12 * dt)
-			end
-			leg.last = spot
-			target = target:Lerp(spot + leg.slide, legW)
-		else
-			leg.slide, leg.last = Vector3.zero, nil
-		end
 
 		-- ground under this foot: stairs, kerbs, slopes
 		if planted > 0.05 then
@@ -653,54 +608,49 @@ local function animate(rig: Rig, dt: number, now: number)
 		local footYaw = hipYaw * 0.8 - leg.side * mix(7, 1, moving) - leg.side * 8 * guard * stance
 		local foot = tilt * CFrame.Angles(0, rad(footYaw), 0) * deg(pitch, 0, 0)
 		local pole = (CFrame.Angles(0, rad(footYaw), 0) * Vector3.new(0, 0, -1))
-		if legW > 0.001 then
-			foot = foot:Lerp(tilt * footRot, legW * (1 - air))
-			pole = pole:Lerp(kneeRot * Vector3.new(0, 0, -1), legW) -- the recorded knee direction
-			-- ease into a straight leg instead of snapping it
-			local hip = (pelvis * leg.hip.c0).Position
-			local far, soft = (target - hip).Magnitude, 0.9 * L
-			if far > soft then
-				local eased = soft + 0.095 * L * (1 - exp(-(far - soft) / (0.095 * L)))
-				target = target:Lerp(hip + (target - hip) * (eased / far), legW)
-			end
-		end
 		solveLeg(out, side, leg, pelvis, target, foot, pole)
 	end
 
 	-- ---- spine and head
-	-- Chest and head are aimed in root space, then turned into joint angles. Twisting them about the
-	-- upright axis keeps the shoulders level; twisting about the leaning spine makes them rock.
-	local pelvisRot = pelvis.Rotation
-	local chestYaw = -swing * (5 + 4 * run + 3 * sprint) * moving - 9 * guard * (1 - moving)
-	local chest = CFrame.Angles(0, rad(chestYaw), 0)
-		* deg(-leanF - 3 * guard + breath * 1.1 * (1 - run) - air * 7 - 13 * stepW, 0, leanS - sway * 0.2)
-	local waist, neck = rig.joints.Waist, rig.joints.Neck
-	-- same chest from the clip, thrown around by the spring
-	local trail = deg(-rig.bendF - 13 * stepW, 2 * wander * moving, rig.bendS)
-	local humanChest = trail * moved.Root * moved.Waist
-	chest = chest:Lerp(humanChest, human)
-	out.Waist = (pelvisRot * waist.r0):Inverse() * chest * waist.r1
+	local chestYaw = -(hipYaw + pelvisSwing) - swing * (5 + 7 * run) * moving - 9 * guard * (1 - moving)
+	local fold = -leanF * 0.55 - 3 * guard + breath * 1.1 * (1 - run)
+	out.Waist = deg(fold - air * 7, chestYaw, leanS * 0.4 - sway * 1.8)
 	-- the head stays level and looks into the turn first
 	local look = clamp(rig.yawRate * 5.5, -34, 34)
-	local head = CFrame.Angles(0, rad(chestYaw * 0.2 + look), 0)
-		* deg(-leanF * 0.35 - guard + breath * 0.5 * (1 - run) - air * 3 - 5 * stepW, 0, leanS * 0.4)
-	-- the eyes stay on the road: keep only part of what the body does
-	local humanHead = CFrame.Angles(0, rad(look), 0) * deg(-rig.bendF * 0.3 - 5 * stepW, 0, rig.bendS * 0.35)
-		* ID:Lerp(moved.Root * moved.Waist * moved.Neck, 0.85)
-	head = head:Lerp(humanHead, human)
-	out.Neck = (chest * neck.r0):Inverse() * head * neck.r1
+	out.Neck = deg(leanF * 0.62 + 2 * guard - breath * 0.6 + air * 4, swing * 5 * moving * (0.6 + 0.4 * run) + look + 7 * guard * (1 - moving), -leanS * 0.6)
+	if gallop > 0 then
+		-- Aimed in root space, so the shoulders turn level however far the body leans.
+		local wind = -cos(TAU * (phase - 0.035)) * mix(13, 19, sprint) -- a beat behind the hips
+		local nod = cos(2 * TAU * (phase - duty / 2 - 0.06)) * mix(2, 3, sprint) -- the chest sinks into each landing
+		local lateF = leanF - kick + rig.bend
+		local chest = CFrame.Angles(0, rad(wind), 0) * deg(-lateF - nod - air * 7, 0, rig.bendS - stepRoll * 0.4)
+		local head = CFrame.Angles(0, rad(wind * 0.12 + look), 0) * deg(-lateF * 0.3 + nod * 0.3 - air * 3, 0, leanS * 0.4)
+		local waist, neck = rig.joints.Waist, rig.joints.Neck
+		out.Waist = out.Waist:Lerp((pelvis.Rotation * waist.r0):Inverse() * chest * waist.r1, gallop)
+		out.Neck = out.Neck:Lerp((chest * neck.r0):Inverse() * head * neck.r1, gallop)
+	end
 
 	-- ---- arms: opposite the legs, elbows close up with speed
-	local amp = (17 + 17 * run + 16 * sprint) * moving
-	local elbow = mix(13 + 7 * moving, 80, run) + 10 * sprint
+	local amp = (15 + 17 * run + 20 * sprint) * moving
+	local elbow = mix(13 + 7 * moving, 72, run) + 14 * sprint
 	for i, side in { "Right", "Left" } do
 		local s = if i == 1 then 1 else -1
 		local a = cos(TAU * (phase - 0.03)) * -s -- 1 when this arm is in front
-		-- the lean tips the arms forward too, so the swing is centred a little behind the chest
-		local px = a * amp + mix(3, -2, run) + breath * 0.8 * (1 - moving)
-		local pz = mix(7, 4, run) + breath * 1.1 * (1 - moving)
-		local yawIn = (13 + 9 * a) * run
-		local e = elbow + a * (7 + 9 * run) * moving
+		local px = a * amp + 3 - 8 * sprint + breath * 0.8 * (1 - moving)
+		local pz = mix(8, 11, run) + breath * 1.1 * (1 - moving)
+		local yawIn = 10 * run + math.max(a, 0) * 12 * run
+		local e = elbow + a * (8 + 10 * run) * moving
+		if gallop > 0 then
+			-- the arm is thrown back fast and hangs in front; the forearm follows late and opens as it passes the hip
+			local t = TAU * (phase - 0.05)
+			local b = cos(t - 0.28 * s * sin(t)) * -s
+			local f = cos(t - 0.75) * -s
+			local pass = 1 - b * b
+			px = mix(px, mix(-2, 2, sprint) + b * mix(30, 43, sprint) + rig.bendVel * 0.05, gallop)
+			pz = mix(pz, 9 + 5 * math.max(-b, 0), gallop)
+			yawIn = mix(yawIn, 12 + 14 * b, gallop)
+			e = mix(e, mix(74, 84, sprint) + f * mix(12, 16, sprint) - pass * 9, gallop)
+		end
 		-- ready stance: hands up and forward, the front one higher
 		local g = guard * (1 - 0.7 * run)
 		px = mix(px, if s == 1 then 14 else 30, g * 0.8)
@@ -709,27 +659,15 @@ local function animate(rig: Rig, dt: number, now: number)
 		if air > 0.01 then
 			local rise = smooth((vy + 18) / 40)
 			px = mix(px, mix(18, if s == 1 then -28 else 48, rise), air)
-			pz = mix(pz, mix(16 + 30 * smooth(-vy / 55), 18, rise), air) -- arms only fly out in a real fall
+			pz = mix(pz, mix(46, 20, rise), air)
 			e = mix(e, mix(34, 46, rise), air)
 		end
 		px += stepW * 24
 		pz += stepW * 16 - dip / L * 40
-		-- arms trail the chest: they swing on when the body stops and lag when it starts
-		local late = clamp(rig.bendFVel * 0.11, -26, 26)
-		local arm = human * (1 - 0.7 * stepW) * (1 - g * 0.8)
-		local shoulder, elbowJoint = rig.joints[side .. "Shoulder"], rig.joints[side .. "Elbow"]
-		local humanArm = deg(late - dip / L * 30, 0, s * (math.abs(late) * 0.2 - dip / L * 40) + clamp(rig.bendSVel * 0.06, -12, 12)) * moved[side .. "Shoulder"]
-		local humanElbow = deg(math.abs(late) * 0.5, 0, 0) * moved[side .. "Elbow"]
-		out[side .. "Shoulder"] = shoulder.r0:Inverse() * deg(px, s * yawIn, s * pz):Lerp(humanArm, arm) * shoulder.r1
-		out[side .. "Elbow"] = elbowJoint.r0:Inverse() * deg(math.max(e, 2), 0, 0):Lerp(humanElbow, arm) * elbowJoint.r1
+		out[side .. "Shoulder"] = deg(px, s * yawIn, s * pz)
+		out[side .. "Elbow"] = deg(math.max(e, 2), 0, 0)
 		out[side .. "Wrist"] = ID
 	end
-
-	rig.cover = math.max(rollW, stepW)
-	-- smoothed, so clipping a kerb doesn't snap the body upright
-	rig.kick = mix(rig.kick, kick * (1 - air), 1 - exp(-9 * dt))
-	rig.side = leanS
-	rig.lean = 7 * sprint * ahead * (1 - air)
 
 	-- ---- roll: the whole body turns over a ball on the ground
 	if rollW > 0 then
@@ -750,6 +688,7 @@ local function animate(rig: Rig, dt: number, now: number)
 			end
 			out[name] = out[name]:Lerp(goal, rollW)
 		end
+		local waist, neck = rig.joints.Waist, rig.joints.Neck
 		-- ride up over whatever is underneath, so head and shoulders never sink into the ground
 		local back = pelvis * waist.c0 * out.Waist * waist.c1:Inverse()
 		local skull = back * neck.c0 * out.Neck * neck.c1:Inverse()
@@ -757,39 +696,6 @@ local function animate(rig: Rig, dt: number, now: number)
 		pelvis += Vector3.new(0, math.max(-rig.stand - lowest, 0), 0)
 	end
 	out.Root = rig.joints.Root.c0:Inverse() * pelvis * rig.joints.Root.c1
-end
-
--- The player's own Roblox animation, with weight added: the body leans with acceleration and turns, the
--- chest and arms trail behind. Only a dodge replaces the pose.
-local function overStock(rig: Rig)
-	local base, wrote, joints = rig.base, rig.wrote, rig.joints
-	for name in out do
-		local now = joints[name].inst.Transform
-		-- a joint the current animation leaves alone still holds what we wrote last frame
-		if now ~= wrote[name] then
-			base[name] = now
-		end
-	end
-	local lean = rig.lean + rig.kick * 0.55
-	local lagF, lagS = rig.bendF - rig.kick, rig.bendS - rig.side
-	local late = clamp(rig.bendFVel * 0.08, -18, 18)
-	local look = clamp(rig.yawRate * 3, -20, 20)
-	for name, dodge in out do
-		local cf = base[name]
-		if name == "Root" then
-			local r = joints.Root
-			local pelvis = r.c0 * cf * r.c1:Inverse()
-			pelvis = CFrame.new(pelvis.Position) * deg(-lean, 0, rig.side * 0.6) * pelvis.Rotation
-			cf = r.c0:Inverse() * pelvis * r.c1
-		elseif name == "Waist" then
-			cf *= deg(-lagF * 0.8, 0, lagS * 0.6)
-		elseif name == "Neck" then
-			cf *= deg(lean * 0.6, look, -rig.side * 0.4)
-		elseif name == "RightShoulder" or name == "LeftShoulder" then
-			cf = deg(late, 0, 0) * cf
-		end
-		out[name] = cf:Lerp(dodge, rig.cover)
-	end
 end
 
 function Locomotion.step(dt: number)
@@ -819,13 +725,9 @@ function Locomotion.step(dt: number)
 			continue
 		end
 		animate(rig, dt, now)
-		if STOCK then
-			overStock(rig)
-		end
 		for name, cf in out do
 			local inst = rig.joints[name].inst
 			inst.Transform = if rig.weight > 0.99 then cf else inst.Transform:Lerp(cf, rig.weight)
-			rig.wrote[name] = inst.Transform
 		end
 	end
 end

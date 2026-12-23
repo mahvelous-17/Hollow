@@ -4,9 +4,8 @@
 local Config = {}
 
 Config.Movement = {
-	Gait = "Roblox", -- "Roblox": the player's own animations with weight added. "Mocap": the clips in Motion
 	WalkSpeed = 13, -- ~4.5 m/s
-	SprintSpeed = 25, -- ~8.8 m/s
+	SprintSpeed = 21, -- ~7.4 m/s: as fast as the legs can cover without a blur
 	BackpedalMult = 0.78, -- moving away from a locked target
 
 	-- Weight. Speeds are studs/s, accelerations studs/s^2, turn rates rad/s.
