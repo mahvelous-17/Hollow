@@ -6,7 +6,11 @@
 	  Hollow_CombatLash    M1 / R2 / touch   tap or hold for the 4-hit chain
 	  Hollow_CombatSkewer  E  / Y  / touch   thrust + drag, 6 s cooldown
 	  Hollow_CombatGuard   R  / L2 / touch   Myriad only: armoured guard, 10 s cooldown
-	What each input does depends on the kagune form (shared Combat/Kits).
+	  Hollow_KaguneDraw    Q  / D-pad down / touch   pull the kagune out, again to put it away
+	  Hollow_KaguneBlock   F  / L1 / touch   hold: the kagune closes round the body (Combat/Block)
+	What each input does depends on the kagune form (shared Combat/Kits). Only Draw
+	brings the kagune out: while it is away the attacks do nothing at all, and they
+	wait until it has finished growing (Kits.readyIn).
 
 	Responsiveness: the attacker's client plays the pose, tendrils, sound and even
 	the impact (predicted with the shared Hitbox query) the frame the button is
@@ -24,9 +28,11 @@ local ContextActionService = game:GetService("ContextActionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Hollow"):WaitForChild("Combat")
+local Block = require(Shared:WaitForChild("Block"))
 local Deps = require(Shared:WaitForChild("Deps"))
 local Hitbox = require(Shared:WaitForChild("Hitbox"))
 local Kits = require(Shared:WaitForChild("Kits"))
@@ -51,6 +57,8 @@ local HitRemote: RemoteEvent
 local RejectRemote: RemoteEvent
 local FormRemote: RemoteEvent
 local EruptRemote: RemoteEvent
+local DrawRemote: RemoteEvent
+local BlockRemote: RemoteEvent
 
 -- local timeline (os.clock)
 local cancelAt = 0
@@ -60,6 +68,19 @@ local finisherLock = 0
 local readyAt: { [string]: number } = {} -- by move id
 local buffered: { kind: string, at: number }? = nil
 local lashHeld = false
+-- pulling the kagune out: what we last asked the server for, until it answers
+local askedDrawn: boolean? = nil
+local askedUntil = 0
+local drawQueuedAt = -math.huge -- pressed during an attack: done when the attack ends
+local DRAW_QUEUE = 1
+-- the block: F down, and what we last told the server (shown at once)
+local blockHeld = false
+local blockWanted = false
+local blockSentAt = 0
+local blockRetryAt = 0
+local BLOCK_RESEND = 0.4 -- the server's answer should have arrived by now
+local moveEndAt = 0 -- our own attack is over
+local blockShown: { [Model]: boolean } = setmetatable({}, { __mode = "k" }) :: any
 local rotateToken = 0
 local movement: any = nil -- foundation CharacterController, if present
 -- hits already shown for a victim that the server has not confirmed yet
@@ -192,7 +213,12 @@ local function impactAt(attacker: Model, victim: Model, move: MarrowLash.Move, a
 		return
 	end
 	local pos = vroot.Position + Vector3.new(0, 0.8, 0) - aim * 0.6
-	if guarded or Kits.isGuarding(victim, Deps.now()) then
+	local from = attacker:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local blocked = from ~= nil and Block.covers(victim, from.Position)
+	if blocked then
+		kagune(victim).shudder(victim)
+	end
+	if guarded or blocked or Kits.isGuarding(victim, Deps.now()) then
 		Fx.guard(pos - aim * 1.6, aim)
 		MyriadAudio.guarded(pos - aim * 1.6)
 		Poses.freeze(attacker, move.hitstop)
@@ -394,6 +420,83 @@ local function playMove(attacker: Model, moveId: string, aim: Vector3, predicted
 end
 
 -- --------------------------------------------------------------- input
+--- Whether our kagune is out, or on its way out or in.
+local function isDrawn(char: Model): boolean
+	if askedDrawn ~= nil and os.clock() < askedUntil then
+		return askedDrawn
+	end
+	return char:GetAttribute("MarrowOut") == true
+end
+
+--- Close or open the kagune round a character.
+local function showBlock(model: Model, on: boolean)
+	if (blockShown[model] == true) == on then
+		return
+	end
+	blockShown[model] = if on then true else nil
+	if on then
+		kagune(model).block(model, true)
+		Poses.play(model, "Block")
+	else
+		-- both: the form may have changed since it closed
+		Tendrils.block(model, false)
+		Myriad.block(model, false)
+		if Poses.playing(model) == "Block" then
+			Poses.play(model, "Unblock")
+		end
+	end
+	local root = model:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if root then
+		MyriadAudio.block(root, on)
+	end
+end
+
+--- Every frame: block while F is down and nothing else is going on, tell the server
+--- about every change, and tell it again if its state does not follow.
+local function updateBlock(t: number)
+	local char = player.Character
+	if not char then
+		return
+	end
+	local now = Deps.now()
+	local want = blockHeld
+		and myChar() ~= nil
+		and isDrawn(char)
+		and Kits.readyIn(char, now) == 0
+		and t >= moveEndAt
+		and t >= blockRetryAt
+		and char:GetAttribute("Attacking") ~= true
+		and char:GetAttribute("Dodging") ~= true
+		and not Deps.isStunned(char)
+		and not Block.isBroken(char, now)
+	if want ~= blockWanted or (t - blockSentAt > BLOCK_RESEND and (char:GetAttribute("Blocking") == true) ~= want) then
+		blockWanted, blockSentAt = want, t
+		if want then
+			buffered = nil
+		end
+		BlockRemote:FireServer(want)
+	end
+	showBlock(char, want)
+	local guard = Block.guardOf(char, now)
+	Hud.setGuard(guard / Block.STRENGTH, myChar() ~= nil and (want or guard < Block.STRENGTH), Block.isBroken(char, now))
+end
+
+--- Q: ask the server to pull the kagune out, or to put it away.
+local function toggleDraw()
+	local char = myChar()
+	if not char or Deps.isStunned(char) then
+		return
+	end
+	if char:GetAttribute("Attacking") == true then
+		drawQueuedAt = os.clock()
+		return
+	end
+	local out = not isDrawn(char)
+	askedDrawn, askedUntil = out, os.clock() + 1
+	buffered = nil
+	DrawRemote:FireServer(out)
+end
+
 local function tryAttack(kind: string): boolean
 	local char, hum, root = myChar()
 	if not char or not hum or not root then
@@ -401,6 +504,20 @@ local function tryAttack(kind: string): boolean
 	end
 	local t = os.clock()
 	if Deps.isStunned(char) then
+		return false
+	end
+	local wait = if isDrawn(char) then Kits.readyIn(char, Deps.now()) else nil
+	if blockHeld or blockWanted then
+		buffered = nil -- F comes first: no attack, now or later
+		return false
+	end
+	if not wait then
+		buffered = nil -- put away: no attack, now or later
+		return false
+	elseif wait > 0 then
+		if wait <= MarrowLash.INPUT_BUFFER then
+			buffered = { kind = kind, at = t } -- comes out when it has grown
+		end
 		return false
 	end
 	if char:GetAttribute("Dodging") == true then
@@ -444,6 +561,7 @@ local function tryAttack(kind: string): boolean
 	end
 
 	cancelAt = t + move.cancelAt
+	moveEndAt = t + move.endAt
 	if kind == "Lash" then
 		lastLashCancel = cancelAt
 	end
@@ -463,7 +581,7 @@ end
 
 local function onLash(_: string, state: Enum.UserInputState, _input: InputObject): Enum.ContextActionResult
 	if state == Enum.UserInputState.Begin then
-		lashHeld = true
+		lashHeld = not blockHeld
 		tryAttack("Lash")
 	elseif state == Enum.UserInputState.End or state == Enum.UserInputState.Cancel then
 		lashHeld = false
@@ -473,7 +591,8 @@ local function onLash(_: string, state: Enum.UserInputState, _input: InputObject
 end
 
 local function onSkewer(_: string, state: Enum.UserInputState, _input: InputObject): Enum.ContextActionResult
-	if state == Enum.UserInputState.Begin then
+	local char = player.Character
+	if state == Enum.UserInputState.Begin and char and isDrawn(char) then
 		tryAttack("Skewer")
 		return Enum.ContextActionResult.Sink
 	end
@@ -511,7 +630,9 @@ local function onCast(attacker: Model, moveId: string, aim: Vector3)
 		if moveId ~= "Bristle" then
 			return
 		end
-		cancelAt = os.clock() + (Kits.find(moveId) :: MarrowLash.Move).cancelAt
+		local move = Kits.find(moveId) :: MarrowLash.Move
+		cancelAt = os.clock() + move.cancelAt
+		moveEndAt = os.clock() + move.endAt
 		comboIdx = 0
 	end
 	playMove(attacker, moveId, aim, false)
@@ -541,7 +662,7 @@ local function onErupt(attacker: Model, spot: Vector3, delay: number)
 	end)
 end
 
-local function onHit(attacker: Model, victim: Model, moveId: string, damage: number, killed: boolean, velocity: Vector3, pos: Vector3, guarded: boolean?)
+local function onHit(attacker: Model, victim: Model, moveId: string, damage: number, killed: boolean, velocity: Vector3, pos: Vector3, guarded: boolean?, block: string?)
 	if typeof(victim) ~= "Instance" then
 		return
 	end
@@ -572,6 +693,18 @@ local function onHit(attacker: Model, victim: Model, moveId: string, damage: num
 		impactAt(attacker, victim, move, aim, false, guarded)
 	end
 
+	if block == "broken" then
+		-- the guard gives way: the shell is knocked open
+		Fx.shockRing(pos, aim, 1.5, 9, 0.24)
+		Fx.guard(pos - aim * 1.2, aim)
+		Fx.guard(pos - aim * 1.2, -aim)
+		MyriadAudio.broken(pos)
+		Poses.play(victim, "Flinch")
+	end
+	if block and victim == player.Character then
+		Fx.shake(if block == "broken" then 0.6 else 0.12 + move.shake * 0.3, if block == "broken" then 0.35 else 0.15)
+	end
+
 	if victim == player.Character and not guarded then
 		local root = victim:FindFirstChild("HumanoidRootPart") :: BasePart?
 		if root and typeof(velocity) == "Vector3" then
@@ -580,6 +713,7 @@ local function onHit(attacker: Model, victim: Model, moveId: string, damage: num
 		Fx.shake(move.shake * 1.2, 0.3)
 		-- getting hit cancels our own move locally too (the server already did)
 		cancelAt = 0
+		moveEndAt = 0
 		comboIdx = 0
 		buffered = nil
 		Hud.setCombo(0)
@@ -587,6 +721,19 @@ local function onHit(attacker: Model, victim: Model, moveId: string, damage: num
 end
 
 local function onReject(kind: string, _reason: string)
+	if kind == "Draw" then
+		askedDrawn = nil
+		if _reason == "busy" then
+			drawQueuedAt = os.clock()
+		end
+		return
+	end
+	if kind == "Block" then
+		blockWanted = false -- F may still be down: ask again in a moment
+		blockRetryAt = os.clock() + 0.25
+		return
+	end
+	moveEndAt = 0
 	if kind == "Lash" then
 		comboIdx = 0
 		lastLashCancel = -math.huge
@@ -616,12 +763,23 @@ local function watchCharacter(char: Model)
 		Tendrils.setOut(char, out and not myriad)
 		Myriad.setOut(char, out and myriad)
 		if char == player.Character then
+			if askedDrawn == out then
+				askedDrawn = nil
+			end
+			Hud.setDrawn(out)
 			refreshKit()
 		end
 	end
 	char:GetAttributeChangedSignal("MarrowOut"):Connect(sync)
 	char:GetAttributeChangedSignal("KaguneForm"):Connect(sync)
 	sync()
+	local function syncBlock()
+		if char ~= player.Character then -- ours is shown by updateBlock
+			showBlock(char, char:GetAttribute("Blocking") == true)
+		end
+	end
+	char:GetAttributeChangedSignal("Blocking"):Connect(syncBlock)
+	syncBlock()
 end
 
 local function watchPlayer(p: Player)
@@ -636,6 +794,9 @@ local function watchPlayer(p: Player)
 			refreshKit()
 			buffered = nil
 			lashHeld = false
+			askedDrawn = nil
+			drawQueuedAt = -math.huge
+			blockWanted, moveEndAt = false, 0
 			Hud.setCombo(0)
 		end
 	end)
@@ -653,6 +814,8 @@ function CombatController.init()
 	RejectRemote = Deps.event("Combat", "Reject")
 	FormRemote = Deps.event("Combat", "Form")
 	EruptRemote = Deps.event("Combat", "Erupt")
+	DrawRemote = Deps.event("Combat", "Draw")
+	BlockRemote = Deps.event("Combat", "Block")
 
 	local camera: any = nil
 	local controllers = script.Parent
@@ -672,14 +835,16 @@ function CombatController.init()
 	end
 	Fx.init(fxFolder, camera)
 	MyriadAudio.init(Myriad.tip)
-	Tendrils.init(fxFolder, Fx.emerge)
-	Myriad.init(fxFolder, function(model, event, tail, pos, dir, quick)
+	-- both forms tear out of the back with the same blood, sounds and hunched body
+	local function onGrow(model: Model, event: any, tail: number, pos: Vector3, dir: Vector3, quick: boolean)
 		Fx.grow(model, event, tail, pos, dir, quick)
 		MyriadAudio.grow(model, event, pos, quick)
 		if event == "swell" and not quick then
 			Poses.play(model, "Draw")
 		end
-	end)
+	end
+	Tendrils.init(fxFolder, onGrow)
+	Myriad.init(fxFolder, onGrow)
 end
 
 --- G / D-pad up: ask the server to switch between the Marrow and Myriad forms.
@@ -693,6 +858,20 @@ local function onForm(_: string, state: Enum.UserInputState, _input: InputObject
 	return Enum.ContextActionResult.Sink
 end
 
+local function onDraw(_: string, state: Enum.UserInputState, _input: InputObject): Enum.ContextActionResult
+	if state == Enum.UserInputState.Begin then
+		toggleDraw()
+	end
+	return Enum.ContextActionResult.Sink
+end
+
+--- F / L1, held.
+local function onBlock(_: string, state: Enum.UserInputState, _input: InputObject): Enum.ContextActionResult
+	local char = player.Character
+	blockHeld = state == Enum.UserInputState.Begin
+	return if char and isDrawn(char) then Enum.ContextActionResult.Sink else Enum.ContextActionResult.Pass
+end
+
 function CombatController.start()
 	Hud.init()
 
@@ -703,6 +882,19 @@ function CombatController.start()
 	ContextActionService:BindAction("Hollow_KaguneForm", onForm, true, Enum.KeyCode.G, Enum.KeyCode.DPadUp)
 	ContextActionService:SetTitle("Hollow_KaguneForm", "Form")
 	ContextActionService:SetPosition("Hollow_KaguneForm", UDim2.new(1, -320, 1, -120))
+	ContextActionService:BindAction("Hollow_KaguneDraw", onDraw, true, Enum.KeyCode.Q, Enum.KeyCode.DPadDown)
+	ContextActionService:SetTitle("Hollow_KaguneDraw", "Kagune")
+	ContextActionService:SetPosition("Hollow_KaguneDraw", UDim2.new(1, -250, 1, -260))
+	ContextActionService:BindAction("Hollow_KaguneBlock", onBlock, true, Enum.KeyCode.F, Enum.KeyCode.ButtonL1)
+	ContextActionService:SetTitle("Hollow_KaguneBlock", "Block")
+	ContextActionService:SetPosition("Hollow_KaguneBlock", UDim2.new(1, -320, 1, -260))
+	-- the key-up never arrives if the window or a text box takes the keyboard
+	UserInputService.WindowFocusReleased:Connect(function()
+		blockHeld = false
+	end)
+	UserInputService.TextBoxFocused:Connect(function()
+		blockHeld = false
+	end)
 	ContextActionService:SetPosition("Hollow_CombatLash", UDim2.new(1, -250, 1, -120))
 	ContextActionService:SetPosition("Hollow_CombatSkewer", UDim2.new(1, -250, 1, -190))
 
@@ -728,13 +920,21 @@ function CombatController.start()
 		if buffered and t - buffered.at > 0.45 then
 			buffered = nil
 		end
-		if t >= cancelAt and t >= finisherLock then
+		if t - drawQueuedAt < DRAW_QUEUE then
+			-- Q was pressed during an attack: no further attacks, and it goes when this one ends
+			buffered = nil
+			if player.Character and player.Character:GetAttribute("Attacking") ~= true then
+				drawQueuedAt = -math.huge
+				toggleDraw()
+			end
+		elseif t >= cancelAt and t >= finisherLock then
 			if buffered then
 				tryAttack(buffered.kind)
 			elseif lashHeld then
 				tryAttack("Lash")
 			end
 		end
+		updateBlock(t)
 		if comboIdx > 0 and comboIdx < 4 and t > lastLashCancel + MarrowLash.COMBO_WINDOW then
 			comboIdx = 0
 			Hud.setCombo(0)

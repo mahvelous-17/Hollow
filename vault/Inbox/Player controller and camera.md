@@ -42,7 +42,7 @@ It reacts to every hit you land, on the same frame as the hit effect: the talons
 | --- | --- |
 | WASD | Run |
 | Left Shift (hold) | Sprint, uses stamina |
-| Left Shift (tap) or Q | Roll in the direction you move, backstep when standing still |
+| Left Shift (tap) | Roll in the direction you move, backstep when standing still |
 | Left Ctrl | Shiftlock on or off |
 | Left Alt | Free the cursor |
 | Mouse wheel | Zoom |

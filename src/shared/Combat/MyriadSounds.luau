@@ -177,6 +177,13 @@ M.Hits = {
 		{ clip = "gut", vol = 0.4, pitch = { 0.75, 0.85 }, peakAt = 0.01 },
 		{ clip = "shell", vol = 0.2, pitch = { 0.85, 1 }, peakAt = 0.03, detail = true },
 	},
+	-- the hit that breaks a block open
+	Broken = {
+		{ clip = "crack", vol = 0.6, pitch = { 0.7, 0.78 }, peakAt = 0.02 },
+		{ clip = "skull", vol = 0.45, pitch = { 0.6, 0.68 }, peakAt = 0.01 },
+		{ clip = "push", vol = 0.35, pitch = { 0.75, 0.85 }, peakAt = 0.05 },
+		{ clip = "crackle", vol = 0.3, pitch = { 0.85, 1 }, from = 0.05, stop = 0.8 },
+	},
 } :: { [string]: { Layer } }
 
 -- Burrow under the road: `Tunnel` runs along the crack, `Erupt` is the jaw coming up,

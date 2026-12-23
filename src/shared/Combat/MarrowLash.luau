@@ -60,7 +60,8 @@ M.ABILITY_NAME = "Marrow Lash"
 M.COMBO_WINDOW = 0.65 -- seconds after a lash's cancelAt to press the next one
 M.COMBO_RESET = 0.85 -- lockout after the finisher before Lash 1 again
 M.SKEWER_COOLDOWN = 6
-M.MARROW_LINGER = 6 -- tendrils retract after this long without attacking
+M.MARROW_LINGER = 6 -- NPC attackers only: the kagune retracts after this long without attacking
+M.DRAW_TIME = 1.6 -- seconds from pulling the kagune out (Q) until it can attack; the length of both growths
 M.INPUT_BUFFER = 0.25
 M.SERVER_LEEWAY = 0.12 -- network jitter allowance on the server's busy check
 

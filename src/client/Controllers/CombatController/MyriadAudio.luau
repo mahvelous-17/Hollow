@@ -170,6 +170,17 @@ function MyriadAudio.guarded(pos: Vector3)
 	play(Sounds.Hits.Guarded, pos)
 end
 
+--- The block (F) closing round the body, or opening again.
+function MyriadAudio.block(root: BasePart, on: boolean)
+	latest[root] = os.clock() -- no arms settling from the move before
+	play(if on then Sounds.Moves.Carapace else Sounds.Settle.Carapace, root)
+end
+
+--- The hit that broke a block open.
+function MyriadAudio.broken(pos: Vector3)
+	play(Sounds.Hits.Broken, pos)
+end
+
 --- Burrow: the tails running under the road.
 function MyriadAudio.tunnel(from: Vector3, spot: Vector3)
 	play(Sounds.Tunnel, from:Lerp(spot, 0.6))

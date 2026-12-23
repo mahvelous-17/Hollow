@@ -665,3 +665,34 @@ Timing, size and damage are unchanged.
 - **Pumping:** each heave sends a swelling along the raw muscle from the wound to the spear, fading as the armour closes.
 - **Blood:** drops land on the ground behind you and fade after about 4 s (`Fx.bloodDrops`).
 - **Stutter:** the first pull-out after joining froze for about 0.1 to 0.2 s while the engine built the kit's materials. `warmUp` in `Myriad.luau` now draws each piece about a pixel wide for 3 s after joining, so that cost falls in the loading period.
+
+### Q pulls the kagune out, and Marrow grows like wings (Dec 23)
+
+Aaron's ask: no kagune popping out on a click. Q pulls it out, Q puts it away.
+
+- **Q** (D-pad down, touch "Kagune") is the only thing that changes a player's `MarrowOut`. It stays out until Q, death or respawn. NPC attackers still pull theirs out by attacking and put it away after 6 s (`MARROW_LINGER`).
+- **Away:** M1, E and R do nothing, checked on the client and the server ("sheathed").
+- **Growing:** attacks wait for `MarrowReady`, 1.6 s after Q (`MarrowLash.DRAW_TIME`), so a click can't hurry it out. Q during the growth reverses it; Q during an attack puts it away when the attack ends.
+- **G** only changes the form. If the kagune is out, the new form grows with its full animation.
+- **Roll** is a tap of Shift (B on a gamepad) only; Q no longer rolls.
+- **Marrow's growth** follows Myriad's beats: the back swells, the right tendril tears through at 0.24 s and the left at 0.38 s, rolled up and raw red. Three heaves push each one out while it unrolls, the braid thickens from the root, and the hook hardens to black last. Putting it away takes about 0.8 s. `growSpine()` in `Tendrils.luau` only shows less of the finished curve, so growing never bounces.
+
+![[kagune_marrow_growth_back.jpg]]
+![[kagune_marrow_growth_side.jpg]]
+
+Checked in Studio with one player, both forms. Not checked: a second player's view, gamepad and touch buttons, and the EditableMesh version of the tendrils (off in the experience's settings, so the parts version is what shows).
+
+### Block: hold F (Dec 23)
+
+![[kagune_block_marrow.jpg]]
+![[kagune_block_myriad.jpg]]
+
+Aaron's ask: a block on F that looks like Carapace. Both forms have it, and only while the kagune is out. Every number is in `src/shared/Combat/Block.luau`.
+
+- **Held:** the kagune closes round the body (0.12 s) and opens on release. Walk speed is 35%, with no attacks, sprint or roll. Q still puts the kagune away.
+- **Front 200 degrees:** 25% damage, no stun, knockback or pull. A hit from behind lands in full and drops the block.
+- **Guard:** 60 points. A blocked hit costs its unblocked damage, times 1.5 if heavy. It refills 12 a second, 1.5 s after the last blocked hit. At zero it breaks: 1.3 s stun, and no block until half is back.
+- **Against Carapace (R, Myriad only):** Carapace is a timed 1 s guard that bursts for 10 when hit and has a 10 s cooldown. Block has neither.
+- **For the HUD:** `Hud.setGuard(share, shown, broken)`; live values through `Block.guardOf` and `Block.isBroken`.
+
+Checked in Studio with one player against a scripted attacker: both chains, Skewer and Undertow pulls, a hit from behind, guard break and refill, F held through growth, attacks and rolls, and death. Not checked: a second real player, touch, a real gamepad, and leaving the window with F held.
