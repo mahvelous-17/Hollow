@@ -66,7 +66,7 @@ Time base everywhere: `workspace:GetServerTimeNow()`, never os.clock.
 Helpers: `ReplicatedStorage.Hollow.CharacterState` -> `hasIFrames(char)`, `isStunned(char)`, `canAct(char)`.
 
 ## Input (ContextActionService, names prefixed "Hollow_")
-Taken by the controller: LeftShift / ButtonB (hold = sprint, tap = roll), L3 sprint, LeftControl / R3 shiftlock (press on, press off), LeftAlt frees the cursor. Mouse wheel = zoom.
+Taken by the controller: LeftShift / ButtonB (hold = sprint, tap = roll), L3 sprint, LeftControl / R3 shiftlock (press on, press off), LeftAlt lets the cursor out during shiftlock. The mouse is locked only while shiftlock is on; otherwise the cursor is free and holding the right button turns the camera. Mouse wheel = zoom.
 Taken by combat: Q / D-pad down pulls the kagune out and puts it away; attacks do nothing while it is away. Hold F / L1 / touch: block, only while it is out.
 
 ## Camera (client) : StarterPlayerScripts.Hollow.Controllers.CameraController

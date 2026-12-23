@@ -61,7 +61,6 @@ Config.Camera = {
 	FollowRateY = 6,
 	FollowMax = 2.4, -- studs it may fall behind
 
-	MouseLook = true, -- mouse turns the camera without holding a button (Left Alt frees the cursor)
 	DriftDelay = 1.6, -- seconds without looking around before the camera swings behind you
 	DriftRate = 0.55, -- rad/s at most
 }
@@ -71,7 +70,7 @@ Config.Keys = {
 	RollSprint = { Enum.KeyCode.LeftShift, Enum.KeyCode.ButtonB }, -- tap to roll, hold to sprint
 	Dodge = {} :: { any }, -- roll at once: only the touch button (Q pulls the kagune out, see CombatController)
 	ShiftLock = { Enum.KeyCode.LeftControl, Enum.KeyCode.ButtonR3 }, -- press to turn on or off
-	FreeCursor = { Enum.KeyCode.LeftAlt },
+	FreeCursor = { Enum.KeyCode.LeftAlt }, -- let the cursor out during shiftlock
 }
 
 return Config
