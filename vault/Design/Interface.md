@@ -44,7 +44,7 @@ Every `ProximityPrompt` gets this look by itself. Hunt prompts keep their own (a
 
 ## Rules worth keeping
 - Sizes are points on a 1280 x 720 screen inside `Kit.root`, which scales them.
-- **No visible button on the desktop HUD**: any visible `GuiButton` frees the camera's mouse.
+- **No visible button on the desktop HUD**: any visible `GuiButton` frees the mouse during shiftlock.
 - `Path2D.Transparency` cannot be written by scripts; `Icons` fades by colour.
 - Studio's capture tool leaves out `BillboardGui`s with `AlwaysOnTop`, so prompts look missing in its pictures.
 
