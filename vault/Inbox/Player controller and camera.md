@@ -29,7 +29,7 @@ Keep from before: hips square and level, feet shoulder-wide, arms never crossing
 Aaron wants animations made in Blender. The jog, sprint and backpedal now are: 11 foot poses and 10 arm poses a stride, 40 baked frames, on a rig of the classic avatar body (`blender/run_anim.py`, `blender/out/hollow_run.blend`).
 
 ## Shiftlock
-Aaron had the automatic target lock-on removed on 23 December 2026 and asked for a normal shiftlock with our own icon. The character faces wherever the camera looks and the view sits over the right shoulder. Sprint only works forward; sideways and backward stay at a jog. It survives a respawn. It is on Left Ctrl because Shift is sprint and roll.
+Aaron had the automatic target lock-on removed on 23 December 2026 and asked for a normal shiftlock with our own icon. The character faces wherever the camera looks and the view sits over the right shoulder. Sprint only works forward; sideways and backward stay at a jog. It survives a respawn. It is on Left Ctrl because Shift is sprint and roll. The mouse is locked only while shiftlock is on: Aaron didn't like it being locked all the time.
 
 The icon is a wet, slit-pupilled eye with bone lids, ringed by four braided kagune tendrils that end in bone hooks, so it matches the Marrow Lash and the HUD. It is about 27 pixels wide, sculpted and rendered in Blender (`blender/shiftlock_icon.py`), uploaded as one picture sheet and moved by `ShiftlockIcon`. Aaron turned down two line drawings as too basic and wanted it realistic, and found a first render with plain bone talons better but not there yet. The iris leads the camera as you turn, wanders a little when you stand still, and snaps dead ahead on a hit. It blinks every few seconds, and hides while a menu is open or Left Alt frees the cursor.
 
@@ -48,7 +48,8 @@ To change the art, edit and run the script, upload `assets/ui/shiftlock_atlas.pn
 | Left Shift (hold) | Sprint, uses stamina |
 | Left Shift (tap) or Q | Roll in the direction you move, backstep when standing still |
 | Left Ctrl | Shiftlock on or off |
-| Left Alt | Free the cursor |
+| Right mouse (hold) | Turn the camera when shiftlock is off |
+| Left Alt | Let the cursor out during shiftlock |
 | Mouse wheel | Zoom |
 
 ## How FromSoftware animates, and what we took

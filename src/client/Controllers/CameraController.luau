@@ -38,7 +38,7 @@ local punches: { { a: number, t: number, d: number } } = {}
 local shiftLock = false
 local lookYaw = 0 -- where the clean camera points
 local lookedAt = 0 -- last time the player turned the camera
-local cursorFree = false
+local cursorFree = false -- the player let the cursor out without leaving shiftlock
 local buttonsShown = false
 
 local rayParams = RaycastParams.new()
@@ -80,6 +80,7 @@ end
 function CameraController.setShiftLock(on: boolean)
 	if shiftLock ~= on then
 		shiftLock = on
+		cursorFree = false
 		CameraController.shiftLockChanged:Fire(on)
 	end
 end
@@ -134,7 +135,11 @@ local function before(dt: number)
 	-- steer the clean camera; the default camera keeps whatever direction it finds
 	local pitch, yaw = cam.CFrame:ToOrientation()
 	local now = os.clock()
-	if UserInputService:GetMouseDelta().Magnitude > 0.5 or UserInputService.PreferredInput == Enum.PreferredInput.Touch then
+	if
+		UserInputService:GetMouseDelta().Magnitude > 0.5
+		or UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
+		or UserInputService.PreferredInput == Enum.PreferredInput.Touch
+	then
 		lookedAt = now
 	end
 	local newYaw = yaw
@@ -154,12 +159,13 @@ end
 
 -- ------------------------------------------------------------------ after the default camera
 local function updateCursor()
-	-- the mouse steers the view unless something needs a cursor
-	local free = cursorFree
+	-- only shiftlock holds the mouse. Without it the cursor is free and the default camera turns while
+	-- the right button is held
+	local free = not shiftLock
+		or cursorFree
 		or buttonsShown
 		or GuiService.MenuIsOpen
 		or UserInputService:GetFocusedTextBox() ~= nil
-		or not C.MouseLook
 		or UserInputService.PreferredInput ~= Enum.PreferredInput.KeyboardAndMouse
 	if not free then
 		UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
@@ -330,7 +336,7 @@ function CameraController.start()
 
 	ContextActionService:BindAction("Hollow_FreeCursor", function(_, state)
 		if state == Enum.UserInputState.Begin then
-			cursorFree = not cursorFree
+			cursorFree = shiftLock and not cursorFree
 		end
 		return Enum.ContextActionResult.Pass
 	end, false, table.unpack(Config.Keys.FreeCursor))

@@ -61,7 +61,7 @@ Time base everywhere: `workspace:GetServerTimeNow()`, never os.clock.
 Helpers: `ReplicatedStorage.Hollow.CharacterState` -> `hasIFrames(char)`, `isStunned(char)`, `canAct(char)`.
 
 ## Input (ContextActionService, names prefixed "Hollow_")
-Taken by the controller: LeftShift / ButtonB (hold = sprint, tap = roll), L3 sprint, Q roll, LeftControl / R3 shiftlock (press on, press off), LeftAlt frees the cursor. Mouse wheel = zoom.
+Taken by the controller: LeftShift / ButtonB (hold = sprint, tap = roll), L3 sprint, Q roll, LeftControl / R3 shiftlock (press on, press off), LeftAlt lets the cursor out during shiftlock. The mouse is locked only while shiftlock is on; otherwise the cursor is free and holding the right button turns the camera. Mouse wheel = zoom.
 
 ## Camera (client) : StarterPlayerScripts.Hollow.Controllers.CameraController
 - `shake(intensity, duration)`, `punchFov(deltaDegrees, duration)`
