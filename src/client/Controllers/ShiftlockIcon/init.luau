@@ -30,14 +30,13 @@ type Look = {
 	turn: number, -- degrees they spin
 	grow: number, -- how much the eye swells
 	burst: number, -- 0 none, 1 full: torn streaks behind the icon
-	ring: Color3?, -- colour of the shock ring
+	ring: Color3?, -- colour of the shock ring; only a kill has one (Aaron disliked the white ring)
 }
-local BONE = Color3.fromRGB(255, 244, 230)
 local BLOOD = Color3.fromRGB(225, 24, 34)
 local LOOKS: { [Kind]: Look } = {
 	guard = { rank = 1, time = 0.2, throw = -2, turn = 0, grow = -0.08, burst = 0, ring = nil },
 	light = { rank = 2, time = 0.28, throw = 4, turn = 20, grow = 0.14, burst = 0.45, ring = nil },
-	heavy = { rank = 3, time = 0.42, throw = 7, turn = 50, grow = 0.26, burst = 0.8, ring = BONE },
+	heavy = { rank = 3, time = 0.42, throw = 7, turn = 50, grow = 0.26, burst = 1, ring = nil },
 	kill = { rank = 4, time = 0.55, throw = 10, turn = 90, grow = 0.36, burst = 1, ring = BLOOD },
 }
 
