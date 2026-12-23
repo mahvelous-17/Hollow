@@ -608,7 +608,7 @@ local function animate(rig: Rig, dt: number, now: number)
 		if axis.Magnitude > 0.02 and n.Y > 0.6 then
 			tilt = CFrame.fromAxisAngle(axis.Unit, math.asin(clamp(axis.Magnitude, 0, 1)) * planted * (1 - run * 0.5))
 		end
-		local footYaw = hipYaw * 0.8 - leg.side * mix(7, 1, moving) - leg.side * 8 * guard * stance
+		local footYaw = hipYaw * 0.8 - leg.side * mix(7, 1 + 6 * gallop, moving) - leg.side * 8 * guard * stance
 		local foot = tilt * CFrame.Angles(0, rad(footYaw), 0) * deg(pitch, 0, 0)
 		local pole = (CFrame.Angles(0, rad(footYaw), 0) * Vector3.new(0, 0, -1))
 		solveLeg(out, side, leg, pelvis, target, foot, pole, 0.1 * gallop)
@@ -622,12 +622,15 @@ local function animate(rig: Rig, dt: number, now: number)
 	local look = clamp(rig.yawRate * 5.5, -34, 34)
 	out.Neck = deg(leanF * 0.62 + 2 * guard - breath * 0.6 + air * 4, swing * 5 * moving * (0.6 + 0.4 * run) + look + 7 * guard * (1 - moving), -leanS * 0.6)
 	if gallop > 0 then
-		-- Aimed in root space, so the shoulders turn level however far the body leans.
+		-- The lean always points straight ahead. Turned with the shoulders, it rocks the body from side to
+		-- side when seen from the front, so most of the twist goes around the leaning spine.
 		local wind = stride(AT.ChestYaw, phase, sprint) / 10
 		local nod = stride(AT.ChestPitch, phase, sprint) / 10
 		local rock = stride(AT.ChestRoll, phase, sprint) / 10
 		local lateF = leanF - kick + rig.bend
-		local chest = CFrame.Angles(0, rad(wind), 0) * deg(-lateF - nod - air * 7, 0, rig.bendS - rock)
+		local chest = CFrame.Angles(0, rad(wind * 0.25), 0)
+			* deg(-lateF - nod - air * 7, 0, rig.bendS - rock)
+			* CFrame.Angles(0, rad(wind * 0.75), 0)
 		local head = CFrame.Angles(0, rad(wind * 0.12 + look), 0) * deg(-lateF * 0.3 + nod * 0.3 - air * 3, 0, leanS * 0.4)
 		local waist, neck = rig.joints.Waist, rig.joints.Neck
 		out.Waist = out.Waist:Lerp((pelvis.Rotation * waist.r0):Inverse() * chest * waist.r1, gallop)

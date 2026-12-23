@@ -11,15 +11,16 @@ The base is the first Elden Ring version (23 December 2026) with a new run. The 
 What changed in the run: Aaron asked for the feel of Project Slayers. We stepped through [gameplay footage](https://www.youtube.com/watch?v=qJeguw_ghow) frame by frame and keyed our own poses from what makes it read as anime; none of its animation files are used:
 
 - **Deep lean.** 31° at sprint and 14° at a jog (was 24° and 11°), head still up.
-- **Arms thrown back long, brought forward folded.** The back hand rises to about shoulder height with the elbow nearly straight, elbows held wide. The front arm folds in front of the chest.
+- **Arms thrown back long, brought forward folded.** The back hand rises to about shoulder height, close behind the shoulder. The front fist comes in ahead of its own side of the chest.
 - **Hold, then whip.** Each arm hangs on at both ends of the swing for about a quarter of the stride and crosses the middle fast. This matters more than any single pose.
 - **Shoulders twist hard** (21° each way at sprint) while the hips stay square.
 - **Back foot kicks up** to about knee height, sole showing.
 
 Keep from before: hips square and level, feet shoulder-wide, arms never crossing the chest. Aaron said the run looked girly when they did the opposite. Sprint is 21 studs/s, because at 24 the legs blur.
 
-![[83_run_anime.jpg]]
-Top: sprint from the side. Middle: sprint from behind. Bottom: jog.
+**Always check the front too.** The first pass was only looked at from the side and behind, and from the front it looked odd: both arms stuck out sideways, the body rocked left and right because the lean turned with the shoulders, and the legs were straight posts. Now the arms stay close, the lean always points straight ahead, the knees lift higher and turn out 7°.
+
+![[84_run_front_side_back.jpg]]
 
 Aaron wants animations made in Blender. The jog and sprint now are: 11 foot poses and 10 arm poses a stride, 40 baked frames, on a rig of the classic avatar body (`blender/run_anim.py`, `blender/out/hollow_run.blend`).
 
