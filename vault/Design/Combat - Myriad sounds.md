@@ -1,0 +1,28 @@
+# Combat - Myriad sounds
+
+How the three-armed kagune sounds, and how to change it. Data: `src/shared/Combat/MyriadSounds.luau`. Player: `src/client/Controllers/CombatController/MyriadAudio.luau`. Marrow still uses the single sounds in `MarrowLash.Sounds`.
+
+## Idea
+Film foley: no single recording sounds like a kagune, so each sound stacks recordings of real things on the same instant.
+
+| Part of the sound | Made from |
+|---|---|
+| Swing | whip whooshes, plus the low push of air from a heavy arm swing |
+| Armour plates | dry bone cracks and celery, quiet and quick |
+| Hit | meat being chopped, bone cracking, a dull body thud, then something wet |
+| Auger, Burrow | the same, plus huge rock hits and falling rubble |
+| Carapace | plates rattling shut, a low clunk, then creaking under strain |
+| Pull-out | gurgle and wet gristle, a tear and crack per arm, then plates ticking open |
+
+All clips are Pro Sound Effects recordings from the Creator Store: free, real recordings, no voices or music.
+
+## Rules
+- **Time by the loudest instant.** Most files open with about 0.1 s of silence, which made the old hits land late. Each clip stores its measured start, peak and level, and a layer says `peakAt`, so a hit peaks within about 0.02 s of contact.
+- **A miss must sound weaker than a hit.** Swing layers stay under the hit layers.
+- **Each step louder than the last:** Drumbeat stab, Shear and Undertow, then Auger, Burrow and Bristle.
+- **Never the same twice.** Give a clip several takes where you can; pitch varies by about 5% to 10%.
+- **`detail` layers** (rattles, drips) only play within 45 studs of the camera.
+- Everything runs through the `Kagune` sound group (inside `Combat`), which adds a short street echo and a compressor.
+
+## Adding a clip
+Measure it first. In Studio, load it in an `AudioPlayer` and read `GetWaveformAsync` at 8000 samples a second: `on` is the first sample above 15% of the peak, `peak` its time, `amp` its height.

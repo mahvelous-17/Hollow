@@ -1770,8 +1770,6 @@ end
 --- A hit stopped by the shell: hard sparks off the armour, no blood.
 function Fx.guard(pos: Vector3, dir: Vector3)
 	emitAt("Sparks", pos, 22, -dir)
-	Fx.sound("swingHeavy", pos, 1)
-	Fx.sound("hit", pos, 0.6)
 end
 
 --- A cut line: one long blade of light slashed across the victim in the screen

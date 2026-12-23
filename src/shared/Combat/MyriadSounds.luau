@@ -1,0 +1,244 @@
+--!strict
+--[[
+	How Myriad sounds. Pure data plus the timing maths; Controllers/CombatController/
+	MyriadAudio plays it.
+
+	Every sound is built the way film foley is: several recordings of real things
+	stacked on one moment. A hit is meat being chopped, plus bone cracking, plus a dull
+	body thud. A swing is a whip, plus the push of air behind it, plus the armour
+	plates ticking against each other.
+
+	Clips are Pro Sound Effects recordings, free on the Creator Store. Their timings
+	were measured from the audio itself: `on` is where the sound starts (most files
+	open with about 0.1 s of silence), `peak` is its loudest instant and `amp` how loud
+	that instant is. That is what lets a layer say "be loudest at 0.2 s", the frame the
+	blades land.
+]]
+
+export type Take = { id: number, on: number, peak: number, amp: number }
+export type Layer = {
+	clip: string, -- a key of Clips; one take is picked at random
+	vol: number, -- loudness of its peak, 1 = full scale
+	pitch: { number }, -- playback speed range
+	peakAt: number?, -- seconds into the cue at which it is loudest, or
+	from: number?, -- seconds into the cue at which it starts
+	skip: number?, -- seconds of the clip to jump past
+	stop: number?, -- seconds it may play before it fades out
+	x: number?, -- studs to the right of the body it comes from
+	detail: boolean?, -- too fine to hear from far away
+}
+
+local M = {}
+
+local function take(id: number, on: number, peak: number, amp: number): Take
+	return { id = id, on = on, peak = peak, amp = amp }
+end
+
+M.Clips = {
+	-- air
+	whip = { take(9126229255, 0.086, 0.191, 0.52), take(9126229488, 0.113, 0.235, 0.6), take(9126229409, 0.154, 0.234, 0.52) },
+	sweep = { take(9120629728, 0.162, 0.394, 0.77) },
+	push = { take(9120728815, 0.097, 0.12, 0.68), take(9120729007, 0.088, 0.139, 0.41), take(9120728883, 0.106, 0.122, 0.56), take(9120729339, 0.095, 0.111, 0.59) },
+	flick = { take(9120627691, 0.012, 0.079, 0.63), take(9120629501, 0.117, 0.192, 0.5) },
+	spin = { take(9125959352, 0.097, 0.293, 0.54) },
+	-- armour plates and bone
+	clack = { take(9113542363, 0.102, 0.156, 0.52), take(9113542208, 0.086, 0.138, 0.82), take(9113738454, 0.088, 0.105, 0.57) },
+	ripple = { take(9113542386, 0.104, 0.513, 0.53), take(9113538757, 0.046, 0.248, 0.43), take(9113540932, 0.103, 0.277, 0.51) },
+	crackle = { take(9113542694, 0.057, 0.701, 0.6) },
+	crack = { take(9113546532, 0.031, 0.046, 0.67), take(9113540587, 0.044, 0.098, 0.36) },
+	shell = { take(9120490790, 0.185, 0.19, 0.26) },
+	creak = { take(9125405369, 0.157, 0.875, 0.38), take(9125407481, 0.179, 0.753, 0.52) },
+	strain = { take(9125405388, 0.237, 1.041, 0.6) },
+	-- flesh
+	chop = { take(9116482367, 0.082, 0.096, 0.48), take(9116484222, 0.078, 0.083, 0.5), take(9116484665, 0.083, 0.108, 0.51), take(9116481543, 0.084, 0.092, 0.51) },
+	hack = { take(9116485127, 0.106, 0.169, 0.99), take(9116485130, 0.117, 0.19, 0.97) },
+	stab = { take(9125619646, 0.059, 0.079, 0.71), take(9113511790, 0.004, 0.01, 0.93) },
+	gut = { take(9113484620, 0.036, 0.043, 0.57) },
+	skull = { take(9113509723, 0.029, 0.03, 0.55) },
+	splat = { take(9114741337, 0.557, 0.591, 0.68), take(9114741339, 0.584, 0.64, 0.6) },
+	slime = { take(9119990452, 0.128, 0.165, 0.54), take(9119990528, 0.337, 0.394, 0.31) },
+	gurgle = { take(9113607285, 0.55, 0.586, 0.71) },
+	gristle = { take(9119560180, 0.2, 0.21, 0.32), take(9119559515, 0.405, 0.623, 0.31), take(9119558965, 0.077, 0.711, 0.26) },
+	-- road
+	rock = { take(9118613208, 0.105, 0.113, 0.74), take(9118612665, 0.103, 0.14, 0.77) },
+	grind = { take(9118617328, 0.073, 0.234, 0.97) },
+	dirt = { take(9118598469, 0.003, 0.005, 1) },
+	rumble = { take(9114222038, 0.399, 1.179, 0.25) },
+	debris = { take(9125869505, 0.002, 0.401, 0.39), take(9125869797, 0.002, 0.019, 0.35) },
+} :: { [string]: { Take } }
+
+-- One stab of Drumbeat, landing `at` seconds in, from the tail on side `x`.
+local function stab(at: number, x: number, vol: number, pitch: number): { Layer }
+	return {
+		{ clip = "flick", vol = 0.34 * vol, pitch = { pitch, pitch * 1.08 }, peakAt = at - 0.03, stop = 0.08, x = x },
+		{ clip = "push", vol = 0.3 * vol, pitch = { 1.1, 1.2 }, peakAt = at - 0.02, x = x },
+		{ clip = "clack", vol = 0.16 * vol, pitch = { 0.9, 1.05 }, peakAt = at, x = x, detail = true },
+	}
+end
+
+local function join(lists: { { Layer } }): { Layer }
+	local all: { Layer } = {}
+	for _, list in lists do
+		for _, layer in list do
+			table.insert(all, layer)
+		end
+	end
+	return all
+end
+
+-- Heard whether or not anything is hit. Times are the move's own (see MyriadMoves).
+M.Moves = {
+	Shear = {
+		{ clip = "ripple", vol = 0.15, pitch = { 0.95, 1.1 }, from = 0, stop = 0.4, detail = true },
+		{ clip = "whip", vol = 0.2, pitch = { 1, 1.08 }, peakAt = 0.15, x = 5 },
+		{ clip = "whip", vol = 0.18, pitch = { 0.88, 0.96 }, peakAt = 0.18, x = -5 },
+		{ clip = "push", vol = 0.25, pitch = { 1, 1.1 }, peakAt = 0.16 },
+		-- the two blades scrape past each other
+		{ clip = "clack", vol = 0.24, pitch = { 0.8, 0.9 }, peakAt = 0.2 },
+	},
+	Undertow = {
+		{ clip = "ripple", vol = 0.13, pitch = { 0.85, 0.95 }, from = 0, stop = 0.4, detail = true },
+		{ clip = "sweep", vol = 0.42, pitch = { 1.25, 1.35 }, peakAt = 0.17, x = -3 },
+		-- the plates drag along the road
+		{ clip = "grind", vol = 0.2, pitch = { 0.85, 0.95 }, peakAt = 0.19, stop = 0.34 },
+	},
+	Drumbeat = join({ stab(0.17, 4, 0.9, 1.1), stab(0.27, -4, 0.95, 1.02), stab(0.37, 0, 1.15, 0.9) }),
+	Auger = {
+		-- three tails twist tight...
+		{ clip = "creak", vol = 0.26, pitch = { 1.25, 1.35 }, from = 0.02, skip = 0.2, stop = 0.3, x = 3 },
+		{ clip = "crackle", vol = 0.24, pitch = { 1.3, 1.4 }, from = 0.04, stop = 0.34, x = 3 },
+		-- ...and are driven through
+		{ clip = "sweep", vol = 0.42, pitch = { 0.92, 1 }, peakAt = 0.33 },
+		{ clip = "push", vol = 0.42, pitch = { 0.75, 0.85 }, peakAt = 0.34 },
+		{ clip = "spin", vol = 0.25, pitch = { 1.3, 1.4 }, peakAt = 0.3, stop = 0.6 },
+		{ clip = "rock", vol = 0.42, pitch = { 0.9, 1 }, peakAt = 0.37, stop = 1.1 },
+		{ clip = "debris", vol = 0.12, pitch = { 0.95, 1.1 }, from = 0.45, detail = true },
+	},
+	Burrow = {
+		{ clip = "ripple", vol = 0.18, pitch = { 0.85, 0.95 }, from = 0, stop = 0.4, detail = true },
+		{ clip = "sweep", vol = 0.36, pitch = { 1.1, 1.2 }, peakAt = 0.24 },
+		-- two tails punch through the road, then the third
+		{ clip = "dirt", vol = 0.5, pitch = { 0.7, 0.78 }, peakAt = 0.28 },
+		{ clip = "rock", vol = 0.36, pitch = { 1.15, 1.25 }, peakAt = 0.29, stop = 0.45 },
+		{ clip = "dirt", vol = 0.36, pitch = { 0.82, 0.9 }, peakAt = 0.32, x = 3 },
+	},
+	Carapace = {
+		{ clip = "push", vol = 0.25, pitch = { 1.1, 1.2 }, peakAt = 0.06 },
+		{ clip = "crackle", vol = 0.3, pitch = { 1.2, 1.3 }, from = 0, stop = 0.75 },
+		{ clip = "clack", vol = 0.38, pitch = { 0.68, 0.75 }, peakAt = 0.12 }, -- it locks shut
+		{ clip = "gut", vol = 0.25, pitch = { 0.8, 0.9 }, peakAt = 0.13 },
+		{ clip = "strain", vol = 0.13, pitch = { 0.75, 0.8 }, from = 0.15, skip = 0.2, stop = 0.9, detail = true },
+	},
+	Bristle = {
+		{ clip = "crack", vol = 0.5, pitch = { 0.8, 0.88 }, peakAt = 0.03 },
+		{ clip = "whip", vol = 0.25, pitch = { 0.8, 0.88 }, peakAt = 0.12 },
+		{ clip = "push", vol = 0.4, pitch = { 0.8, 0.9 }, peakAt = 0.12 },
+		{ clip = "rock", vol = 0.45, pitch = { 0.85, 0.92 }, peakAt = 0.14, stop = 1.2 },
+		{ clip = "debris", vol = 0.12, pitch = { 0.9, 1 }, from = 0.3, detail = true },
+	},
+} :: { [string]: { Layer } }
+
+-- At the body that was hit. 0 is the contact frame, so everything peaks at once.
+local LIGHT: { Layer } = {
+	{ clip = "chop", vol = 0.6, pitch = { 0.92, 1.06 }, peakAt = 0.012 },
+	{ clip = "gut", vol = 0.4, pitch = { 0.9, 1.05 }, peakAt = 0.012 },
+	{ clip = "crack", vol = 0.2, pitch = { 1.05, 1.2 }, peakAt = 0.02, stop = 0.25 },
+	{ clip = "slime", vol = 0.12, pitch = { 1, 1.15 }, from = 0.05, stop = 0.4, detail = true },
+}
+local STAB: { Layer } = {
+	{ clip = "stab", vol = 0.5, pitch = { 0.95, 1.1 }, peakAt = 0.012 },
+	{ clip = "gut", vol = 0.32, pitch = { 1, 1.15 }, peakAt = 0.012 },
+	{ clip = "clack", vol = 0.14, pitch = { 1.1, 1.25 }, peakAt = 0.02, detail = true },
+}
+local HEAVY: { Layer } = {
+	{ clip = "hack", vol = 0.62, pitch = { 0.85, 0.93 }, peakAt = 0.015 },
+	{ clip = "gut", vol = 0.6, pitch = { 0.7, 0.78 }, peakAt = 0.015 },
+	{ clip = "skull", vol = 0.3, pitch = { 0.8, 0.9 }, peakAt = 0.015 },
+	{ clip = "crack", vol = 0.4, pitch = { 0.85, 0.95 }, peakAt = 0.04, stop = 0.5 },
+	{ clip = "splat", vol = 0.26, pitch = { 0.9, 1 }, from = 0.07, stop = 1, detail = true },
+}
+
+M.Hits = {
+	Shear = LIGHT,
+	Undertow = {
+		{ clip = "chop", vol = 0.55, pitch = { 0.85, 0.95 }, peakAt = 0.012 },
+		{ clip = "gut", vol = 0.42, pitch = { 0.8, 0.9 }, peakAt = 0.012 },
+		{ clip = "gristle", vol = 0.2, pitch = { 1, 1.15 }, from = 0.03, stop = 0.35 }, -- the hook dragging
+		{ clip = "slime", vol = 0.16, pitch = { 0.85, 0.95 }, from = 0.05, stop = 0.5, detail = true },
+	},
+	Drumbeat = STAB,
+	Auger = HEAVY,
+	Burrow = HEAVY,
+	Bristle = HEAVY,
+	-- a hit landing on the closed shell
+	Guarded = {
+		{ clip = "clack", vol = 0.55, pitch = { 0.6, 0.68 }, peakAt = 0.01 },
+		{ clip = "skull", vol = 0.4, pitch = { 0.6, 0.7 }, peakAt = 0.01 },
+		{ clip = "gut", vol = 0.4, pitch = { 0.75, 0.85 }, peakAt = 0.01 },
+		{ clip = "shell", vol = 0.2, pitch = { 0.85, 1 }, peakAt = 0.03, detail = true },
+	},
+} :: { [string]: { Layer } }
+
+-- Burrow under the road: `Tunnel` runs along the crack, `Erupt` is the jaw coming up,
+-- with 0.07 s as its loudest instant.
+M.Tunnel = {
+	{ clip = "rumble", vol = 0.42, pitch = { 0.9, 1 }, from = 0, skip = 0.55, stop = 0.42 },
+	{ clip = "crackle", vol = 0.12, pitch = { 0.7, 0.8 }, from = 0.02, stop = 0.4, detail = true },
+} :: { Layer }
+M.Erupt = {
+	{ clip = "rock", vol = 0.62, pitch = { 0.85, 0.92 }, peakAt = 0.05, stop = 1.6 },
+	{ clip = "dirt", vol = 0.4, pitch = { 0.6, 0.66 }, peakAt = 0.05 },
+	{ clip = "push", vol = 0.45, pitch = { 0.8, 0.9 }, peakAt = 0.06 },
+	{ clip = "clack", vol = 0.42, pitch = { 0.62, 0.7 }, peakAt = 0.08 }, -- the jaw snaps shut
+	{ clip = "debris", vol = 0.16, pitch = { 0.9, 1 }, from = 0.25, detail = true },
+} :: { Layer }
+
+-- The pull-out, one cue per beat of the growth (see Fx.grow for the events).
+M.Grow = {
+	-- the back swells before anything shows
+	swell = {
+		{ clip = "gurgle", vol = 0.34, pitch = { 0.6, 0.68 }, from = 0.02, stop = 0.5 },
+		{ clip = "gristle", vol = 0.45, pitch = { 0.75, 0.85 }, from = 0, stop = 0.55 },
+		{ clip = "strain", vol = 0.2, pitch = { 0.65, 0.7 }, from = 0, stop = 0.6, detail = true },
+	},
+	-- one arm breaks the skin and slides out
+	tear = {
+		{ clip = "stab", vol = 0.45, pitch = { 0.62, 0.72 }, peakAt = 0.015 },
+		{ clip = "crack", vol = 0.48, pitch = { 0.75, 0.88 }, peakAt = 0.03, stop = 0.4 },
+		{ clip = "splat", vol = 0.28, pitch = { 0.8, 0.95 }, from = 0.03, stop = 0.6 },
+		{ clip = "gristle", vol = 0.36, pitch = { 0.85, 1 }, from = 0.1, stop = 0.8 },
+		{ clip = "slime", vol = 0.24, pitch = { 0.7, 0.8 }, from = 0.12, stop = 0.9, detail = true },
+	},
+	-- its plates and blades flick open from root to tip
+	spread = {
+		{ clip = "crackle", vol = 0.3, pitch = { 1.05, 1.25 }, from = 0, stop = 0.8 },
+		{ clip = "ripple", vol = 0.16, pitch = { 1.15, 1.3 }, from = 0.25, stop = 0.6, detail = true },
+	},
+	-- attacking from cold: straight out, no build-up
+	quick = {
+		{ clip = "stab", vol = 0.3, pitch = { 0.75, 0.85 }, peakAt = 0.015 },
+		{ clip = "crack", vol = 0.28, pitch = { 0.95, 1.05 }, peakAt = 0.03, stop = 0.3 },
+	},
+	retract = {
+		{ clip = "ripple", vol = 0.32, pitch = { 0.95, 1.1 }, from = 0, stop = 0.5 },
+		{ clip = "slime", vol = 0.32, pitch = { 0.75, 0.85 }, from = 0.1, stop = 0.6 },
+		{ clip = "gut", vol = 0.32, pitch = { 0.7, 0.8 }, peakAt = 0.62 }, -- the back closes
+	},
+} :: { [string]: { Layer } }
+
+--- When to start a layer, and where in its clip, so that it peaks (or starts) on
+--- time at this speed. A swing too short for the whole run-up joins it part way.
+function M.schedule(layer: Layer, clip: Take, speed: number): (number, number)
+	local offset = math.max(clip.on - 0.01, 0) + (layer.skip or 0)
+	if not layer.peakAt then
+		return layer.from or 0, offset
+	end
+	local wait = layer.peakAt - (clip.peak - offset) / speed
+	if wait < 0 then
+		offset -= wait * speed
+		wait = 0
+	end
+	return wait, offset
+end
+
+return M
