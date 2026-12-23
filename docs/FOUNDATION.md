@@ -73,6 +73,7 @@ Taken by combat: Q / D-pad down pulls the kagune out and puts it away; attacks d
 - `shake(intensity, duration)`, `punchFov(deltaDegrees, duration)`
 - `setShiftLock(on)`, `isShiftLocked()`, `shiftLockChanged`, `getShiftLockYaw()` : shiftlock; the character faces where the camera looks. There is no target lock-on.
 - `isReticleShown()` : true while the shiftlock icon is on screen (`ShiftlockIcon` draws it)
+- `ShiftlockIcon.hit("light" | "heavy" | "kill" | "guard")` : the icon reacts to a hit the local player landed; CombatController calls it
 - `setScripted(on)` : hands workspace.CurrentCamera to you (cutscenes, the train intro). Call setScripted(false) to give it back.
 - `CameraController.ShoulderOffset` is tunable in Config.
 
