@@ -11,6 +11,9 @@
 	speed, a two-bone solver bends hip and knee to reach it, and the body leans with the real
 	acceleration and turn rate. No animation uploads are needed, and it fits any R15 avatar.
 
+	Config.Movement.Gait picks what is shown. "Roblox" (now): the player's own animations, with lean and
+	trailing chest and arms added by overStock; only dodges use the poses below. "Mocap": all of it.
+
 	Runs from Poses.before (PreSimulation, after the Animator), so attack poses stack on top.
 	Every client animates every player from replicated motion plus the Dodge* attributes.
 
@@ -25,6 +28,7 @@ local Config = require(Hollow:WaitForChild("Config"))
 local Motion = require(script.Parent:WaitForChild("Motion"))
 
 local DODGES = Config.Dodges
+local STOCK = Config.Movement.Gait == "Roblox"
 local VIEW_RANGE = 140 -- studs from the camera; further away the stock animation is fine
 local TAU = math.pi * 2
 local ID = CFrame.identity
@@ -58,6 +62,8 @@ type Rig = {
 	guard: number, weight: number,
 	dodge: { kind: string, start: number }?,
 	conns: { RBXScriptConnection },
+	base: { [string]: CFrame }, wrote: { [string]: CFrame }, -- the stock animation's pose, and what we made of it
+	cover: number, kick: number, side: number, lean: number, -- how much a dodge hides the stock pose; forces on it
 }
 
 local Locomotion = {}
@@ -151,7 +157,7 @@ local function build(model: Model): Rig?
 		air = 0, fallSpeed = 0, grounded = true,
 		dip = 0, dipVel = 0, drop = 0,
 		bendF = 0, bendFVel = 0, bendS = 0, bendSVel = 0, seed = math.random() * 100, guard = 0, weight = 0,
-		dodge = nil, conns = {},
+		dodge = nil, conns = {}, base = {}, wrote = {}, cover = 0, kick = 0, side = 0, lean = 0,
 	}
 end
 
@@ -449,7 +455,7 @@ local function animate(rig: Rig, dt: number, now: number)
 	rig.phase = (rig.phase + cadence * dt) % 1
 	local phase = rig.phase
 	-- a foot lands when its half of the cycle wraps round
-	if grounded and moving > 0.6 and dt < 0.05 then
+	if not STOCK and grounded and moving > 0.6 and dt < 0.05 then
 		for _, leg in rig.legs do
 			if (phase + leg.phase) % 1 < cadence * dt then
 				footfall(rig, leg, speed, sprint)
@@ -719,6 +725,12 @@ local function animate(rig: Rig, dt: number, now: number)
 		out[side .. "Wrist"] = ID
 	end
 
+	rig.cover = math.max(rollW, stepW)
+	-- smoothed, so clipping a kerb doesn't snap the body upright
+	rig.kick = mix(rig.kick, kick * (1 - air), 1 - exp(-9 * dt))
+	rig.side = leanS
+	rig.lean = 7 * sprint * ahead * (1 - air)
+
 	-- ---- roll: the whole body turns over a ball on the ground
 	if rollW > 0 then
 		local turn = smooth((k - 0.05) / 0.62)
@@ -747,20 +759,45 @@ local function animate(rig: Rig, dt: number, now: number)
 	out.Root = rig.joints.Root.c0:Inverse() * pelvis * rig.joints.Root.c1
 end
 
+-- The player's own Roblox animation, with weight added: the body leans with acceleration and turns, the
+-- chest and arms trail behind. Only a dodge replaces the pose.
+local function overStock(rig: Rig)
+	local base, wrote, joints = rig.base, rig.wrote, rig.joints
+	for name in out do
+		local now = joints[name].inst.Transform
+		-- a joint the current animation leaves alone still holds what we wrote last frame
+		if now ~= wrote[name] then
+			base[name] = now
+		end
+	end
+	local lean = rig.lean + rig.kick * 0.55
+	local lagF, lagS = rig.bendF - rig.kick, rig.bendS - rig.side
+	local late = clamp(rig.bendFVel * 0.08, -18, 18)
+	local look = clamp(rig.yawRate * 3, -20, 20)
+	for name, dodge in out do
+		local cf = base[name]
+		if name == "Root" then
+			local r = joints.Root
+			local pelvis = r.c0 * cf * r.c1:Inverse()
+			pelvis = CFrame.new(pelvis.Position) * deg(-lean, 0, rig.side * 0.6) * pelvis.Rotation
+			cf = r.c0:Inverse() * pelvis * r.c1
+		elseif name == "Waist" then
+			cf *= deg(-lagF * 0.8, 0, lagS * 0.6)
+		elseif name == "Neck" then
+			cf *= deg(lean * 0.6, look, -rig.side * 0.4)
+		elseif name == "RightShoulder" or name == "LeftShoulder" then
+			cf = deg(late, 0, 0) * cf
+		end
+		out[name] = cf:Lerp(dodge, rig.cover)
+	end
+end
+
 function Locomotion.step(dt: number)
 	dt = clamp(dt, 1 / 1000, 0.1)
 	local cam = workspace.CurrentCamera
 	local eye = cam.CFrame.Position
 	local now = os.clock()
 	for model, rig in rigs do
-		if math.abs(rig.hum.HipHeight - rig.hipHeight) > 0.01 then
-			local fresh = build(model) -- the body was rescaled
-			if fresh then
-				fresh.conns = rig.conns
-				rigs[model] = fresh
-				rig = fresh
-			end
-		end
 		if not rig.root.Parent or (rig.root.Position - eye).Magnitude > VIEW_RANGE then
 			continue
 		end
@@ -782,9 +819,13 @@ function Locomotion.step(dt: number)
 			continue
 		end
 		animate(rig, dt, now)
+		if STOCK then
+			overStock(rig)
+		end
 		for name, cf in out do
 			local inst = rig.joints[name].inst
 			inst.Transform = if rig.weight > 0.99 then cf else inst.Transform:Lerp(cf, rig.weight)
+			rig.wrote[name] = inst.Transform
 		end
 	end
 end

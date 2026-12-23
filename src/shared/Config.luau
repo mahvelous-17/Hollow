@@ -3,18 +3,10 @@
 -- Scale: 1 stud ~ 0.35 m, a character is ~5 studs.
 local Config = {}
 
--- Human proportions for every player (Services.BodyProportions).
-Config.Body = {
-	Enabled = true,
-	Scales = {
-		BodyHeightScale = 0.95, BodyWidthScale = 0.85, BodyDepthScale = 0.85, HeadScale = 0.95,
-		BodyTypeScale = 1, BodyProportionScale = 1,
-	},
-}
-
 Config.Movement = {
-	WalkSpeed = 12, -- the jog: ~4.2 m/s
-	SprintSpeed = 20, -- ~7 m/s, about as fast as a person can really run
+	Gait = "Roblox", -- "Roblox": the player's own animations with weight added. "Mocap": the clips in Motion
+	WalkSpeed = 13, -- ~4.5 m/s
+	SprintSpeed = 25, -- ~8.8 m/s
 	BackpedalMult = 0.78, -- moving away from a locked target
 
 	-- Weight. Speeds are studs/s, accelerations studs/s^2, turn rates rad/s.

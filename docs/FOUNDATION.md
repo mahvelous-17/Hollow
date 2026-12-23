@@ -82,7 +82,7 @@ There is no Rojo server running on the shared machine yet, so Studio is updated 
 - If you install Rojo later: `rojo serve` with the `default.project.json` at the repo root. It only maps the three Hollow folders and ignores everything else (`$ignoreUnknownInstances`), so the city, props and other people's work are never touched.
 
 ## Movement feel (current numbers, see Config)
-- `Controllers.CharacterController` owns speed and heading: Jog 12, sprint 20 studs/s, with acceleration, braking and turn rates, so runs curve and turning back plants first. API: `dodged`, `isSprinting()`, `isDodging()`, `face(direction, seconds)`.
+- `Controllers.CharacterController` owns speed and heading: Jog 13, sprint 25 studs/s, with acceleration, braking and turn rates, so runs curve and turning back plants first. API: `dodged`, `isSprinting()`, `isDodging()`, `face(direction, seconds)`.
 - Sprint drains 14/s, regen 28/s after 0.9 s (1.6 s if you ran dry). Running dry stops the sprint until stamina reaches 35 and you press sprint again.
 - Roll: 22 stamina, 12.5 studs in 0.72 s, i-frames 0.43 s. With no direction held it is a backstep (14 stamina, 6.5 studs, i-frames 0.24 s). No air dodge.
 - Camera: centred behind the character, mouse always turns the view, drifts behind you slowly, FOV 66 -> 71 while sprinting. The cursor frees itself when a menu or button shows.
@@ -90,12 +90,9 @@ There is no Rojo server running on the shared machine yet, so Studio is updated 
 
 ## Body animation (client) : CharacterController.Locomotion and CharacterController.Motion
 - Every client animates all nearby R15 players from replicated velocity and the Dodge attributes, through `Combat.Poses.before`, so attack poses stack on top.
-- `Motion` holds walk, run, sprint and idle as a few sine waves per joint. `Locomotion` blends them by speed and hangs the chest and arms on springs.
-- Walk, run and sprint rows are motion capture of real people, legs included, made with `tools/mocap`. `Locomotion` corrects the feet so planted ones stay still, and adds lean, springs, rolls and attacks on top.
-- `Services.BodyProportions` gives players human proportions from `Config.Body`. Read sizes and `HipHeight` live: they change just after spawn.
-- Each landing calls `footfall`: a step sound on the root part, dust when sprinting, and `Locomotion.onStep(weight, side)`, which drives `CameraController.footfall` for the local player. The stock `Running` loop is muted.
-- When editing the `JOG` or `SPRINT` swing keys, keep the foot clear of the hip in mid swing, or the thigh snaps round in one frame.
-- To replace a clip, keep phase 0 on the right foot's furthest reach and regenerate its rows.
+- `Config.Movement.Gait = "Roblox"` (now): players keep their own avatar's Roblox animations and body size. `Locomotion.overStock` adds a lean with acceleration and turns, and a chest and arms that trail behind. Only the roll and backstep replace the pose.
+- `Gait = "Mocap"` shows the older motion capture clips in `Motion` (made with `tools/mocap`), with feet placed by code, footstep sounds, dust and the camera dip. Aaron turned this look down; keep it off.
+- Keep new steps small and get Aaron's yes on each before adding the next.
 
 ## Not done yet (next steps)
 - Rolls, jumps, strafing and backpedalling are still formula driven, not human motion clips.
