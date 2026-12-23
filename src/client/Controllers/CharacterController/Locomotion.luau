@@ -2,8 +2,8 @@
 --[[
 	Procedural full-body movement animation for player characters (client only).
 
-	Layers, bottom to top: human motion clips (Motion) for the hips, spine and arms; feet placed by
-	hand so they lock to the ground; springs that make the chest and arms trail the hips; then rolls,
+	Layers, bottom to top: recorded human motion (Motion) for the whole body; feet corrected so they
+	lock to the ground; springs that make the chest and arms trail the hips; then rolls,
 	air and guard poses.
 
 	Why feet are procedural: Roblox's stock walk and run play at a fixed stride, so feet slide and the body
@@ -23,7 +23,6 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Hollow = ReplicatedStorage:WaitForChild("Hollow")
 local Config = require(Hollow:WaitForChild("Config"))
 local Motion = require(script.Parent:WaitForChild("Motion"))
-local Clips = require(script.Parent:WaitForChild("Clips"))
 
 local DODGES = Config.Dodges
 local VIEW_RANGE = 140 -- studs from the camera; further away the stock animation is fine
@@ -40,7 +39,7 @@ type Leg = {
 	rest: Vector3, -- ankle at rest, root space
 	ground: number, -- smoothed ground height under the foot, relative to flat
 	normal: Vector3,
-	slide: Vector3, last: Vector3?, -- keeps a planted foot still while a clip plays
+	slide: Vector3, last: Vector3?, -- keeps a planted foot still while a recording plays
 }
 type Rig = {
 	model: Model, root: BasePart, hum: Humanoid,
@@ -64,8 +63,6 @@ type Rig = {
 local Locomotion = {}
 --- Local player only: true while locked on, for the ready stance.
 Locomotion.ready = false
---- Which run in Clips.styles to play. Any other name falls back to the Motion clips.
-Locomotion.style = Config.Movement.RunStyle
 --- Called for each step of the local player: how hard (0 to 1) and which side (1 right, -1 left).
 Locomotion.onStep = nil :: ((weight: number, side: number) -> ())?
 
@@ -382,7 +379,6 @@ end
 local out: { [string]: CFrame } = {}
 local moved: Motion.Pose, rested: Motion.Pose = {}, {}
 local GAITS, REST = { Motion.Walk, Motion.Run, Motion.Dash }, { Motion.Idle }
-local clipPose: Clips.Frame = {}
 local gaitWeights, restWeights = { 0, 0, 0 }, { 1 }
 
 local function animate(rig: Rig, dt: number, now: number)
@@ -413,7 +409,7 @@ local function animate(rig: Rig, dt: number, now: number)
 	local speed = vel.Magnitude
 	local moving = smooth((speed - 0.3) / 2.2)
 	local run = smooth((speed - 5) / 6)
-	local sprint = smooth((speed - 15) / 8)
+	local sprint = smooth((speed - 13) / 6)
 	local dir = if speed > 0.2 then vel / speed else Vector3.new(0, 0, -1)
 
 	-- ---- landing
@@ -448,9 +444,8 @@ local function animate(rig: Rig, dt: number, now: number)
 
 	-- ---- stride: cadence rises with speed, and a foot is down only as long as the leg can reach
 	local turning = smooth((math.abs(rig.yawRate) - 1.2) / 3) * (1 - moving) -- small steps while turning on the spot
-	-- long strides: a slow, heavy beat reads as power, a quick one as scurrying
-	local style = Clips.get(Locomotion.style)
-	local cadence = (if style then mix(0.94 + 0.031 * speed, 0.8 + 0.05 * speed, run) else 0.94 + 0.031 * speed) * math.max(moving, turning * 0.9) -- strides per second
+	-- the pace the recorded people ran at, quickening gently with speed
+	local cadence = (0.75 + 0.0625 * speed) * math.max(moving, turning * 0.9) -- strides per second
 	rig.phase = (rig.phase + cadence * dt) % 1
 	local phase = rig.phase
 	-- a foot lands when its half of the cycle wraps round
@@ -525,36 +520,25 @@ local function animate(rig: Rig, dt: number, now: number)
 	gaitWeights[1] = 1 - run
 	gaitWeights[2] = run * (1 - sprint)
 	gaitWeights[3] = run * sprint
-	local offset = Motion.sample(moved, GAITS, gaitWeights, phase + 0.05, mix(1.4, 1.2, sprint) + 0.2 * wander)
+	-- Faster than the recording: hurry the planted foot and hang longer in the air, then lengthen the
+	-- stride for whatever is left.
+	local need = speed / math.max(cadence * mix(1.97, mix(3.4, 3.47, sprint), run) * L, 0.1)
+	local hurry = clamp(need / 1.1 - 1, 0, 0.35) * run
+	local footScale = clamp(need / (1 + hurry), 0.4, 1.3)
+	local motionPhase = phase + 0.06 + hurry * (sin(2 * TAU * (phase - 0.14)) + sin(2 * TAU * 0.14)) / (2 * TAU)
+	local offset = Motion.sample(moved, GAITS, gaitWeights, motionPhase, 1 + 0.12 * wander)
 	local restOffset = Motion.sample(rested, REST, restWeights, now / 5.6 + rig.seed, 1)
 	for name, cf in moved do
-		moved[name] = rested[name]:Lerp(cf, moving)
+		moved[name] = (rested[name] or ID):Lerp(cf, moving)
 	end
 	offset = restOffset:Lerp(offset, moving)
 	local human = (1 - air) * mix(1 - 0.8 * guard, ahead, moving)
 	local force = deg(-kick * 0.4, 0, leanS * 0.6)
-	local humanPelvis = rig.pelvis0 + Vector3.new(offset.X * L, (offset.Y - bob * gallop * mix(0.05, 0.075, sprint)) * L + dip + rig.drop, offset.Z * L)
+	local humanPelvis = rig.pelvis0 + Vector3.new(offset.X * L, offset.Y * L + dip + rig.drop, offset.Z * L)
 	humanPelvis *= force * moved.Root
 	pelvis = pelvis:Lerp(humanPelvis, human)
 
-	-- ---- hand-animated run: the whole pose comes from the clip, legs included
-	local clipW, footScale = 0, 1
-	if style then
-		clipW = human * gallop
-	end
-	if style and clipW > 0.001 then
-		-- Faster than the clip was made for: hurry the planted foot and hang longer in the air,
-		-- then lengthen the stride for whatever is left.
-		local need = speed / math.max(cadence * style.stride * L / Clips.LEG, 0.1)
-		local hurry = clamp(need / 1.15 - 1, 0, 0.4)
-		footScale = clamp(need / (1 + hurry), 0.6, 1.3)
-		Clips.sample(style.name, phase + hurry * (sin(2 * TAU * (phase - 0.12)) + sin(2 * TAU * 0.12)) / (2 * TAU), clipPose)
-		local r = rig.joints.Root
-		local t = clipPose.Root
-		local clipPelvis = r.c0 * (t.Rotation + t.Position * (L / Clips.LEG)) * r.c1:Inverse()
-		clipPelvis = CFrame.new(clipPelvis.Position + up * (dip + rig.drop)) * force * deg(-style.lean * 0.4 * sprint, 0, 0) * clipPelvis.Rotation
-		pelvis = pelvis:Lerp(clipPelvis, clipW)
-	end
+	local legW = human * moving -- how much of the recorded legs to use
 
 	-- ---- dodge progress
 	local dodge = rig.dodge
@@ -603,23 +587,24 @@ local function animate(rig: Rig, dt: number, now: number)
 		local z = rest.Z - leg.side * stance * L * mix(0.04, -0.2, guard)
 		local target = Vector3.new(x, rest.Y + raise, z) + dir * along * moving
 
-		local clipFoot, clipKnee = ID, ID
-		if clipW > 0.001 then
-			clipKnee = pelvis * leg.hip.c0 * clipPose[side .. "Hip"] * leg.hip.c1:Inverse() * leg.knee.c0
-			clipFoot = clipKnee * clipPose[side .. "Knee"] * leg.knee.c1:Inverse() * leg.ankle.c0
-			local at = clipFoot.Position - up * rig.drop
+		local footRot, kneeRot = ID, ID
+		if legW > 0.001 then
+			local thigh = pelvis * leg.hip.c0 * moved[side .. "Hip"] * leg.hip.c1:Inverse()
+			local shin = thigh * leg.knee.c0 * moved[side .. "Knee"] * leg.knee.c1:Inverse()
+			local at = (shin * leg.ankle.c0).Position - up * rig.drop
+			kneeRot = thigh.Rotation
+			footRot = shin.Rotation * moved[side .. "Ankle"]
 			local spot = Vector3.new(at.X, math.max(at.Y, rest.Y), at.Z * footScale)
 			local last = leg.last
-			if last and at.Y < rest.Y + 0.14 * L then
-				-- planted: go back exactly as fast as the ground, whatever the clip does
+			if last and at.Y < rest.Y + 0.14 * L and spot.Z > last.Z then
+				-- planted: go back exactly as fast as the ground, whatever the recording does
 				local slide = leg.slide - vel * dt - (spot - last) * Vector3.new(1, 0, 1)
 				leg.slide = if slide.Magnitude > 0.45 * L then slide.Unit * 0.45 * L else slide
 			else
 				leg.slide *= exp(-12 * dt)
 			end
 			leg.last = spot
-			target = target:Lerp(spot + leg.slide, clipW)
-			clipFoot = clipFoot.Rotation * clipPose[side .. "Ankle"] * leg.ankle.r1:Inverse()
+			target = target:Lerp(spot + leg.slide, legW)
 		else
 			leg.slide, leg.last = Vector3.zero, nil
 		end
@@ -662,15 +647,15 @@ local function animate(rig: Rig, dt: number, now: number)
 		local footYaw = hipYaw * 0.8 - leg.side * mix(7, 1, moving) - leg.side * 8 * guard * stance
 		local foot = tilt * CFrame.Angles(0, rad(footYaw), 0) * deg(pitch, 0, 0)
 		local pole = (CFrame.Angles(0, rad(footYaw), 0) * Vector3.new(0, 0, -1))
-		if clipW > 0.001 then
-			foot = foot:Lerp(tilt * clipFoot, clipW * (1 - air))
-			pole = pole:Lerp(clipKnee.Rotation * leg.knee.r0:Inverse() * Vector3.new(0, 0, -1), clipW) -- the clip's own knee direction
+		if legW > 0.001 then
+			foot = foot:Lerp(tilt * footRot, legW * (1 - air))
+			pole = pole:Lerp(kneeRot * Vector3.new(0, 0, -1), legW) -- the recorded knee direction
 			-- ease into a straight leg instead of snapping it
 			local hip = (pelvis * leg.hip.c0).Position
 			local far, soft = (target - hip).Magnitude, 0.9 * L
 			if far > soft then
 				local eased = soft + 0.095 * L * (1 - exp(-(far - soft) / (0.095 * L)))
-				target = target:Lerp(hip + (target - hip) * (eased / far), clipW)
+				target = target:Lerp(hip + (target - hip) * (eased / far), legW)
 			end
 		end
 		solveLeg(out, side, leg, pelvis, target, foot, pole)
@@ -688,11 +673,6 @@ local function animate(rig: Rig, dt: number, now: number)
 	local trail = deg(-rig.bendF - 13 * stepW, 2 * wander * moving, rig.bendS)
 	local humanChest = trail * moved.Root * moved.Waist
 	chest = chest:Lerp(humanChest, human)
-	local clipChest = ID
-	if style and clipW > 0.001 then
-		clipChest = trail * deg(-style.lean * 0.6 * sprint, 0, 0) * (pelvisRot * waist.r0 * clipPose.Waist.Rotation * waist.r1:Inverse())
-		chest = chest:Lerp(clipChest, clipW)
-	end
 	out.Waist = (pelvisRot * waist.r0):Inverse() * chest * waist.r1
 	-- the head stays level and looks into the turn first
 	local look = clamp(rig.yawRate * 5.5, -34, 34)
@@ -700,12 +680,8 @@ local function animate(rig: Rig, dt: number, now: number)
 		* deg(-leanF * 0.35 - guard + breath * 0.5 * (1 - run) - air * 3 - 5 * stepW, 0, leanS * 0.4)
 	-- the eyes stay on the road: keep only part of what the body does
 	local humanHead = CFrame.Angles(0, rad(look), 0) * deg(-rig.bendF * 0.3 - 5 * stepW, 0, rig.bendS * 0.35)
-		* ID:Lerp(moved.Root * moved.Waist * moved.Neck, 0.6)
+		* ID:Lerp(moved.Root * moved.Waist * moved.Neck, 0.85)
 	head = head:Lerp(humanHead, human)
-	if style and clipW > 0.001 then
-		local clipHead = deg(style.lean * 0.8 * sprint, 0, 0) * clipChest * neck.r0 * clipPose.Neck.Rotation * neck.r1:Inverse()
-		head = head:Lerp(CFrame.Angles(0, rad(look), 0) * clipHead, clipW)
-	end
 	out.Neck = (chest * neck.r0):Inverse() * head * neck.r1
 
 	-- ---- arms: opposite the legs, elbows close up with speed
@@ -741,13 +717,6 @@ local function animate(rig: Rig, dt: number, now: number)
 		out[side .. "Shoulder"] = shoulder.r0:Inverse() * deg(px, s * yawIn, s * pz):Lerp(humanArm, arm) * shoulder.r1
 		out[side .. "Elbow"] = elbowJoint.r0:Inverse() * deg(math.max(e, 2), 0, 0):Lerp(humanElbow, arm) * elbowJoint.r1
 		out[side .. "Wrist"] = ID
-		if clipW > 0.001 then
-			local w = clipW * (1 - 0.7 * stepW) * (1 - g * 0.8)
-			local push = shoulder.r0:Inverse() * deg(late - dip / L * 30, 0, -s * dip / L * 40) * shoulder.r0
-			out[side .. "Shoulder"] = out[side .. "Shoulder"]:Lerp(push * clipPose[side .. "Shoulder"].Rotation, w)
-			out[side .. "Elbow"] = out[side .. "Elbow"]:Lerp(clipPose[side .. "Elbow"].Rotation, w)
-			out[side .. "Wrist"] = ID:Lerp(clipPose[side .. "Wrist"].Rotation, w)
-		end
 	end
 
 	-- ---- roll: the whole body turns over a ball on the ground
@@ -784,6 +753,14 @@ function Locomotion.step(dt: number)
 	local eye = cam.CFrame.Position
 	local now = os.clock()
 	for model, rig in rigs do
+		if math.abs(rig.hum.HipHeight - rig.hipHeight) > 0.01 then
+			local fresh = build(model) -- the body was rescaled
+			if fresh then
+				fresh.conns = rig.conns
+				rigs[model] = fresh
+				rig = fresh
+			end
+		end
 		if not rig.root.Parent or (rig.root.Position - eye).Magnitude > VIEW_RANGE then
 			continue
 		end
@@ -813,7 +790,6 @@ function Locomotion.step(dt: number)
 end
 
 function Locomotion.start()
-	Clips.load()
 	local function watch(p: Player)
 		local isLocal = p == Players.LocalPlayer
 		p.CharacterAdded:Connect(function(c)

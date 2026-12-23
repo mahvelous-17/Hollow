@@ -2,44 +2,53 @@
 --[[
 	Human motion for the walk, run, sprint and idle.
 
-	Each clip was generated in Roblox Studio (Assistant animation generator), measured frame by frame,
-	averaged over its strides and stored as a few sine waves per joint. That keeps the uneven timing of
-	a real body (hips lead, chest follows, arms trail) while staying tiny, loop-perfect and blendable.
+	Walk, run and sprint are recordings of real people from the Carnegie Mellon motion capture database
+	(mocap.cs.cmu.edu, free to use and modify), fitted to the R15 body by tools/mocap. Idle was generated in
+	Studio. Each is stored as a few sine waves per joint: tiny, loop-perfect and easy to blend.
 
 	Rows: rotation about X, then Y, then Z in thousandths of a radian, each as
 	constant, cos1, sin1, cos2, sin2, ... of the stride phase. Pelvis is an offset in thousandths of a leg.
-	Constants of the spine and shoulders are art directed: the raw sprint leaned 71 degrees.
+	Only the right side is stored; the left is its mirror, half a stride later.
 	Phase 0 is the right foot at its furthest forward.
 ]]
-local HARMONICS = 4
+local HARMONICS = 6
 local WIDTH = 1 + 2 * HARMONICS
 
 type Rows = { [string]: { number } }
 export type Pose = { [string]: CFrame }
 
-local WALK: Rows = {
-	Root = { 30, 1, -2, 0, -25, -1, -1, -6, 133, 78, 0, 1, 1, 11, -1, -32, 23, 0, 1, -26, 2 },
-	Waist = { -130, 0, 3, -11, 28, 1, 1, -6, -118, -20, -1, -1, 11, -9, 10, 37, -27, -1, -1, 28, -2 },
-	Neck = { 80, -2, -6, 10, 17, 2, 0, 0, -26, -22, -1, -2, -10, 1, 0, -40, -17, 1, -3, -8, 5 },
-	RightShoulder = { -20, -190, 58, 38, -23, -5, 0, 200, -168, -4, -2, 8, 1, -9, 60, -60, 19, 17, -31, -3, -2 },
-	RightElbow = { 400, -67, 18, 59, -37, -19, -3, 200, -24, 8, 37, -23, -12, -2, -80, 0, 1, 6, -2, -2, 1 },
-	Pelvis = { 0, -32, 45, -1, 1, -2, 0, -45, -2, 0, -24, -21, 0, 0, 0, -2, -2, 14, -13, 0, -1 },
+local WALK: Rows = { -- a relaxed, purposeful walk (CMU_008_01)
+	Root = { -116, 0, 0, -20, 4, 0, 0, -2, 4, 0, 0, 4, 0, 0, 137, 41, 0, 0, 5, -15, 0, 0, 4, -8, 0, 0, 0, -61, 55, 0, 0, -17, 5, 0, 0, -6, -1, 0, 0 },
+	Waist = { 116, 0, 0, 16, -2, 0, 0, 6, 3, 0, 0, -5, 2, 0, -136, -21, 0, 0, 0, -8, 0, 0, 1, 5, 0, 0, 0, 23, -113, 0, 0, 21, -13, 0, 0, 8, -1, 0, 0 },
+	Neck = { -73, 0, 0, 22, 28, 0, 0, -10, -10, 0, 0, 3, -3, 0, -17, -4, 0, 0, 0, 18, 0, 0, -4, 6, 0, 0, 0, 10, 39, 0, 0, 4, 16, 0, 0, -2, 5, 0, 0 },
+	RightShoulder = { -49, -360, 42, 59, -31, 3, 19, 13, -3, -1, 3, -1, -5, -254, -289, -68, 2, -30, 17, 40, 12, 10, -11, 2, -4, -3, 180, -41, -4, 70, 33, 51, 38, 9, 15, -8, -4, -4, -10 },
+	RightElbow = { 522, -413, -112, 54, 61, 49, -20, -1, 4, -7, -9, 0, -5, -21, 6, 1, -1, -3, -8, -2, -1, -2, 1, 1, 1, 1, 29, 53, 11, -3, 3, -3, -6, -1, -1, 2, 0, 0, 1 },
+	RightHip = { 351, 491, -63, -96, 2, 37, 25, -14, 12, 4, -1, -7, -1, 7, -5, 0, 0, 14, 8, -13, -4, 2, 2, 4, -4, 3, -43, 66, -92, 23, 8, 16, -2, 2, -5, 5, 0, 1, -1 },
+	RightKnee = { -653, -51, 254, 311, -198, -74, -72, 36, -50, -19, -4, 4, -1, -9, 12, -28, 12, 2, 3, 0, 1, -3, 1, 3, 0, -2, 8, -2, -1, 9, 1, 4, -10, 2, 0, 0, -1, -2, 1 },
+	RightAnkle = { 139, 140, 109, -78, -173, -7, 9, 18, -29, -10, -17, 17, -13, 23, -112, 64, 33, -55, -28, 33, 28, -8, -18, -10, 9, 7, 50, -18, 72, 12, -53, -44, 24, 39, 6, -26, -27, 6, 28 },
+	Pelvis = { 0, -6, 10, 0, 0, -2, -2, 0, 0, -1, 0, 0, 0, -47, 0, 0, -17, -11, 0, 0, 1, -3, 0, 0, 1, 0, -1, 0, 0, 1, -13, 0, 0, 1, -2, 0, 0, 0, -1 },
 }
-local RUN: Rows = { -- a heavy, rolling run: shoulders carry the weight, arms hang wide
-	Root = { -130, 0, 0, -24, 21, 0, 0, 3, 1, 0, 37, -45, 0, 0, 16, 3, 0, 0, 0, 38, 12, 0, 0, -32, -22, 0, 0 },
-	Waist = { -260, 0, 0, 49, -15, 0, 0, 1, 2, 0, -118, 49, 0, 0, -16, 0, 0, 0, 0, -92, -58, 0, 0, 35, 22, 0, 0 },
-	Neck = { 260, 0, 0, -76, -9, 0, 0, -11, -9, 0, 35, 39, 0, 0, -8, -9, 0, 0, 0, 20, 64, 0, 0, -9, 2, 0, 0 },
-	RightShoulder = { -92, -150, 120, -36, 8, 1, -7, -3, -2, 23, -36, 69, 11, -6, -18, -12, 3, -1, 330, -22, 34, -23, -3, -7, 0, -2, 3 },
-	RightElbow = { 1250, -90, 60, 0, -40, 4, 7, -1, 4, 620, 13, -1, 5, -2, 8, 0, -2, 3, -116, -13, 2, -3, -7, 4, 2, -1, -1 },
-	Pelvis = { 0, -5, -5, 0, 0, 0, 0, 0, 0, -88, 0, 0, 13, -12, 0, 0, 0, 0, 0, 0, 0, -7, -2, 0, 0, 0, 0 },
+local RUN: Rows = { -- a steady run (CMU_016_46)
+	Root = { -102, 0, 0, -23, 22, 0, 0, -15, 5, 0, 0, -2, 3, 0, -101, -98, 0, 0, -9, -11, 0, 0, 6, 3, 0, 0, 0, -78, 60, 0, 0, -19, -18, 0, 0, -1, -2, 0, 0 },
+	Waist = { -58, 0, 0, 46, -55, 0, 0, 0, -11, 0, 0, -3, -5, 0, -141, 59, 0, 0, 15, 28, 0, 0, -4, -2, 0, 0, 0, 42, -127, 0, 0, 5, 22, 0, 0, -3, 7, 0, 0 },
+	Neck = { -6, 0, 0, -20, 39, 0, 0, 10, 9, 0, 0, 4, 1, 0, 145, -24, 0, 0, -19, -23, 0, 0, -6, 1, 0, 0, 0, 43, 51, 0, 0, -5, -13, 0, 0, -6, -2, 0, 0 },
+	RightShoulder = { -347, -203, 118, -16, -35, 25, -29, 10, -4, 1, 9, 2, 7, -9, -95, 4, -6, -34, -26, -20, 2, -2, -5, 6, -1, 0, 280, -22, 103, -7, -23, 6, -4, -1, -3, 11, -2, 0, -1 },
+	RightElbow = { 1700, -150, 201, 109, -120, -15, 20, 10, 13, 2, -1, -2, -8, -27, -17, -4, 1, -6, -3, -1, 1, 0, -2, 1, 0, 0, -29, 19, -15, 1, 9, 1, 3, 0, 0, -1, -1, 0, 0 },
+	RightHip = { 305, 552, -205, -97, 13, -23, 10, 20, 2, 0, -7, 2, -5, -19, -17, 41, 28, -12, -15, -23, 4, -5, -9, -5, 0, 2, -66, 85, -141, -51, -19, 36, 50, -4, -10, 1, 4, -1, 0 },
+	RightKnee = { -922, 49, 498, 368, -181, 44, 13, 12, -12, 14, 5, -6, 3, -21, 18, -31, -2, -11, 5, 10, 0, -1, 0, 0, -1, 0, 3, -30, 26, 22, -11, -14, -16, 2, -2, -3, -2, 0, -2 },
+	RightAnkle = { 224, -70, -38, -120, 257, -21, -235, -29, 33, -13, 14, 26, -23, 45, 23, 32, 39, -3, 24, 57, -20, -15, -20, 9, -1, -5, 95, -24, 60, 37, -3, -2, 40, -2, -32, -15, 20, 17, 5 },
+	Pelvis = { 0, -2, 6, 0, 0, -3, -7, 0, 0, -2, -1, 0, 0, -71, 0, 0, 32, -20, 0, 0, -3, 4, 0, 0, 1, 2, 0, 0, 0, -16, -8, 0, 0, 5, 1, 0, 0, 0, -1 },
 }
-local DASH: Rows = { -- a predator's sprint: folded low, head up, arms driving far behind
-	Root = { -230, 0, 0, -41, 11, 0, 0, 1, 1, 0, 23, -60, 0, 0, -9, 4, 0, 0, 0, 73, -29, 0, 0, 4, -19, 0, 0 },
-	Waist = { -500, 0, 0, 32, -4, 0, 0, -3, -3, 0, -200, 55, 0, 0, 8, -10, 0, 0, 0, -119, -51, 0, 0, -7, 17, 0, 0 },
-	Neck = { 430, 0, 0, -44, -29, 0, 0, 6, 2, 0, 99, 10, 0, 0, 5, -1, 0, 0, 0, 41, 115, 0, 0, 6, -7, 0, 0 },
-	RightShoulder = { 60, -430, 440, -81, -9, 17, -2, -2, 9, -250, 59, 172, -40, 97, 4, 5, -10, -2, 420, -300, 17, 13, -56, 1, 8, -3, 2 },
-	RightElbow = { 1350, 67, -73, -19, -38, -7, -23, 11, -1, 620, 175, -51, 18, 18, 6, -3, 2, -2, -128, 22, 42, -13, 7, 2, -8, 3, -4 },
-	Pelvis = { 0, -24, -5, 0, 0, -1, 0, 0, 0, -121, 0, 0, 2, 2, 0, 0, 0, 0, 0, 0, 0, -12, -2, 0, 0, -3, 0 },
+local DASH: Rows = { -- a hard run, leaning into it (CMU_127_08)
+	Root = { -369, 0, 0, -2, 42, 0, 0, 5, -16, 0, 0, -6, 2, 0, 12, -97, 0, 0, -13, -2, 0, 0, -1, 12, 0, 0, 0, -122, 82, 0, 0, -26, -23, 0, 0, -2, -4, 0, 0 },
+	Waist = { -92, 0, 0, 21, -43, 0, 0, 12, 7, 0, 0, -1, 2, 0, -154, 39, 0, 0, 3, 1, 0, 0, 6, -7, 0, 0, 0, 46, -100, 0, 0, 26, 32, 0, 0, -4, -2, 0, 0 },
+	Neck = { 234, 0, 0, -20, 10, 0, 0, -21, 10, 0, 0, 10, -2, 0, 89, 74, 0, 0, 4, -5, 0, 0, -8, -7, 0, 0, 0, 46, 53, 0, 0, 6, -6, 0, 0, 5, 2, 0, 0 },
+	RightShoulder = { -278, -294, 136, 17, -46, 21, -17, 1, -12, -1, 7, 9, 6, -3, -169, 69, 17, -51, 5, 0, -6, 4, -4, -12, -2, 0, 273, -29, -2, 6, -26, 0, -26, -5, 5, 12, 6, -5, -3 },
+	RightElbow = { 1721, -338, 172, 202, -151, 4, 20, -19, 20, -6, -6, 1, -7, -23, -24, 13, 5, -8, 0, 6, -1, 0, -1, -2, 1, 0, -19, 31, -12, -3, 9, -2, 4, 2, -2, 0, 1, 1, 0 },
+	RightHip = { 649, 738, -101, -99, -46, -13, -5, -4, 33, -7, -6, 5, 0, -34, -53, 30, 38, -18, -12, -14, 9, -4, 1, -6, 0, 2, -31, 135, -131, -29, -24, 33, 38, -7, -4, -1, 5, -2, 0 },
+	RightKnee = { -1158, -150, 356, 350, -97, 22, 10, 14, -22, 29, 17, -1, -3, -11, 33, -32, 5, -11, 4, 8, 0, 1, 1, 1, -1, 0, -2, -30, 16, 32, -10, -9, -8, 7, -1, 1, 0, 1, 0 },
+	RightAnkle = { 378, -28, 21, -120, 154, 52, -188, -25, 37, -23, 2, 35, 2, 33, -32, 61, 17, -13, 28, 34, -11, -11, -7, -3, -2, -3, 71, -27, 50, 20, -7, 2, 45, -3, -25, -1, 2, -11, -2 },
+	Pelvis = { 0, -26, 7, 0, 0, -4, -2, 0, 0, -1, -1, 0, 0, -168, 0, 0, 16, 0, 0, 0, 3, -4, 0, 0, 0, 2, 0, 0, 0, -23, -10, 0, 0, 6, 1, 0, 0, 0, 1 },
 }
 local IDLE: Rows = {
 	Root = { -10, -4, 6, -5, 8, 1, -3, 30, -18, 4, -15, -31, -6, 15, 2, -9, -6, 5, 1, 0, -4 },
@@ -52,9 +61,10 @@ local IDLE: Rows = {
 	Pelvis = { -16, -38, -22, 25, -20, 2, -5, -20, 2, 1, -1, -1, 1, 0, 0, 10, 2, -2, -6, 3, 1 },
 }
 
-local JOINTS = { "Root", "Waist", "Neck", "RightShoulder", "RightElbow", "LeftShoulder", "LeftElbow", "Pelvis" }
+local JOINTS = { "Root", "Waist", "Neck", "RightShoulder", "RightElbow", "LeftShoulder", "LeftElbow",
+	"RightHip", "RightKnee", "RightAnkle", "LeftHip", "LeftKnee", "LeftAnkle", "Pelvis" }
 
--- Pad shorter clips to the full width, and mirror the right arm half a stride later where no left arm is given.
+-- Pad shorter clips to the full width, and mirror the right side half a stride later where no left is given.
 local function prepare(rows: Rows): Rows
 	local out: Rows = {}
 	for name, row in rows do
@@ -67,8 +77,8 @@ local function prepare(rows: Rows): Rows
 		end
 		out[name] = wide
 	end
-	for _, part in { "Shoulder", "Elbow" } do
-		if not out["Left" .. part] then
+	for _, part in { "Shoulder", "Elbow", "Hip", "Knee", "Ankle" } do
+		if out["Right" .. part] and not out["Left" .. part] then
 			local left = table.clone(out["Right" .. part])
 			for axis = 0, 2 do
 				local sign = if axis == 0 then 1 else -1
@@ -103,8 +113,8 @@ function Motion.sample(pose: Pose, clips: { Rows }, weights: { number }, phase: 
 		value[1], value[2], value[3] = 0, 0, 0
 		for c, clip in clips do
 			local w = weights[c]
-			if w > 0.001 then
-				local row = clip[name]
+			local row = clip[name]
+			if row and w > 0.001 then
 				for axis = 0, 2 do
 					local sum, base = 0, axis * WIDTH
 					for i = 1, WIDTH do
