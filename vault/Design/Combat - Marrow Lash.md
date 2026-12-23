@@ -542,3 +542,10 @@ The tails used to be a Verlet spring chain. It bounced for four reasons: the tai
 - **Size:** body widths went from 2.6 / 2.2 / 2.1 to 2.0 / 1.7 / 1.65. `blade`, `spike` and `spear` are now separate sizes, so slimming the body doesn't shrink them.
 
 Simulated at 30, 60 and 144 fps: no overshoot or rebound after turns, any M1, the combo or Skewer. Turns settle in about 0.35 s.
+
+### Myriad size for PvP (Dec 23)
+
+![[kagune_myriad_size_before_after.jpg]]
+![[kagune_myriad_size_night.jpg]]
+
+The full-size kagune covered the player and whoever they were fighting. `KAGUNE_SIZE` at the top of `Myriad.luau` now scales the whole thing: 1 is the old size, 0.72 is current. It is visual only, and strikes never shrink below the reach of the hitbox. The resting coil also changed: the main tail sweeps out to the right instead of rising behind the head, because the over-the-shoulder camera looks straight through that spot.
