@@ -88,7 +88,7 @@ local RUSH = 1.8 -- how much faster the other arms finish once a fight has start
 local RETRACT_ARMOUR_TIME, RETRACT_SLIDE_TIME = 0.3, 0.6
 local CURL = math.rad(230) -- how tightly a new arm is rolled up toward its spear
 local STRAND_SNAP = 3.2 -- studs a strand of flesh stretches before it lets go
-local STRANDS, STRAND_LINKS = 3, 4 -- per arm
+local STRANDS, STRAND_LINKS = 3, 5 -- per arm
 local W_COLLAR = 0.44 -- the muscle around the root, as a part of the arm's width
 local LUMP_COLOR = Color3.fromRGB(58, 6, 12)
 
@@ -916,6 +916,8 @@ local function drawTail(rig: Rig, tail: Tail, striking: number)
 				end
 			end
 		end
+		local pumping = def.bud ~= nil and tail.out > 0 and tail.out < 1
+		local pump = (tail.out * 3) % 1 * 1.5 - 0.25
 		local k = 0
 		local prevQ: Vector3? = nil
 		local prevR = 0
@@ -940,6 +942,11 @@ local function drawTail(rig: Rig, tail: Tail, striking: number)
 				-- slimmer than the plate's inner wall, thinnest where it leaves the wound
 				local young = math.max(girth[i] + (girth[i + 1] - girth[i]) * t, 0.42)
 				local r = W * widthAt(u) * young * 0.38 * (0.75 + 0.25 * smooth(u / 0.12))
+				if pumping then
+					-- each heave pumps a swelling along the raw muscle, wound to spear
+					local at = (u - pump) / 0.13
+					r *= 1 + 0.45 * (1 - tail.armour) * math.exp(-at * at)
+				end
 				if prevQ then
 					k += 1
 					local d = q - prevQ
@@ -1035,36 +1042,58 @@ local function growPose(tail: Tail, rot: CFrame, clock: number, still: number)
 	girth[nodes] = thorn * (0.7 + 0.3 * smooth(tail.armour * 1.8 - 0.8)) * math.max(smooth(tail.out / 0.03), 0.03)
 end
 
---- Strands of flesh between the lips of the wound and the arm leaving it. They
---- sag, thin out as they stretch, and let go.
-local function drawStrands(tail: Tail, anchor: Vector3, tcf: CFrame)
-	local reach = (tail.pos[tail.nodes] - anchor).Magnitude
-	local show = tail.tore and tail.out > 0 and tail.out < 1
+--- Cords of muscle. Before an arm breaks out they strain across the bulge in the
+--- back; once it has torn through they are strands hanging between the wound and
+--- the arm, which sag, thin out as they stretch, and let go.
+local function drawStrands(tail: Tail, index: number, swell: number, lower: BasePart, tcf: CFrame, clock: number)
+	local show = swell > 0 and tail.out < 1
 	if not show and not tail.strandsShown then
 		return
 	end
 	tail.strandsShown = show
+	local base = lower.CFrame
+	local anchor = tail.pos[1]
+	local reach = (tail.pos[tail.nodes] - anchor).Magnitude
+	local torn = smooth(tail.out / 0.16)
 	local side, up = tcf.RightVector, tcf.UpVector
+	local size = KAGUNE_SIZE * swell
 	for j = 1, STRANDS do
+		-- its place across the bulge, -1 to 1, the three arms' cords interleaved
+		local x = ((j - 1) * 3 + index - 5) / 4.4
+		local bow = math.sqrt(1 - x * x) * (1 + 0.08 * math.sin(clock * 24 + j + index))
 		local a = j / STRANDS * 2 * math.pi + tail.def.phase
-		local from = anchor - tcf.LookVector * 0.3 + (side * math.cos(a) + up * math.sin(a)) * 0.32
+		local lip = anchor - tcf.LookVector * 0.3 + (side * math.cos(a) + up * math.sin(a)) * 0.32
 		-- each one holds on to a different place and gives way at a different length
 		local snap = STRAND_SNAP * (0.55 + 0.45 * j / STRANDS)
 		local node = tail.nodes - (j - 1)
-		local to = tail.pos[node] + tail.dorsal[node] * (if j % 2 == 0 then 0.2 else -0.2)
+		local hold = tail.pos[node] + tail.dorsal[node] * (if j % 2 == 0 then 0.2 else -0.2)
 		local stretch = reach / snap
-		local thick = if show then 0.15 * math.max(1 - stretch ^ 3, 0) * smooth(reach / 1.4) else 0
-		local prev = from
-		for k = 1, STRAND_LINKS do
-			local x = k / STRAND_LINKS
-			local p = from:Lerp(to, x) - Vector3.yAxis * (0.5 * 4 * x * (1 - x) * math.min(stretch, 1))
-			local d = p - prev
-			local part = tail.strands[(j - 1) * STRAND_LINKS + k]
-			local dir = if d.Magnitude > 1e-3 then d.Unit else up
-			-- thinnest in the middle
-			local w = math.max(thick * (0.6 + 0.8 * math.abs((k - 0.5) / STRAND_LINKS - 0.5)), 0.002)
-			local across = if math.abs(dir:Dot(side)) > 0.9 then up else side
-			putKit(part, (p + prev) * 0.5, across, dir, Vector3.new(w, if thick > 0 then d.Magnitude * 1.15 else 0.002, w * 2))
+		local cord = (0.24 - 0.06 * math.abs(x)) * size
+		local lean = if (j + index) % 2 == 0 then 0.3 else -0.24 -- they cross over each other
+		local thick = if show then cord * (1 - torn) + 0.13 * math.max(1 - stretch ^ 3, 0) * torn else 0
+		local prev = Vector3.zero
+		for k = 0, STRAND_LINKS do
+			local v = k / STRAND_LINKS
+			local rise = math.rad(-80 + 160 * v + (if k > 0 and k < STRAND_LINKS then lean * 45 else 0))
+			local p = base * Vector3.new(
+				(x * (0.2 + 0.74 * math.cos(rise)) + lean * math.sin(rise)) * size,
+				0.1 + math.sin(rise) * 0.88 * size,
+				0.32 + math.cos(rise) * 0.62 * bow * size
+			)
+			if torn > 0 then
+				local q = lip:Lerp(hold, v) - Vector3.yAxis * (0.5 * 4 * v * (1 - v) * math.min(stretch, 1))
+				p = p:Lerp(q, torn)
+			end
+			if k > 0 then
+				local d = p - prev
+				local dir = if d.Magnitude > 1e-3 then d.Unit else up
+				-- a strand is thinnest in the middle, a cord thickest
+				local mid = math.abs((k - 0.5) / STRAND_LINKS - 0.5)
+				local w = math.max(thick * ((1.3 - 1.6 * mid) * (1 - torn) + (0.6 + 0.8 * mid) * torn), 0.002)
+				local across = square(side, dir, square(up, dir, tcf.LookVector))
+				local len = if thick > 0.004 then d.Magnitude * 1.25 else 0.002
+				putKit(tail.strands[(j - 1) * STRAND_LINKS + k], (p + prev) * 0.5, across, dir, Vector3.new(w, len, w * 2))
+			end
 			prev = p
 		end
 	end
@@ -1200,7 +1229,7 @@ local function updateTail(
 	end
 
 	drawTail(rig, tail, striking)
-	drawStrands(tail, anchor, tcf)
+	drawStrands(tail, table.find(rig.tails, tail) or 1, smooth(rig.swell), lower, tcf, clock)
 
 	-- 5. the wound: a wet lump swells and throbs under the skin before an arm breaks
 	-- through, then sinks back and leaves a collar of muscle tight around the root
@@ -1210,7 +1239,7 @@ local function updateTail(
 	local lump = tail.lump
 	if lump then
 		local size = swell * (0.3 + strain * (0.7 + 0.07 * math.sin(clock * 24)))
-		lump.Size = Vector3.new(1.9, 1.5, 1) * KAGUNE_SIZE * math.max(size, 0.02)
+		lump.Size = Vector3.new(1.8, 1.5, 1.05) * KAGUNE_SIZE * math.max(size, 0.02)
 		table.insert(bulkParts, lump)
 		table.insert(bulkCFrames, CFrame.fromMatrix(anchor + up * 0.2 + back * 0.12, up:Cross(back), up, back))
 	end
@@ -1436,6 +1465,36 @@ local function step()
 	end
 end
 
+--- The first time a kit piece is drawn the engine builds its material, which
+--- froze the first pull-out for a few frames. Draw each piece once after joining
+--- instead, about a pixel wide in front of the camera.
+local function warmUp(kit: Instance)
+	local pieces: { BasePart } = {}
+	for _, tpl in kit:GetChildren() do
+		if tpl:IsA("MeshPart") then
+			local p = tpl:Clone()
+			p.Size = tpl.Size * 0.004
+			p.Color = KIT_TINT
+			p.CastShadow = false
+			p.Parent = fxFolder
+			table.insert(pieces, p)
+		end
+	end
+	local untilT = os.clock() + 3
+	while os.clock() < untilT do
+		local cam = Workspace.CurrentCamera
+		if cam then
+			for i, p in pieces do
+				p.CFrame = cam.CFrame * CFrame.new((i - #pieces / 2) * 0.05, 0, -3)
+			end
+		end
+		RunService.RenderStepped:Wait()
+	end
+	for _, p in pieces do
+		p:Destroy()
+	end
+end
+
 -- ------------------------------------------------------------------ API
 function Myriad.init(folder: Folder, growCallback: GrowCallback)
 	fxFolder = folder
@@ -1448,6 +1507,7 @@ function Myriad.init(folder: Folder, growCallback: GrowCallback)
 			pcall(function()
 				ContentProvider:PreloadAsync(kit:GetDescendants())
 			end)
+			warmUp(kit)
 		end
 	end)
 end
