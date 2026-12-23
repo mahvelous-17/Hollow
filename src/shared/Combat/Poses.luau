@@ -36,11 +36,12 @@ type Track = {
 
 type Rig = {
 	model: Model,
-	motors: { [string]: Motor6D },
+	motors: { [string]: any }, -- Motor6D, or AnimationConstraint on newer avatars (same Transform)
+	newJoints: boolean,
 	track: Track?,
 	lastOff: { [string]: CFrame }?,
-	written: { [Motor6D]: CFrame },
-	base: { [Motor6D]: CFrame },
+	written: { [any]: CFrame },
+	base: { [any]: CFrame },
 }
 
 local Poses = {}
@@ -445,6 +446,74 @@ local auger: { Key } = {
 	{ t = 0.86, joints = {} },
 }
 
+-- Myriad's pull-out: hunch over the pain, jerk as each arm tears through (0.24,
+-- 0.38, 0.5), then the weight of the arms opens the chest. Upper body only, so
+-- walking still works underneath.
+local draw: { Key } = {
+	{ t = 0, joints = {} },
+	{
+		t = 0.22,
+		ease = "out",
+		joints = {
+			Waist = { -30, 0, 0 },
+			Neck = { -24, 0, 0 },
+			RightShoulder = { 38, 0, -8 },
+			RightElbow = { 62, 0, 0 },
+			LeftShoulder = { 38, 0, 8 },
+			LeftElbow = { 62, 0, 0 },
+		},
+	},
+	{
+		t = 0.3,
+		ease = "out",
+		joints = {
+			Waist = { -20, -9, 0 },
+			Neck = { -8, 6, 0 },
+			RightShoulder = { 12, 0, 22 },
+			RightElbow = { 72, 0, 0 },
+			LeftShoulder = { 34, 0, 4 },
+			LeftElbow = { 66, 0, 0 },
+		},
+	},
+	{
+		t = 0.44,
+		ease = "out",
+		joints = {
+			Waist = { -27, 9, 0 },
+			Neck = { -14, -6, 0 },
+			RightShoulder = { 20, 0, 16 },
+			RightElbow = { 70, 0, 0 },
+			LeftShoulder = { 8, 0, -24 },
+			LeftElbow = { 72, 0, 0 },
+		},
+	},
+	{
+		t = 0.62,
+		ease = "out",
+		joints = {
+			Waist = { -32, 0, 0 },
+			Neck = { -18, 0, 0 },
+			RightShoulder = { 6, 0, 24 },
+			RightElbow = { 60, 0, 0 },
+			LeftShoulder = { 6, 0, -24 },
+			LeftElbow = { 60, 0, 0 },
+		},
+	},
+	{
+		t = 1.3,
+		ease = "sine",
+		joints = {
+			Waist = { 9, 0, 0 },
+			Neck = { 10, 0, 0 },
+			RightShoulder = { -20, 0, 26 },
+			RightElbow = { 24, 0, 0 },
+			LeftShoulder = { -20, 0, -26 },
+			LeftElbow = { 24, 0, 0 },
+		},
+	},
+	{ t = 1.85, ease = "sine", joints = {} },
+}
+
 local DATA: { [string]: { Key } } = {
 	Shear = shear,
 	Undertow = undertow,
@@ -453,6 +522,8 @@ local DATA: { [string]: { Key } } = {
 	Burrow = burrow,
 	Carapace = carapace,
 	Bristle = bristle,
+	Draw = draw,
+	Rest = { { t = 0, joints = {} }, { t = 0.12, joints = {} } },
 	Lash1 = lash1,
 	Lash2 = mirrorKeys(lash1),
 	Lash3 = lash3,
@@ -482,6 +553,7 @@ local rigs: { [Model]: Rig } = {}
 local ID = CFrame.identity
 local BLEND_IN = 0.08
 local HITSTOP_CRAWL = 0.12
+local NEW_JOINT_POSES: { [string]: boolean } = { Draw = true }
 local HITSTOP_RAMP = 0.08
 
 local function smooth01(x: number): number
@@ -494,16 +566,18 @@ local function getRig(model: Model): Rig?
 	if rig then
 		return rig
 	end
-	local motors: { [string]: Motor6D } = {}
+	local motors: { [string]: any } = {}
+	local newJoints = false
 	for _, d in model:GetDescendants() do
-		if d:IsA("Motor6D") and not d:FindFirstAncestorWhichIsA("Accessory") then
+		if (d:IsA("Motor6D") or d:IsA("AnimationConstraint")) and not d:FindFirstAncestorWhichIsA("Accessory") then
 			motors[d.Name] = d
+			newJoints = newJoints or d:IsA("AnimationConstraint")
 		end
 	end
 	if not motors.Waist then
 		return nil -- R15 only
 	end
-	rig = { model = model, motors = motors, written = {}, base = {} }
+	rig = { model = model, motors = motors, newJoints = newJoints, written = {}, base = {} }
 	rigs[model] = rig
 	model.Destroying:Once(function()
 		rigs[model] = nil
@@ -550,6 +624,15 @@ function Poses.play(model: Model, name: string, speed: number?)
 	local rig = getRig(model)
 	if not keys or not rig then
 		return
+	end
+	-- The attack poses have never shown on avatars with AnimationConstraint joints
+	-- (this file only knew Motor6D), and the moves were tuned that way. Only the
+	-- poses listed here play on them; anything else lets go of the current one.
+	if rig.newJoints and not NEW_JOINT_POSES[name] then
+		if not rig.track then
+			return
+		end
+		keys = COMPILED.Rest
 	end
 	rig.track = {
 		from = if rig.track then rig.lastOff else nil,
@@ -632,7 +715,7 @@ RunService.PreSimulation:Connect(function()
 			for name, motor in rig.motors do
 				local current = motor.Transform
 				local wrote = rig.written[motor]
-				local base = if wrote and current == wrote then (rig.base[motor] or current) else current
+				local base = if wrote and current:FuzzyEq(wrote, 1e-3) then (rig.base[motor] or current) else current
 				local off = offsets and offsets[name]
 				if off then
 					local out = base * off

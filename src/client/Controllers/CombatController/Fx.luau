@@ -150,6 +150,19 @@ local function buildEmitters()
 		SpreadAngle = Vector2.new(60, 60),
 		Acceleration = Vector3.new(0, -20, 0),
 	})
+	-- blood running off an arm that has just grown
+	makeEmitter("Drip", {
+		Texture = TEX_SMOKE,
+		Color = ColorSequence.new(COLORS.sinew),
+		LightEmission = 0.05,
+		LightInfluence = 0.8,
+		Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.22), NumberSequenceKeypoint.new(1, 0.08) }),
+		Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.05), NumberSequenceKeypoint.new(1, 0.7) }),
+		Lifetime = NumberRange.new(0.4, 0.65),
+		Speed = NumberRange.new(0.5, 2),
+		SpreadAngle = Vector2.new(30, 30),
+		Acceleration = Vector3.new(0, -45, 0),
+	})
 end
 
 local function emitAt(name: string, pos: Vector3, count: number, facing: Vector3?)
@@ -1162,6 +1175,26 @@ function Fx.emerge(model: Model, anchors: { Vector3 })
 	end
 	if torso then
 		Fx.sound("emerge", torso)
+	end
+end
+
+--- Myriad's pull-out, stage by stage (Myriad.GrowEvent). `tail` is 1 to 3, or 0
+--- for the whole kagune; `quick` means an attack is hurrying it out.
+function Fx.grow(model: Model, event: string, tail: number, pos: Vector3, dir: Vector3, quick: boolean)
+	local torso = model:FindFirstChild("UpperTorso") :: BasePart?
+	if event == "swell" then
+		if torso then
+			Fx.sound("emerge", torso)
+		end
+	elseif event == "tear" then
+		-- the skin gives way: blood out and down, no light show
+		emitAt("Ichor", pos, if quick then 8 else 14, dir + Vector3.new(0, 0.5, 0))
+		emitAt("Emerge", pos, 5, dir + Vector3.new(0, 0.3, 0))
+		if model == Players.LocalPlayer.Character and not quick then
+			Fx.shake(0.12, 0.16)
+		end
+	elseif event == "drip" then
+		emitAt("Drip", pos, 1, Vector3.new(0, -1, 0))
 	end
 end
 

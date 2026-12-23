@@ -42,6 +42,13 @@
 	Rendering: anchored parts (kit MeshParts only) placed
 	with one Workspace:BulkMoveTo per frame; sizes change only while growing.
 
+	Pull-out: the back swells, each arm in turn tears through and slides out of
+	the wound spear first along the curve it will rest in, folded and rolled up
+	like a new wing, trailing strands of flesh. It heaves three times, uncurls,
+	then its armour thickens and its blades swing open from root to spear. An
+	attack hurries the arms it needs so they still arrive on the hit frame. The
+	stages are reported through the callback given to init (see GrowEvent).
+
 	API mirrors Tendrils: init, setOut, hide, strike, freeze, tip; plus erupt.
 	The moves themselves are data in shared Combat/MyriadMoves.
 ]]
@@ -66,9 +73,25 @@ type Side = "R" | "L" | "Low"
 -- Overall size of the whole kagune: 1 is the large build, smaller keeps the
 -- screen clear in fights. Visual only; hit range, damage and timing never change.
 local KAGUNE_SIZE = 0.72
-local GROW_TIME = 0.5
-local STRIKE_GROW_TIME = 0.16
-local RETRACT_TIME = 0.45
+
+-- The pull-out, in seconds. The back swells, then each arm in turn tears through
+-- the skin, slides out in three heaves while it uncurls, and last its armour
+-- thickens and its blades flick open from the root to the spear.
+local SWELL_TIME = 0.24 -- the bulge before the first arm breaks out
+local TEAR_AT = { 0.24, 0.38, 0.5 } -- when each arm breaks the skin
+local SLIDE_TIME = 0.95 -- one arm, wound to full length
+local ARMOUR_FROM = 0.3 -- how far out (0..1) an arm is when its armour starts to open
+local ARMOUR_TIME = 0.8
+-- attacking before it is out: a striking arm must reach full length by the hit
+local STRIKE_SLIDE_TIME, STRIKE_ARMOUR_TIME = 0.15, 0.3
+local RUSH = 1.8 -- how much faster the other arms finish once a fight has started
+local RETRACT_ARMOUR_TIME, RETRACT_SLIDE_TIME = 0.3, 0.6
+local CURL = math.rad(230) -- how tightly a new arm is rolled up toward its spear
+local STRAND_SNAP = 3.2 -- studs a strand of flesh stretches before it lets go
+local STRANDS, STRAND_LINKS = 3, 4 -- per arm
+local W_COLLAR = 0.44 -- the muscle around the root, as a part of the arm's width
+local LUMP_COLOR = Color3.fromRGB(58, 6, 12)
+
 -- strikes shrink with the kagune, but always still reach the end of the hitbox
 local STRIKE_SCALE = math.max(1.4 * KAGUNE_SIZE, 1)
 
@@ -161,6 +184,7 @@ type TailDef = {
 	side: Side?,
 	seed: "arch" | "up",
 	sway: Vector3, -- idle sway of the links (right, up, back), in radians
+	bud: Vector3?, -- where the arm first points as it breaks out, folded like a wing
 	phase: number,
 }
 
@@ -211,6 +235,7 @@ local TAIL_DEFS: { TailDef } = {
 		seed = "arch",
 		sway = Vector3.new(0.05, 0.035, 0.045),
 		phase = 0,
+		bud = Vector3.new(0.42, 0.72, 0.55),
 	},
 	{ -- second tail: sweeps out round the left side and curls up and
 		-- forward, spear raised
@@ -237,6 +262,7 @@ local TAIL_DEFS: { TailDef } = {
 		seed = "up",
 		sway = Vector3.new(0.05, 0.045, 0.04),
 		phase = 2.1,
+		bud = Vector3.new(-0.55, 0.5, 0.67),
 	},
 	{ -- third tail: a low loop round the right leg that crosses in front of
 		-- the shins, spear pointing left
@@ -263,6 +289,7 @@ local TAIL_DEFS: { TailDef } = {
 		seed = "up",
 		sway = Vector3.new(0.045, 0.015, 0.04),
 		phase = 4.4,
+		bud = Vector3.new(0.3, -0.25, 0.92),
 	},
 }
 
@@ -294,8 +321,9 @@ type Tail = {
 	-- one continuous muscle per tail: overlapping textured links along a smooth
 	-- curve through the nodes, slimmer than the plates
 	flesh: { BasePart },
-	fleshNight: boolean?,
+	fleshGlow: number?,
 	wound: BasePart,
+	lump: BasePart?, -- the bulge in the back; the middle arm carries it for all three
 	pos: { Vector3 },
 	dorsal: { Vector3 },
 	tangents: { Vector3 },
@@ -315,7 +343,20 @@ type Tail = {
 	lag: { number },
 	lagVel: { number },
 	tipPos: Vector3,
+	-- the pull-out
+	wait: number, -- seconds until this arm breaks out
+	out: number, -- 0..1: how far it has slid out of the wound
+	armour: number, -- 0..1: how far its armour has opened
+	tore: boolean,
+	spread: boolean,
+	nextDrip: number,
+	girth: { number }, -- size of the body at each node, 1 when grown
+	bloom: { number }, -- how far the blades at each node have opened, 1 when grown
+	strands: { BasePart },
+	strandsShown: boolean,
 }
+
+export type GrowEvent = "swell" | "tear" | "spread" | "drip" | "retract"
 
 type Jaw = { folder: Model, tails: { Tail }, cf: CFrame, hitAt: number }
 
@@ -326,7 +367,10 @@ type Rig = {
 	tails: { Tail },
 	light: PointLight,
 	live: boolean,
-	grow: number,
+	swell: number, -- 0..1: the bulge in the back; above 0 while any of it is out
+	rushed: boolean, -- an attack interrupted the pull-out
+	hurry: boolean, -- put away for the other form
+	retracting: boolean,
 	wantOut: boolean,
 	predictedUntil: number,
 	strike: Strike?,
@@ -339,7 +383,8 @@ type Rig = {
 
 local rigs: { [Model]: Rig } = {}
 local fxFolder: Folder
-local onEmerge: ((Model, { Vector3 }) -> ())? = nil
+type GrowCallback = (model: Model, event: GrowEvent, tail: number, pos: Vector3, dir: Vector3, quick: boolean) -> ()
+local onGrow: GrowCallback? = nil
 
 -- ------------------------------------------------------------------ helpers
 local function smooth(x: number): number
@@ -557,6 +602,30 @@ local function buildTail(def: TailDef, index: number, folder: Model): Tail
 	soft.Enabled = false
 	soft.Parent = lamp
 	CollectionService:AddTag(soft, "HollowNightLight")
+	local strands: { BasePart } = {}
+	if def.bud then
+		for k = 1, STRANDS * STRAND_LINKS do
+			strands[k] = kitPart("Strand" .. index .. "_" .. k, "Flesh", folder)
+		end
+	end
+	local lump: BasePart? = nil
+	if def.bud and not def.side then
+		local p = Instance.new("Part")
+		p.Name = "Lump"
+		p.Material = Enum.Material.SmoothPlastic
+		p.Color = LUMP_COLOR
+		p.Size = Vector3.one * 0.05
+		p.Anchored = true
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CanTouch = false
+		p.CastShadow = false
+		local ball = Instance.new("SpecialMesh")
+		ball.MeshType = Enum.MeshType.Sphere
+		ball.Parent = p
+		p.Parent = folder
+		lump = p
+	end
 	local restLines, restBacks = restFrames(def)
 	return {
 		def = def,
@@ -564,8 +633,9 @@ local function buildTail(def: TailDef, index: number, folder: Model): Tail
 		segs = segs,
 		spear = kitPart("Spear" .. index, "Spear", folder),
 		flesh = flesh,
-		fleshNight = nil,
+		fleshGlow = nil,
 		wound = kitPart("Wound" .. index, "Flesh", folder),
+		lump = lump,
 		pos = table.create(nodes, Vector3.zero),
 		dorsal = table.create(nodes, Vector3.yAxis),
 		tangents = table.create(nodes, Vector3.zAxis),
@@ -581,6 +651,16 @@ local function buildTail(def: TailDef, index: number, folder: Model): Tail
 		lag = table.create(nodes - 1, 0),
 		lagVel = table.create(nodes - 1, 0),
 		tipPos = Vector3.zero,
+		wait = 0,
+		out = 0,
+		armour = 0,
+		tore = false,
+		spread = false,
+		nextDrip = 0,
+		girth = table.create(nodes, 1),
+		bloom = table.create(nodes, 1),
+		strands = strands,
+		strandsShown = true,
 	}
 end
 
@@ -607,7 +687,10 @@ local function buildRig(model: Model): Rig
 		tails = tails,
 		light = light,
 		live = false,
-		grow = 0,
+		swell = 0,
+		rushed = false,
+		hurry = false,
+		retracting = false,
 		wantOut = false,
 		predictedUntil = 0,
 		strike = nil,
@@ -751,22 +834,24 @@ local function wrapPose(def: TailDef, anchor: Vector3, links: number)
 end
 
 --- Place every part of a tail along its nodes (pos, tangents, dorsal, lens).
---- g: how grown it is; gl: length scale while growing; striking: 0..1.
-local function drawTail(rig: Rig, tail: Tail, g: number, gl: number, striking: number)
+--- girth and bloom say how grown each node is; striking: 0..1.
+local function drawTail(rig: Rig, tail: Tail, striking: number)
 	local def, nodes = tail.def, tail.nodes
 	local pos, tangents, lens = tail.pos, tail.tangents, tail.lens
-	local gw = 0.25 + 0.75 * g
+	local girth, bloom = tail.girth, tail.bloom
 
 	-- segments ---------------------------------------------------------------
-	local W = def.width * gw
+	local W = def.width
 	for i = 1, def.segs do
 		local n = i + 1
 		local seg = tail.segs[i]
 		local P, T, N = pos[n], tangents[n], tail.dorsal[n]
 		local B = T:Cross(N)
 		local u = (n - 1) / (nodes - 1)
-		local w = W * widthAt(u)
-		local spacing = (lens[n - 1] + lens[math.min(n, nodes - 1)]) * 0.5 * gl
+		local gw, open = girth[n], bloom[n]
+		local w = W * widthAt(u) * gw
+		-- young plates are short islands on the raw muscle; they close up as they harden
+		local spacing = (lens[n - 1] + lens[math.min(n, nodes - 1)]) * 0.5 * gw * (0.7 + 0.3 * open)
 		-- the armour plate: a long sleeve with a raised centre ridge, long
 		-- enough to overlap the next one so only a narrow gap of core shows
 		putKit(seg.plate, P, B, T, Vector3.new(w, spacing, w))
@@ -780,20 +865,21 @@ local function drawTail(rig: Rig, tail: Tail, g: number, gl: number, striking: n
 			local s = if side == 0 then 1 else -1
 			local L = B * s
 			local j = ((i * 7 + side * 3 + #tail.segs * 5) % 5) / 4 - 0.5 -- fixed -0.5..0.5
-			local sb = def.blade * gw * bladeAt(u) * (1 + 0.175 * j) -- big talons that stand well clear of the body
+			local sb = def.blade * gw * (0.3 + 0.7 * open) * bladeAt(u) * (1 + 0.175 * j) -- big talons that stand well clear of the body
 			local ph = (rig.wavePhase + WAVE_LAG * (nodes - n) + side * 0.5) * math.pi * 2
 			local sw = math.sin(ph) * rig.waveAmp - 0.2 * striking -- fold back in a lunge
 			-- rooted on the sharp side edge
 			local base = P + L * (w * 0.42) + N * (w * (0.02 + 0.03 * j)) - T * (spacing * 0.05)
-			local out = L + N * (0.3 + 0.25 * j) + T * (0.2 - 0.12 * j + sw)
+			-- new blades lie flat along the body, pointing back at the wound, and swing out
+			local out = L * (0.25 + 0.75 * open) + N * (0.3 + 0.25 * j) * open + T * ((0.2 - 0.12 * j + sw) * open - 1.2 * (1 - open))
 			putKit(blade, base, out, T, Vector3.new(sb, sb, sb))
 		end
 		-- hooked dorsal spike on every other segment
 		local spike = seg.spike
 		if spike then
 			local base = P + N * (w * 0.2) - T * (spacing * 0.05)
-			local ss = def.spike * gw * bladeAt(u)
-			putKit(spike, base, N * 0.9 - T * 0.2, T, Vector3.new(ss, ss, ss))
+			local ss = def.spike * gw * (0.3 + 0.7 * open) * bladeAt(u)
+			putKit(spike, base, N * (0.2 + 0.7 * open) - T * (0.2 + 0.8 * (1 - open)), T, Vector3.new(ss, ss, ss))
 		end
 	end
 
@@ -808,8 +894,8 @@ local function drawTail(rig: Rig, tail: Tail, g: number, gl: number, striking: n
 		-- fang head, as wide as the body at its collar and two plates long; its
 		-- collar seats against the front lip of the last plate (the core runs
 		-- on inside it, so the collar is never an empty opening)
-		local size = def.spear * gw
-		local back = lens[nodes - 1] * gl * 0.62
+		local size = def.spear * girth[nodes]
+		local back = lens[nodes - 1] * girth[nodes] * 0.62
 		putKit(tail.spear, P - T * back, B, T, size)
 		tail.tipPos = P + T * (2 * size.Y - back)
 	end
@@ -818,9 +904,11 @@ local function drawTail(rig: Rig, tail: Tail, g: number, gl: number, striking: n
 	-- the wound to just inside the spear collar
 	do
 		local flesh = tail.flesh
-		if tail.fleshNight ~= isNight then
-			tail.fleshNight = isNight
-			local strength = if isNight then GLOW_NIGHT else GLOW_DAY
+		-- raw muscle glows hotter, and cools as the armour closes over it
+		local raw = if def.bud then math.round((1 - tail.armour) * 6) / 6 else 0
+		local strength = (if isNight then GLOW_NIGHT else GLOW_DAY) * (1 + (if isNight then 0.6 else 1.6) * raw)
+		if tail.fleshGlow ~= strength then
+			tail.fleshGlow = strength
 			for _, f in flesh do
 				local sa = f:FindFirstChildOfClass("SurfaceAppearance")
 				if sa then
@@ -850,7 +938,8 @@ local function drawTail(rig: Rig, tail: Tail, g: number, gl: number, striking: n
 					)
 				local u = (i - 1 + t) / (nodes - 1)
 				-- slimmer than the plate's inner wall, thinnest where it leaves the wound
-				local r = W * widthAt(u) * 0.38 * (0.75 + 0.25 * smooth(u / 0.12))
+				local young = math.max(girth[i] + (girth[i + 1] - girth[i]) * t, 0.42)
+				local r = W * widthAt(u) * young * 0.38 * (0.75 + 0.25 * smooth(u / 0.12))
 				if prevQ then
 					k += 1
 					local d = q - prevQ
@@ -868,6 +957,119 @@ local function drawTail(rig: Rig, tail: Tail, g: number, gl: number, striking: n
 	end
 end
 
+--- How far out an arm is at time x (0..1) of its slide: three heaves, each
+--- slowing almost to a stop but never slipping back.
+local function heave(x: number): number
+	local w = 3 * 2 * math.pi
+	return x - 0.85 * math.sin(w * x) / w
+end
+
+local linkDirs: { Vector3 } = {}
+local linkBacks: { Vector3 } = {}
+
+--- Turn a finished pose into a half-grown one. The arm slides out along its own
+--- curve, spear first, so nothing is squashed or stretched: segments still inside
+--- wait in the wound. What is out is folded toward `bud` and rolled up at the
+--- spear like a new fern, and opens as it lengthens.
+local function growPose(tail: Tail, rot: CFrame, clock: number, still: number)
+	local def, nodes = tail.def, tail.nodes
+	local links = nodes - 1
+	local pos, lens, girth, bloom = tail.pos, tail.lens, tail.girth, tail.bloom
+	if tail.out >= 1 and tail.armour >= 1 then
+		for i = 1, nodes do
+			girth[i], bloom[i] = 1, 1
+		end
+		return
+	end
+	local total = 0
+	for i = 1, links do
+		linkDirs[i] = (pos[i + 1] - pos[i]).Unit
+		linkBacks[i] = tail.dorsal[i]
+		total += lens[i]
+	end
+	linkBacks[nodes] = tail.dorsal[nodes]
+	local len = total * heave(tail.out)
+	local hidden = total - len
+	local fold = (1 - smooth(tail.out / 0.92)) * (1 - still)
+	local bud = rot:VectorToWorldSpace((def.bud or Vector3.zAxis).Unit)
+	local along = -hidden -- distance of a node from the wound
+	local at = pos[1]
+	for i = 1, nodes do
+		if i > 1 then
+			local before = math.max(along, 0)
+			along += lens[i - 1]
+			local s = math.max(along, 0)
+			if tail.out < 1 then
+				-- the direction the finished arm has at this distance from the wound
+				local x = math.clamp((s + before) * 0.5 / total * links + 0.5, 1, links)
+				local k = math.min(math.floor(x), links - 1)
+				local straight = turnTo(linkDirs[k], linkDirs[k + 1], x - k)
+				local bx = math.clamp(s / total * links + 1, 1, nodes)
+				local bk = math.min(math.floor(bx), nodes - 1)
+				local back = square(linkBacks[bk]:Lerp(linkBacks[bk + 1], bx - bk), straight, linkBacks[bk])
+				local dir = turnTo(straight, bud, fold * 0.8)
+				back = square(transport(back, straight, dir), dir, back)
+				if fold > 0 and s > 0 then
+					-- rolled up toward the belly, tightest at the spear, and shaking with effort
+					local v = s / math.max(len, 1e-3)
+					local short = math.min(len / (total * 0.45), 1) -- a bud is too short to roll up
+					local roll = CURL * fold * short * v * v + math.noise(clock * 7, i * 0.35, def.phase) * 0.16 * fold
+					local turn = CFrame.fromAxisAngle(dir:Cross(back), -roll)
+					dir, back = turn * dir, turn * back
+				end
+				at += dir * (s - before)
+				pos[i] = at
+				tail.dorsal[i] = back
+			end
+		end
+		-- each part swells as it leaves the wound, then thickens root to spear
+		local u = (i - 1) / links
+		local free = math.max(smooth(along / (def.spacing * 1.1)), smooth((tail.out - 0.85) / 0.15))
+		local ripe = smooth(tail.armour * 1.8 - u * 0.8)
+		local open = math.clamp(tail.armour * 2.6 - u * 1.6, 0, 1)
+		girth[i] = math.max(free * (0.55 + 0.45 * ripe), 0.02)
+		bloom[i] = free * (1 - (1 - open) ^ 3)
+	end
+	-- the spear is a small thorn when it breaks the skin
+	local thorn = if tail.out >= 1 then 1 else 0.22 + 0.78 * smooth(len / (def.spacing * 3))
+	girth[nodes] = thorn * (0.7 + 0.3 * smooth(tail.armour * 1.8 - 0.8)) * math.max(smooth(tail.out / 0.03), 0.03)
+end
+
+--- Strands of flesh between the lips of the wound and the arm leaving it. They
+--- sag, thin out as they stretch, and let go.
+local function drawStrands(tail: Tail, anchor: Vector3, tcf: CFrame)
+	local reach = (tail.pos[tail.nodes] - anchor).Magnitude
+	local show = tail.tore and tail.out > 0 and tail.out < 1
+	if not show and not tail.strandsShown then
+		return
+	end
+	tail.strandsShown = show
+	local side, up = tcf.RightVector, tcf.UpVector
+	for j = 1, STRANDS do
+		local a = j / STRANDS * 2 * math.pi + tail.def.phase
+		local from = anchor - tcf.LookVector * 0.3 + (side * math.cos(a) + up * math.sin(a)) * 0.32
+		-- each one holds on to a different place and gives way at a different length
+		local snap = STRAND_SNAP * (0.55 + 0.45 * j / STRANDS)
+		local node = tail.nodes - (j - 1)
+		local to = tail.pos[node] + tail.dorsal[node] * (if j % 2 == 0 then 0.2 else -0.2)
+		local stretch = reach / snap
+		local thick = if show then 0.15 * math.max(1 - stretch ^ 3, 0) * smooth(reach / 1.4) else 0
+		local prev = from
+		for k = 1, STRAND_LINKS do
+			local x = k / STRAND_LINKS
+			local p = from:Lerp(to, x) - Vector3.yAxis * (0.5 * 4 * x * (1 - x) * math.min(stretch, 1))
+			local d = p - prev
+			local part = tail.strands[(j - 1) * STRAND_LINKS + k]
+			local dir = if d.Magnitude > 1e-3 then d.Unit else up
+			-- thinnest in the middle
+			local w = math.max(thick * (0.6 + 0.8 * math.abs((k - 0.5) / STRAND_LINKS - 0.5)), 0.002)
+			local across = if math.abs(dir:Dot(side)) > 0.9 then up else side
+			putKit(part, (p + prev) * 0.5, across, dir, Vector3.new(w, if thick > 0 then d.Magnitude * 1.15 else 0.002, w * 2))
+			prev = p
+		end
+	end
+end
+
 local function updateTail(
 	rig: Rig,
 	tail: Tail,
@@ -881,7 +1083,6 @@ local function updateTail(
 	local def = tail.def
 	local nodes = tail.nodes
 	local links = nodes - 1
-	local g = smooth(rig.grow)
 	local anchor = (lower.CFrame * CFrame.new(def.anchor)).Position
 	local dirs, lens = tail.dirs, tail.lens
 
@@ -970,7 +1171,6 @@ local function updateTail(
 	local rot = frame.Rotation
 	local pos, tangents = tail.pos, tail.tangents
 	local lag, lagVel = tail.lag, tail.lagVel
-	local gl = 0.15 + 0.85 * g -- growing: the links extend out of the wound
 	pos[1] = anchor
 	for i = 1, links do
 		local rate = TURN_RATE_ROOT + (TURN_RATE_TIP - TURN_RATE_ROOT) * ((i - 1) / (links - 1))
@@ -986,23 +1186,113 @@ local function updateTail(
 		-- a striking tail points where the body faces, so it lands on target
 		local yaw = TURN_LAG_MAX * math.tanh(x / TURN_LAG_MAX) * (1 - striking)
 		local turn = rot * CFrame.Angles(0, yaw, 0)
-		pos[i + 1] = pos[i] + turn:VectorToWorldSpace(dirs[i]) * (lens[i] * gl)
+		pos[i + 1] = pos[i] + turn:VectorToWorldSpace(dirs[i]) * lens[i]
 		tail.dorsal[i + 1] = turn:VectorToWorldSpace(backs[i + 1])
 		if i == 1 then
 			tail.dorsal[1] = turn:VectorToWorldSpace(backs[1])
 		end
 	end
+	growPose(tail, rot, clock, striking)
 	for i = 1, nodes do
 		local t = pos[math.min(i + 1, nodes)] - pos[math.max(i - 1, 1)]
-		tangents[i] = if t.Magnitude > 1e-4 then t.Unit else rot.LookVector
+		tangents[i] = if t.Magnitude > 1e-3 then t.Unit else -rot.LookVector
 		tail.dorsal[i] = square(tail.dorsal[i], tangents[i], tail.dorsal[i])
 	end
 
-	drawTail(rig, tail, g, gl, striking)
+	drawTail(rig, tail, striking)
+	drawStrands(tail, anchor, tcf)
 
-	-- 5. the wound this tail tears out of
+	-- 5. the wound: a wet lump swells and throbs under the skin before an arm breaks
+	-- through, then sinks back and leaves a collar of muscle tight around the root
 	local back, up = -tcf.LookVector, tcf.UpVector
-	putKit(tail.wound, anchor + back * 0.2, up:Cross(back), up, Vector3.new(1.1, 1.0, 0.8) * KAGUNE_SIZE * math.max(g, 0.02))
+	local strain = 1 - smooth(tail.out / 0.5)
+	local swell = smooth(rig.swell)
+	local lump = tail.lump
+	if lump then
+		local size = swell * (0.3 + strain * (0.7 + 0.07 * math.sin(clock * 24)))
+		lump.Size = Vector3.new(1.9, 1.5, 1) * KAGUNE_SIZE * math.max(size, 0.02)
+		table.insert(bulkParts, lump)
+		table.insert(bulkCFrames, CFrame.fromMatrix(anchor + up * 0.2 + back * 0.12, up:Cross(back), up, back))
+	end
+	local collar = W_COLLAR * def.width * math.max(swell * smooth(tail.out / 0.25), 0.02)
+	local root1 = tangents[1]
+	putKit(tail.wound, anchor + back * 0.12 + root1 * 0.3, root1:Cross(tail.dorsal[1]), root1, Vector3.new(collar, 0.75 * KAGUNE_SIZE, collar * 1.6))
+end
+
+--- Move the pull-out (or the way back in) on by dt.
+local function advanceGrowth(rig: Rig, want: boolean, lower: BasePart, tcf: CFrame, clock: number, dt: number)
+	local function tell(event: GrowEvent, index: number, pos: Vector3, dir: Vector3)
+		local cb = onGrow
+		if cb then
+			cb(rig.model, event, index, pos, dir, rig.rushed)
+		end
+	end
+	local back = -tcf.LookVector
+	local home = (lower.CFrame * CFrame.new(0, 0.15, 0.55)).Position
+	if not want then
+		if not rig.retracting then
+			rig.retracting = true
+			tell("retract", 0, home, back)
+		end
+		local pace = if rig.hurry then 1.8 else 1
+		local inside = true
+		for _, tail in rig.tails do
+			tail.armour = math.max(0, tail.armour - pace * dt / RETRACT_ARMOUR_TIME)
+			if tail.armour < 0.6 then
+				tail.out = math.max(0, tail.out - pace * dt / RETRACT_SLIDE_TIME)
+			end
+			inside = inside and tail.out <= 0
+		end
+		if inside then
+			rig.swell = math.max(0, rig.swell - pace * dt / 0.2)
+		end
+		return
+	end
+
+	rig.retracting = false
+	rig.hurry = false
+	local strike = rig.strike
+	if strike then
+		rig.rushed = true
+	end
+	if rig.swell <= 0 then
+		for i, tail in rig.tails do
+			tail.wait = TEAR_AT[i]
+			tail.tore, tail.spread = false, false
+			tail.out, tail.armour = 0, 0
+			tail.nextDrip = 0
+		end
+		tell("swell", 0, home, back)
+	end
+	rig.swell = math.min(1, rig.swell + dt / (if strike then 0.05 else SWELL_TIME))
+	local pace = if rig.rushed then RUSH else 1
+	for i, tail in rig.tails do
+		local slide, open = SLIDE_TIME / pace, ARMOUR_TIME / pace
+		if strike and (strike.move.wrap or pathFor(tail.def, strike.move)) then
+			tail.wait = 0
+			slide, open = STRIKE_SLIDE_TIME, STRIKE_ARMOUR_TIME
+		end
+		tail.wait -= dt * pace
+		if tail.wait > 0 then
+			continue
+		end
+		tail.out = math.min(1, tail.out + dt / slide)
+		if not tail.tore then
+			tail.tore = true
+			tell("tear", i, (lower.CFrame * CFrame.new(tail.def.anchor + Vector3.new(0, 0, 0.35))).Position, back)
+		end
+		if tail.out > ARMOUR_FROM then
+			tail.armour = math.min(1, tail.armour + dt / open)
+			if not tail.spread then
+				tail.spread = true
+				tell("spread", i, tail.pos[tail.nodes // 2], back)
+			end
+		end
+		if tail.out < 1 and rig.live and clock > tail.nextDrip then
+			tail.nextDrip = clock + 0.06
+			tell("drip", i, tail.pos[math.random(tail.nodes // 2, tail.nodes)], tail.tangents[tail.nodes])
+		end
+	end
 end
 
 local function update(rig: Rig, root: BasePart, torso: BasePart, lower: BasePart, clock: number, dt: number)
@@ -1069,7 +1359,7 @@ local function updateJaw(rig: Rig, jaw: Jaw, clock: number)
 			tail.tangents[i] = Vector3.yAxis * math.cos(lean) + dir * math.sin(lean)
 			tail.dorsal[i] = dir * math.cos(lean) - Vector3.yAxis * math.sin(lean)
 		end
-		drawTail(rig, tail, 1, 1, 0)
+		drawTail(rig, tail, 0)
 	end
 end
 
@@ -1109,30 +1399,34 @@ local function step()
 			end
 		end
 		local want = alive and (rig.wantOut or clock < rig.predictedUntil or rig.strike ~= nil)
-		if want then
-			rig.grow = math.min(1, rig.grow + dt / (if rig.strike then STRIKE_GROW_TIME else GROW_TIME))
-		else
-			rig.grow = math.max(0, rig.grow - dt / RETRACT_TIME)
+		if not root or not torso or not lower then
+			rig.folder.Parent = nil
+			rig.swell = 0
+			continue
 		end
-		if rig.grow > 0 and not rig.folder.Parent then
-			rig.folder.Parent = fxFolder
-			rig.live = false
-			for _, tail in rig.tails do
-				tail.tipPos = if lower then lower.Position else model:GetPivot().Position
-			end
-			if onEmerge and lower then
-				local cb = onEmerge
-				cb(model, { (lower.CFrame * CFrame.new(0, 0.15, 0.55)).Position })
-			end
+		if want or rig.swell > 0 then
+			advanceGrowth(rig, want, lower, torso.CFrame, clock, dt)
 		end
-		if rig.grow <= 0 then
+		if rig.swell <= 0 then
 			if rig.folder.Parent then
 				rig.folder.Parent = nil
 			end
+			rig.rushed = false
 			continue
 		end
-		if not root or not torso or not lower then
-			continue
+		if not rig.folder.Parent then
+			rig.folder.Parent = fxFolder
+			rig.live = false
+			for _, tail in rig.tails do
+				tail.tipPos = lower.Position
+			end
+		end
+		if want and rig.rushed and not rig.strike then
+			local done = true
+			for _, tail in rig.tails do
+				done = done and tail.armour >= 1
+			end
+			rig.rushed = not done
 		end
 		update(rig, root, torso, lower, clock, dt)
 	end
@@ -1143,9 +1437,9 @@ local function step()
 end
 
 -- ------------------------------------------------------------------ API
-function Myriad.init(folder: Folder, emergeCallback: (Model, { Vector3 }) -> ())
+function Myriad.init(folder: Folder, growCallback: GrowCallback)
 	fxFolder = folder
-	onEmerge = emergeCallback
+	onGrow = growCallback
 	RunService:BindToRenderStep("HollowMyriad", Enum.RenderPriority.Character.Value + 3, step)
 	-- fetch the kit early, or the first attack shows bare white meshes
 	task.spawn(function()
@@ -1171,6 +1465,7 @@ function Myriad.hide(model: Model)
 		rig.wantOut = false
 		rig.predictedUntil = 0
 		rig.strike = nil
+		rig.hurry = true
 	end
 end
 
@@ -1215,7 +1510,7 @@ end
 --- World position of the spear point of the tail that strikes on this side.
 function Myriad.tip(model: Model, side: Side): Vector3?
 	local rig = rigs[model]
-	if not rig or rig.grow <= 0 then
+	if not rig or rig.swell <= 0 then
 		return nil
 	end
 	for _, tail in rig.tails do
