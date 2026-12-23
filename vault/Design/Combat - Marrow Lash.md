@@ -643,8 +643,8 @@ The old pull-out scaled all three arms up at once in 0.5 s. Now each arm grows. 
 | 0 s | The body hunches and a lump swells and throbs in the lower back |
 | 0.24, 0.38, 0.50 s | The right, left and low arm tear through in turn, spear first, with blood and strands of flesh |
 | about 0.95 s per arm | The arm slides out of the wound in three heaves. It starts folded and rolled up like a new wing, raw muscle with short plates, and uncurls |
-| from 0.35 s after each tear, for 0.8 s | The armour thickens and closes over the muscle, and the blades swing open from the root to the spear |
-| about 1.65 s | Fully grown |
+| from 0.3 s after each tear, for 0.8 s | The armour thickens and closes over the muscle, and the blades swing open from the root to the spear |
+| about 1.6 s | Fully grown |
 
 - **Attacking while it is away:** it still comes out in 0.15 s, so hit timing did not change. It uses the same growth at speed, and the armour finishes just after.
 - **Putting it away:** the blades fold first, then the arms slide back in, about 0.9 s in all.
