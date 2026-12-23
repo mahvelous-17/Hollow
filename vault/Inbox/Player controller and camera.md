@@ -6,10 +6,13 @@ The runtime foundation every other system builds on. Full API: `docs/FOUNDATION.
 *Sprinting down the main street, camera centred behind the character.*
 
 ![[80_run_cycle_frames.jpg]]
-*One run stride, 0.07 s apart, side and back view. Orange is the right side, blue the left.*
+*The earlier generated run (style "Previous"), one stride, 0.07 s apart, side and back view. Orange is the right side, blue the left.*
 
-![[82_predator_sprint_frames.jpg]]
-*The sprint: folded low, head up, arms driving behind.*
+## Run styles
+The run and sprint play whole-body cycles animated by Roblox's own animators, legs included, read by asset id at startup (`CharacterController.Clips`). Press P in a Studio playtest to switch; `Config.Movement.RunStyle` sets the default. Do not add the branded packs.
+
+![[82_run_styles.jpg]]
+*Sprint, side then back view. Top: Beast. Middle: Hunter. Bottom: Runner.*
 
 ## Controls
 | Key | Action |
@@ -27,7 +30,7 @@ The runtime foundation every other system builds on. Full API: `docs/FOUNDATION.
 | Player motion is mostly made by hand from scratch in 3ds Max Biped, sometimes from motion capture | [Staff interview, machine translated](https://www.neogaf.com/threads/from-software-hiring-spree-continues-recruitment-page-interviews-with-18-employees-on-making-of-elden-ring-and-more.1638563/) | Walk, run, sprint and idle play human motion clips instead of sine formulas |
 | Poses are exaggerated beyond what a real person does, and judged from the back view | Same interview | Swing is 20 to 40% bigger than the source, and checked from behind |
 | Force comes from the waist, not only the upper body | [CGWORLD on the Demon Prince](https://cgworld.jp/regular/from2.html) | Hips lead; chest, then arms, follow on springs |
-| Heavy strides, not quick ones | Our own observation, not sourced | About 2.7 steps a second at a run and 3.4 at a sprint, with airtime, a footstep sound, dust when sprinting and a slight camera dip on each landing |
+| Heavy strides, not quick ones | Our own observation, not sourced | About 2.9 steps a second at a run and 4 at a sprint, with airtime, a footstep sound, dust when sprinting and a slight camera dip on each landing |
 | Committed starts, stops and rolls | Our own observation, not sourced | Slower acceleration and braking, a lean that overshoots and settles |
 
 ## Design choices

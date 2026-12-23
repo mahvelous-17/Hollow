@@ -91,6 +91,7 @@ There is no Rojo server running on the shared machine yet, so Studio is updated 
 ## Body animation (client) : CharacterController.Locomotion and CharacterController.Motion
 - Every client animates all nearby R15 players from replicated velocity and the Dodge attributes, through `Combat.Poses.before`, so attack poses stack on top.
 - `Motion` holds walk, run, sprint and idle clips as a few sine waves per joint. `Locomotion` blends them by speed, places the feet itself so they never slide, and hangs the chest and arms on springs.
+- `Clips` holds the run styles: Roblox's own avatar pack runs, loaded by asset id. While running forward they replace the `Motion` run and sprint, legs included; springs, lean, ground height, rolls and attacks still layer on top. `Config.Movement.RunStyle` picks one, and `RunStyleController` (Studio only) cycles them with P. If a clip fails to load, `Motion` plays.
 - Each landing calls `footfall`: a step sound on the root part, dust when sprinting, and `Locomotion.onStep(weight, side)`, which drives `CameraController.footfall` for the local player. The stock `Running` loop is muted.
 - When editing the `JOG` or `SPRINT` swing keys, keep the foot clear of the hip in mid swing, or the thigh snaps round in one frame.
 - To replace a clip, keep phase 0 on the right foot's furthest reach and regenerate its rows.
