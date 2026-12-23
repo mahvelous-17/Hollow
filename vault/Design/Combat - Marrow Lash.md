@@ -569,3 +569,16 @@ Checked in Studio: fast turns, all four M1 hits and Skewer, by day and at night,
 ![[kagune_myriad_size_night.jpg]]
 
 The full-size kagune covered the player and whoever they were fighting. `KAGUNE_SIZE` at the top of `Myriad.luau` now scales the whole thing: 1 is the old size, 0.72 is current. It is visual only, and strikes never shrink below the reach of the hitbox. The resting coil also changed: the main tail sweeps out to the right instead of rising behind the head, because the over-the-shoulder camera looks straight through that spot.
+
+### Third tail joins the M1s (Dec 23)
+
+![[kagune_myriad_third_tail.jpg]]
+
+The third tail used to sit in its coil while the other two attacked. It now has its own path for each hit of the chain (`LOW_PATHS` in `Myriad.luau`), on the same beats as the other two:
+
+1. low sweep at shin height, left to right
+2. the same sweep back, right to left
+3. swings out to the left, then stabs in through the cross slash
+4. swings out low left, then hooks up from below as the other two slam down
+
+It stays low so it does not cover the opponent. Hits 3 and 4 wind up on the left because the right side is hidden behind the main tail from the player's camera. The paths are visual only: damage, timing and hitboxes are unchanged. Skewer still leaves the third tail in its coil.
