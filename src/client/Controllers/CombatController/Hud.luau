@@ -22,7 +22,8 @@ local nameLabel: TextLabel
 local slots: { [string]: Frame } = {}
 local keys: { [string]: TextLabel } = {}
 local cooldowns: { [string]: { shade: Frame, timer: TextLabel } } = {}
-local KEYS = { Lash = { "M1", "R2" }, Skewer = { "E", "Y" }, Guard = { "R", "L2" } }
+local KEYS = { Lash = { "M1", "R2" }, Skewer = { "E", "Y" }, Guard = { "R", "L2" }, Draw = { "Q", "D-DN" } }
+local drawHint: TextLabel
 
 local function corner(parent: Instance, r: number)
 	local c = Instance.new("UICorner")
@@ -99,6 +100,43 @@ function Hud.init()
 	name.Text = string.upper(MarrowLash.ABILITY_NAME)
 	name.Parent = holder
 	nameLabel = name
+
+	-- small hint above the name: the key that pulls the kagune out or puts it away
+	local hint = Instance.new("Frame")
+	hint.Name = "Draw"
+	hint.BackgroundTransparency = 1
+	hint.Position = UDim2.fromOffset(0, -24)
+	hint.Size = UDim2.new(1, 0, 0, 18)
+	hint.Parent = holder
+	local hintRow = Instance.new("UIListLayout")
+	hintRow.FillDirection = Enum.FillDirection.Horizontal
+	hintRow.HorizontalAlignment = Enum.HorizontalAlignment.Right
+	hintRow.VerticalAlignment = Enum.VerticalAlignment.Center
+	hintRow.Padding = UDim.new(0, 6)
+	hintRow.SortOrder = Enum.SortOrder.LayoutOrder
+	hintRow.Parent = hint
+	local hintKey = Instance.new("TextLabel")
+	hintKey.Name = "Key"
+	hintKey.BackgroundColor3 = COLORS.sinew
+	hintKey.Size = UDim2.fromOffset(22, 18)
+	hintKey.AutomaticSize = Enum.AutomaticSize.X
+	hintKey.Font = Enum.Font.GothamBlack
+	hintKey.TextSize = 11
+	hintKey.TextColor3 = Color3.fromRGB(255, 236, 232)
+	hintKey.Parent = hint
+	corner(hintKey, 4)
+	keys.Draw = hintKey
+	drawHint = Instance.new("TextLabel")
+	drawHint.Name = "Label"
+	drawHint.BackgroundTransparency = 1
+	drawHint.AutomaticSize = Enum.AutomaticSize.X
+	drawHint.Size = UDim2.fromOffset(0, 18)
+	drawHint.LayoutOrder = 1
+	drawHint.Font = Enum.Font.GothamBold
+	drawHint.TextSize = 11
+	drawHint.TextColor3 = Color3.fromRGB(236, 228, 216)
+	drawHint.Text = "DRAW KAGUNE"
+	drawHint.Parent = hint
 
 	local row = Instance.new("Frame")
 	row.BackgroundTransparency = 1
@@ -184,6 +222,11 @@ function Hud.setKit(kit: { name: string, Skewer: string, Guard: string? })
 		(slots[input]:FindFirstChild("Title") :: TextLabel).Text = string.upper(title)
 	end
 	slots.Guard.Visible = kit.Guard ~= nil
+end
+
+--- What the draw key does next.
+function Hud.setDrawn(out: boolean)
+	drawHint.Text = if out then "PUT AWAY" else "DRAW KAGUNE"
 end
 
 --- idx = last lash in the chain (0..4)

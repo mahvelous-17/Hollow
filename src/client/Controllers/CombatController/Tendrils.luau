@@ -2,8 +2,8 @@
 --[[
 	Marrow tendrils renderer (client only, purely visual).
 
-	Each character with the server attribute MarrowOut = true (or a locally
-	predicted strike) grows two tendrils from the shoulder blades.
+	Each character with the server attribute MarrowOut = true (or an NPC that
+	strikes) grows two tendrils from the shoulder blades.
 
 	Design ("Living Tendril v3"): a wide, flared fleshy root splits into three
 	strands that braid around each other, rejoin at a narrow neck and end in a
@@ -18,7 +18,13 @@
 	  * a travelling wave keeps idle tendrils writhing, and the root breathes
 	  * the braid spins faster the faster the tendril moves, then settles
 	  * the hook opens (uncurls) on the wind-up and snaps shut after the hit
-	  * growing is eased: the root swells first, the braid unfurls, the hook last
+	  * pull-out, like a new wing (the beats of Myriad's): the back swells, then one
+	    tendril after the other tears through and slides out hook first, raw, thin
+	    and rolled up close to the back. Three heaves push it out while it unrolls,
+	    then the braid unfurls and thickens from the root, and last the hook opens
+	    and hardens to black. The spring chain always holds the finished pose;
+	    growSpine() only shows less of it, so growing never bounces. Putting it
+	    away runs the same way back, faster.
 	Frames along the curve are parallel-transported from a root frame tied to the
 	torso, so the braid and hook never flip or pop.
 
@@ -36,7 +42,7 @@
 	and flings off on fast swings; the root bunches up (anticipation) in the
 	wind-up and stretches thin as the strike releases.
 
-	Round 4: a spray of blood when the tendrils tear out of the back, a trembling
+	Round 4: a trembling
 	shudder through the whole tendril during hit-stop, and the in-play fallback
 	hook uses the same flesh-to-black gradient as the mesh hook. (The idle muscle
 	twitch from this round was removed on Dec 20: idle is continuous motion only.)
@@ -44,6 +50,7 @@
 
 local CollectionService = game:GetService("CollectionService")
 local AssetService = game:GetService("AssetService")
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
@@ -58,9 +65,19 @@ local Tendrils = {}
 local NODES = 14 -- physics chain
 local SAMPLES = 40 -- spine samples (frames) per frame
 local BOUND = 30 -- mesh-local bounds (studs); vertices are clamped inside
-local GROW_TIME = 0.26
-local RETRACT_TIME = 0.34
-local STRIKE_GROW_TIME = 0.11
+-- the pull-out, in seconds; finished within MarrowLash.DRAW_TIME
+local SWELL_TIME = 0.24 -- the bulge before the first tendril breaks out
+local TEAR_AT = { R = 0.24, L = 0.38 } -- when each one breaks the skin
+local SLIDE_TIME = 0.95 -- one tendril, wound to full length
+local RIPEN_FROM = 0.3 -- how far out (0..1) it is when it starts to thicken
+local RIPEN_TIME = 0.88
+-- an NPC attacks from cold: out before the hit frame
+local STRIKE_SWELL_TIME, STRIKE_GROW_TIME = 0.04, 0.11
+local RETRACT_RIPEN_TIME, RETRACT_SLIDE_TIME, RETRACT_SWELL_TIME = 0.3, 0.5, 0.18
+local HURRY = 1.8 -- how much faster it goes away for the other form
+local FOLD = 0.85 -- how closely a new tendril follows BUD instead of its finished curve
+local BUD = Vector3.new(0.5, 0.62, 0.75) -- where it first points (outward, up, back)
+local COIL = math.rad(225) -- how tightly it is rolled up, back and down behind the shoulders
 local HITSTOP_CRAWL = 0.12
 local HITSTOP_RAMP = 0.08
 
@@ -119,6 +136,11 @@ local DARK_BONE = Color3.fromRGB(28, 22, 21)
 local CLAW_ROOT = Color3.fromRGB(92, 18, 24) -- flesh where the hook is socketed
 local CLAW_MID = Color3.fromRGB(34, 26, 25) -- dark bone
 local CLAW_TIP = Color3.fromRGB(12, 10, 10) -- near-black point
+-- a new tendril is raw: brighter flesh, and a hook that is still soft and red
+local RAW_CLAW = Color3.fromRGB(150, 30, 36)
+local RAW_FLESH = Color3.fromRGB(178, 34, 40)
+local SKIN_TINT, SKIN_RAW = Color3.fromRGB(150, 118, 118), Color3.fromRGB(255, 132, 128)
+local GLOW_FILL, GLOW_FILL_RAW = 0.89, 0.68 -- transparency of the red under the skin
 
 type Side = "R" | "L"
 
@@ -145,6 +167,17 @@ type Arm = {
 	clawTube: Tube?,
 	-- part renderer (fallback)
 	segs: { BasePart }?,
+	clawColors: { Color3 }, -- of the hook's segments once hard
+	skin: SurfaceAppearance?,
+	-- the pull-out
+	wait: number, -- seconds until this tendril breaks out
+	out: number, -- 0..1: how far it has slid out of the wound
+	ripe: number, -- 0..1: how far it has thickened, from the root to the hook
+	tore: boolean,
+	spread: boolean,
+	nextGrowDrip: number,
+	rawShown: number, -- the colours last written: 1 = raw, 0 = finished
+	hardShown: number,
 	-- shared
 	lobes: { BasePart }, -- swollen flesh mound where the root exits the back
 	fibres: { BasePart }, -- dark veins spreading across the skin from the wound
@@ -161,7 +194,6 @@ type Arm = {
 	dropLife: { number },
 	nextDrip: number,
 	wasFast: boolean,
-	emerged: boolean, -- blood burst already played for this emergence
 	tipVel: Vector3,
 	lastTip: Vector3?,
 	lastNormal: Vector3?,
@@ -181,7 +213,11 @@ type Rig = {
 	model: Model,
 	folder: Model,
 	arms: { [Side]: Arm },
-	grow: number, -- 0..1 linear
+	grow: number, -- 0..1: the swelling in the back; above 0 while any of it is out
+	isPlayer: boolean,
+	glow: Highlight,
+	retracting: boolean,
+	hurry: boolean, -- put away for the other form
 	wantOut: boolean,
 	predictedUntil: number,
 	strike: Strike?,
@@ -194,7 +230,9 @@ type Rig = {
 
 local rigs: { [Model]: Rig } = {}
 local fxFolder: Folder
-local onEmerge: ((Model, { Vector3 }) -> ())? = nil
+--- Stages of the pull-out: "swell", "tear", "spread", "drip", "retract" (as Myriad's).
+type GrowCallback = (model: Model, event: string, index: number, pos: Vector3, dir: Vector3, quick: boolean) -> ()
+local onGrow: GrowCallback? = nil
 local meshOk = true -- flips false once if EditableMesh fails, then parts are used
 
 -- ------------------------------------------------------------------ helpers
@@ -436,6 +474,10 @@ local function buildSegments(arm: Arm, folder: Model)
 		p.Parent = if isClaw then folder else fleshOf(folder)
 		segs[i] = p
 	end
+	for i = 1, SEG_CLAW do
+		arm.clawColors[i] = segs[n - SEG_CLAW + i].Color
+	end
+	arm.hardShown = 1
 	arm.segs = segs
 end
 
@@ -462,9 +504,11 @@ local function applySkin(rig: Rig)
 					end)
 				end
 				pcall(function()
-					(sa :: any).Color = Color3.fromRGB(150, 118, 118) -- toward the near-black of the design
+					(sa :: any).Color = SKIN_TINT -- toward the near-black of the design
 				end)
 				sa.Parent = mp
+				arm.skin = sa
+				arm.rawShown = 0
 			end)
 			if not ok then
 				pcall(function()
@@ -570,6 +614,16 @@ local function buildArm(side: Side, folder: Model): Arm
 		neckTube = nil,
 		clawTube = nil,
 		segs = nil,
+		clawColors = {},
+		skin = nil,
+		wait = 0,
+		out = 0,
+		ripe = 0,
+		tore = false,
+		spread = false,
+		nextGrowDrip = 0,
+		rawShown = 0,
+		hardShown = 1,
 		lobes = lobes,
 		fibres = fibres,
 		tipHost = tipHost,
@@ -586,7 +640,6 @@ local function buildArm(side: Side, folder: Model): Arm
 		dropLife = table.create(DROPS, 0),
 		nextDrip = os.clock() + math.random() * 1.5,
 		wasFast = false,
-		emerged = false,
 		src = nil,
 		srcSet = false,
 		fromTip = Vector3.zero,
@@ -618,7 +671,7 @@ local function getRig(model: Model): Rig
 	local glow = Instance.new("Highlight")
 	glow.Name = "Subsurface"
 	glow.FillColor = Color3.fromRGB(150, 10, 26)
-	glow.FillTransparency = 0.89
+	glow.FillTransparency = GLOW_FILL
 	glow.OutlineTransparency = 1
 	glow.DepthMode = Enum.HighlightDepthMode.Occluded
 	glow.Adornee = fleshGroup
@@ -640,6 +693,10 @@ local function getRig(model: Model): Rig
 		folder = folder,
 		arms = arms,
 		grow = 0,
+		isPlayer = Players:GetPlayerFromCharacter(model) ~= nil,
+		glow = glow,
+		retracting = false,
+		hurry = false,
 		wantOut = false,
 		predictedUntil = 0,
 		strike = nil,
@@ -791,6 +848,10 @@ end
 local function segment(p: BasePart, a: Vector3, b: Vector3, thX: number, thY: number?, up: Vector3?, stretch: number?)
 	local len = (b - a).Magnitude
 	if len < 1e-3 then
+		-- still inside the wound
+		setSize(p, Vector3.one * 0.01)
+		table.insert(bulkParts, p)
+		table.insert(bulkCFrames, CFrame.new(a))
 		return
 	end
 	local ty = thY or thX
@@ -817,15 +878,172 @@ local function spawnDrop(arm: Arm, at: Vector3, vel: Vector3)
 	end
 end
 
-local function randomUnit(): Vector3
-	local v = Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5)
-	return if v.Magnitude > 1e-3 then v.Unit else Vector3.yAxis
+-- ------------------------------------------------------------------ growing
+--- How far out a tendril is at time x (0..1) of its slide: three heaves, each
+--- slowing almost to a stop but never slipping back.
+local function heave(x: number): number
+	local w = 3 * TAU
+	return x - 0.85 * math.sin(w * x) / w
+end
+
+--- Unit direction part-way from a to b along the arc. Nearly opposite directions
+--- turn about `axis`, so the path never flips.
+local function turnTo(a: Vector3, b: Vector3, x: number, axis: Vector3): Vector3
+	local ang = math.acos(math.clamp(a:Dot(b), -1, 1))
+	if x <= 0 or ang < 1e-3 then
+		return a
+	end
+	local c = a:Cross(b)
+	return CFrame.fromAxisAngle(if c.Magnitude > 0.05 then c.Unit else axis, ang * x) * a
+end
+
+-- the tendril being drawn, while it is still growing (set by growSpine)
+local young = false
+local hiddenT, totalLen = 0, 0 -- the part of it (0..1) still inside, and its full length
+local youngOut, youngRipe, heaveT = 1, 1, 2
+
+--- Thickness of the flesh at t, against the finished tendril.
+local function girthAt(t: number): number
+	if not young then
+		return 1
+	end
+	-- it swells as it leaves the wound, then thickens from the root to the hook
+	local free = math.max(smooth(((t - hiddenT) * totalLen + 0.15) / 0.9), smooth((youngOut - 0.85) / 0.15))
+	local ripe = smooth(youngRipe * 1.8 - t * 0.8)
+	-- each heave pumps a swelling along the raw flesh
+	local d = (t - heaveT) / 0.09
+	return free * (0.42 + 0.58 * ripe) * (1 + 0.6 * (1 - youngRipe) * math.exp(-d * d))
+end
+
+--- How far the braid has unfurled at t.
+local function unfurlAt(t: number): number
+	return if young then smooth(youngRipe * 1.8 - t * 0.8) else 1
+end
+
+local spineDir: { Vector3 } = table.create(SAMPLES, Vector3.zero)
+local spineAt: { number } = table.create(SAMPLES, 0)
+
+--- Turn the finished spine (SP) into a half-grown one. The tendril slides out along
+--- its own curve, hook first, so nothing is squashed; samples still inside wait at
+--- the wound. What is out is folded toward `bud` and rolled up like a new fern.
+local function growSpine(arm: Arm, bud: Vector3, axis: Vector3, still: number, clock: number, phase: number)
+	young = arm.out < 1 or arm.ripe < 1
+	if not young then
+		return
+	end
+	youngOut, youngRipe = arm.out, arm.ripe
+	local total = 0
+	spineAt[1] = 0
+	for k = 1, SAMPLES - 1 do
+		local d = SP[k + 1] - SP[k]
+		local len = d.Magnitude
+		spineDir[k] = if len > 1e-4 then d / len elseif k > 1 then spineDir[k - 1] else bud
+		total += len
+		spineAt[k + 1] = total
+	end
+	total = math.max(total, 0.01)
+	local len = total * heave(arm.out)
+	local hidden = total - len
+	totalLen, hiddenT = total, hidden / total
+	heaveT = if arm.out < 1 then hiddenT + (1 - hiddenT) * ((arm.out * 3) % 1 * 1.5 - 0.25) else 2
+	if arm.out >= 1 then
+		return
+	end
+	local fold = (1 - smooth(arm.out / 0.95)) * (1 - still)
+	local short = math.min(len / (total * 0.45), 1) -- a bud is too short to roll up
+	local at, before, seg = SP[1], 0, 1
+	for k = 2, SAMPLES do
+		local s = math.max(spineAt[k] - hidden, 0)
+		if s > before then
+			-- the direction the finished tendril has at this distance from the wound
+			local mid = (s + before) * 0.5
+			while seg < SAMPLES - 1 and spineAt[seg + 1] < mid do
+				seg += 1
+			end
+			local x = (mid - spineAt[seg]) / math.max(spineAt[seg + 1] - spineAt[seg], 1e-4) - 0.5
+			local other = spineDir[math.clamp(if x > 0 then seg + 1 else seg - 1, 1, SAMPLES - 1)]
+			local dir = spineDir[seg]:Lerp(other, math.min(math.abs(x), 1)).Unit
+			if fold > 0 then
+				dir = turnTo(dir, bud, fold * FOLD, axis)
+				-- tightest at the hook, and shaking with effort
+				local v = s / math.max(len, 1e-3)
+				local roll = COIL * fold * short * v * v + math.noise(clock * 7, k * 0.12, phase) * 0.14 * fold
+				dir = CFrame.fromAxisAngle(axis, roll) * dir
+			end
+			at += dir * (s - before)
+			before = s
+		end
+		SP[k] = at
+	end
+end
+
+--- Move the pull-out (or the way back in) on by dt.
+local function advanceGrowth(rig: Rig, want: boolean, torso: BasePart, dt: number)
+	local back = -torso.CFrame.LookVector
+	local strike = rig.strike ~= nil
+	-- NPCs only pull it out to attack: no build-up
+	local quick = strike or not rig.isPlayer
+	local function tell(event: string, index: number, at: Vector3)
+		if onGrow then
+			onGrow(rig.model, event, index, at, back, quick)
+		end
+	end
+	local home = (torso.CFrame * CFrame.new(0, 0.35, 0.5)).Position
+	if not want then
+		if not rig.retracting then
+			rig.retracting = true
+			tell("retract", 0, home)
+		end
+		local pace = if rig.hurry then HURRY else 1
+		local inside = true
+		for _, arm in rig.arms do
+			arm.ripe = math.max(0, arm.ripe - pace * dt / RETRACT_RIPEN_TIME)
+			if arm.ripe < 0.6 then
+				arm.out = math.max(0, arm.out - pace * dt / RETRACT_SLIDE_TIME)
+			end
+			inside = inside and arm.out <= 0
+		end
+		if inside then
+			rig.grow = math.max(0, rig.grow - pace * dt / RETRACT_SWELL_TIME)
+		end
+		return
+	end
+
+	rig.retracting = false
+	rig.hurry = false
+	if rig.grow <= 0 then
+		for side, arm in rig.arms do
+			arm.wait = TEAR_AT[side]
+			arm.out, arm.ripe = 0, 0
+			arm.tore, arm.spread = false, false
+		end
+		tell("swell", 0, home)
+	end
+	rig.grow = math.min(1, rig.grow + dt / (if strike then STRIKE_SWELL_TIME else SWELL_TIME))
+	for side, arm in rig.arms do
+		arm.wait = if strike then 0 else arm.wait - dt
+		if arm.wait > 0 then
+			continue
+		end
+		local index = if side == "R" then 1 else 2
+		arm.out = math.min(1, arm.out + dt / (if strike then STRIKE_GROW_TIME else SLIDE_TIME))
+		if not arm.tore then
+			arm.tore = true
+			tell("tear", index, (torso.CFrame * CFrame.new(if side == "R" then 0.42 else -0.42, 0.35, 0.5)).Position)
+		end
+		if strike or arm.out > RIPEN_FROM then
+			arm.ripe = math.min(1, arm.ripe + dt / (if strike then STRIKE_GROW_TIME else RIPEN_TIME))
+			if not arm.spread then
+				arm.spread = true
+				tell("spread", index, arm.tipHost.Position)
+			end
+		end
+	end
 end
 
 -- ------------------------------------------------------------------ update
 local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, clock: number, dt: number)
 	local s = if arm.side == "R" then 1 else -1
-	local g = smooth(rig.grow)
 	local sb = rig.strikeBlend
 
 	-- 1. animation target curve -----------------------------------------
@@ -871,16 +1089,16 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 	-- the root starts buried just under the skin, so it visibly bursts out of the back
 	local anchor = (tcf * CFrame.new(0.42 * s, 0.35, 0.22)).Position
 	local skin = (tcf * CFrame.new(0.42 * s, 0.35, 0.5)).Position
-	local tip = anchor:Lerp(root.CFrame:PointToWorldSpace(tipLocal), g)
+	local tip = root.CFrame:PointToWorldSpace(tipLocal)
 	local back = -tcf.LookVector
 	local up = tcf.UpVector
 	local right = tcf.RightVector * s
-	local p1 = anchor + (back * 2.0 + up * 1.6 + right * 1.1) * g
+	local p1 = anchor + back * 2.0 + up * 1.6 + right * 1.1
 	local toTip = tip - anchor
-	local p2 = anchor + toTip * 0.62 + up * (1.2 + toTip.Magnitude * 0.08) * g
+	local p2 = anchor + toTip * 0.62 + up * (1.2 + toTip.Magnitude * 0.08)
 
 	-- idle writhe: two travelling waves on perpendicular planes, quieter while striking
-	local amp = (0.55 * (1 - sb) + 0.1 * sb) * g
+	local amp = 0.55 * (1 - sb) + 0.1 * sb
 	local w = clock * 2.6 + rig.phase
 	for i = 1, NODES do
 		local t = (i - 1) / (NODES - 1)
@@ -940,17 +1158,6 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 	pos[1] = anchor
 	prev[1] = anchor
 
-	-- the moment the tendrils start tearing out of the back, blood sprays from
-	-- each exit wound
-	if rig.grow > 0.04 and rig.wantOut and not arm.emerged then
-		arm.emerged = true
-		for _ = 1, 7 do
-			local v = back * (6 + math.random() * 6) + up * (5 + math.random() * 7) + randomUnit() * 4
-			spawnDrop(arm, skin + randomUnit() * 0.2, v)
-		end
-	elseif rig.grow <= 0.01 then
-		arm.emerged = false
-	end
 	for _ = 1, 4 do
 		for i = 2, NODES do
 			local d = pos[i] - pos[i - 1]
@@ -973,6 +1180,14 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 		local i = math.min(math.floor(u), NODES - 2) + 1
 		local f = u - (i - 1)
 		SP[k] = catmull(pos[math.max(i - 1, 1)], pos[i], pos[i + 1], pos[math.min(i + 2, NODES)], f)
+	end
+	local bud = tcf:VectorToWorldSpace(Vector3.new(BUD.X * s, BUD.Y, BUD.Z).Unit)
+	growSpine(arm, bud, up:Cross(back), sb, clock, rig.phase + s)
+	if young and not rig.retracting and arm.out > 0 and arm.out < 1 and clock > arm.nextGrowDrip then
+		arm.nextGrowDrip = clock + 0.06
+		if onGrow then
+			onGrow(rig.model, "drip", 0, SP[math.random(SAMPLES // 2, SAMPLES)], -up, false)
+		end
 	end
 	local lastT = (SP[2] - SP[1])
 	lastT = if lastT.Magnitude > 1e-4 then lastT.Unit else up
@@ -1019,8 +1234,10 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 	local bunch = 1 + 0.14 * arm.tension - 0.07 * sb * (1 - arm.tension)
 
 	local breathe = 1 + 0.045 * math.sin(clock * 2.2 + rig.phase)
-	local gStrand = smooth((rig.grow - 0.15) / 0.6) -- braid unfurls after the root
-	local gClaw = smooth((rig.grow - 0.45) / 0.55) -- hook last
+	-- the hook comes last: it breaks the skin as a thorn, then opens, then hardens
+	local thorn = if young then smooth(arm.out / 0.08) else 1
+	local gClaw = if young then smooth((arm.ripe - 0.4) / 0.5) else 1
+	local hard = if young then smooth((arm.ripe - 0.6) / 0.4) else 1
 
 	-- 5. geometry ------------------------------------------------------------
 	local flesh, claw = arm.flesh, arm.claw
@@ -1043,7 +1260,7 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 			local taper = 0.45 - 0.07 * q
 			local belly = 0.2 * math.sin(math.pi * q ^ 0.8)
 			local pul = pulseAt(t, clock, rig.phase, sb)
-			local rad = (taper + belly) * (0.4 + 0.6 * g) * breathe * pul * (1 + (bunch - 1) * (1 - q * 0.5))
+			local rad = (taper + belly) * girthAt(t) * breathe * pul * (1 + (bunch - 1) * (1 - q * 0.5))
 			local flat = 1.28 - 0.3 * q
 			local ring = ringBuf[r]
 			ring.c, ring.n, ring.b = c, n, b
@@ -1074,7 +1291,10 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 	-- wound: a swollen mound of flesh hugging the back where the root bursts
 	-- out, with dark veins spreading under the skin. Shared by both renderers.
 	do
-		local gw = smooth(rig.grow / 0.5)
+		local gw = smooth(rig.grow)
+		-- before it breaks out the flesh strains in a lumpy ridge along the shoulder blade
+		local strain = gw * (1 - smooth(arm.out / 0.5))
+		local ridge = (up + right * 0.3).Unit
 		local seed = if arm.side == "R" then 0.6 else 2.1
 		local skinR = tcf.RightVector
 		for i, lp in arm.lobes do
@@ -1082,11 +1302,13 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 			local radial = skinR * math.cos(a) + up * math.sin(a)
 			local sz = (0.9 + 0.1 * math.sin(i * 1.7)) * gw
 			local throb = 1 + 0.06 * math.sin(clock * 2.2 + rig.phase + i * 0.7)
-			local pos = skin + radial * (0.08 * sz) + back * 0.01
+			local bulge = strain * (1 + 0.14 * math.sin(clock * 24 + s + i * 2)) * (if i % 2 == 0 then 0.75 else 1)
+			radial = radial:Lerp(if radial:Dot(ridge) < 0 then -ridge else ridge, strain).Unit
+			local pos = skin + radial * (0.08 * sz + 0.2 * strain) + back * 0.01
 			local size = Vector3.new(
 				math.max(1.0 * sz * throb, 0.05),
-				math.max(0.1 * sz * throb, 0.04),
-				math.max(0.8 * sz, 0.05)
+				math.max(0.1 * sz * throb + 0.42 * bulge, 0.04),
+				math.max(0.8 * sz - 0.36 * strain, 0.05)
 			)
 			setSize(lp, size)
 			table.insert(bulkParts, lp)
@@ -1137,11 +1359,12 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 			local t = BRAID_START + q * braidSpan
 			local c, _, n, b = frameAt(t)
 			local env = math.sin(math.pi * q) ^ 0.65
-			local off = 0.3 * env * gStrand * (1 + 0.08 * math.sin(clock * 3 + k * 2.1 + q * 5))
+			local open = unfurlAt(t) -- the cords leave the wound as one
+			local off = 0.3 * env * open * (1 + 0.08 * math.sin(clock * 3 + k * 2.1 + q * 5))
 			local ang = base + q * BRAID_TURNS * TAU + arm.spin
 			local knot = 1 + 0.16 * math.max(0, math.sin(q * math.pi * 7 + k)) ^ 3
 			local pul = pulseAt(t, clock, rig.phase, sb)
-			local rad = (0.21 - 0.08 * q) * knot * (0.55 + 0.45 * gStrand) * pul
+			local rad = (0.21 - 0.08 * q) * knot * (1.6 - 0.6 * open) * girthAt(t) * pul
 			local ring = ringBuf[r]
 			ring.c = c + (n * math.cos(ang) + b * math.sin(ang)) * off
 			ring.n, ring.b = n, b
@@ -1184,7 +1407,7 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 			local q = (r - 1) / (rings - 1)
 			local t = NECK_START + q * (1 - NECK_START)
 			local c, _, n, b = frameAt(t)
-			local rad = (0.24 + 0.1 * smooth(q)) * (0.5 + 0.5 * g) * pulseAt(t, clock, rig.phase, sb) * bunch
+			local rad = (0.24 + 0.1 * smooth(q)) * girthAt(t) * pulseAt(t, clock, rig.phase, sb) * bunch
 			local ring = ringBuf[r]
 			ring.c, ring.n, ring.b = c, n, b
 			ring.rx, ring.ry = rad * 1.1, rad * 0.9
@@ -1215,8 +1438,8 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 	local roll = (if arm.side == "R" then 0.35 else -0.35)
 	local hn = tipN * math.cos(roll) + tipB * math.sin(roll)
 	local hb = tipT:Cross(hn)
-	local clawLen = CLAW_LEN * (0.25 + 0.75 * gClaw)
-	local curl = arm.curl
+	local clawLen = CLAW_LEN * (0.25 + 0.75 * gClaw) * thorn
+	local curl = arm.curl + 1.2 * (1 - gClaw)
 	local hookTip = tipP
 	do
 		local rings = CLAW_RINGS
@@ -1229,7 +1452,7 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 			local side = Rc * (1 - math.cos(phi))
 			local c = tipP - tipT * 0.25 + tipT * along + hn * side
 			local nn = -tipT * math.sin(phi) + hn * math.cos(phi) -- inner edge direction
-			local w = (0.36 * (1 - q) ^ 0.85 + 0.008) * (0.4 + 0.6 * gClaw)
+			local w = (0.36 * (1 - q) ^ 0.85 + 0.008) * (0.4 + 0.6 * gClaw) * thorn
 			local ring = ringBuf[r]
 			ring.c, ring.n, ring.b = c, nn, hb
 			ring.rx = w -- broad in the curl plane: a blade, not a cone
@@ -1241,6 +1464,9 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 			ring.tint = if q < 0.22
 				then CLAW_ROOT:Lerp(CLAW_MID, smooth(q / 0.22))
 				else CLAW_MID:Lerp(CLAW_TIP, (q - 0.22) / 0.78)
+			if hard < 1 then
+				ring.tint = RAW_CLAW:Lerp(ring.tint, hard)
+			end
 			if r == rings then
 				hookTip = c
 			end
@@ -1257,6 +1483,25 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 					segment(sp, rg.c, ringBuf[r1].c, math.max(rg.ry * 2, 0.05), math.max(rg.rx * 2, 0.06), rg.n, 2.1)
 				end
 			end
+		end
+	end
+
+	-- colours that are not in the vertices: raw flesh darkens, the hook hardens
+	local raw = if young then math.ceil((1 - arm.ripe) * 12) / 12 else 0
+	if raw ~= arm.rawShown then
+		arm.rawShown = raw
+		if arm.fleshPart then
+			arm.fleshPart.Color = SINEW:Lerp(RAW_FLESH, raw)
+		end
+		if arm.skin then
+			(arm.skin :: any).Color = SKIN_TINT:Lerp(SKIN_RAW, raw)
+		end
+	end
+	local hardStep = math.floor(hard * 12) / 12
+	if segs and hardStep ~= arm.hardShown then
+		arm.hardShown = hardStep
+		for i, color in arm.clawColors do
+			segs[#segs - SEG_CLAW + i].Color = RAW_CLAW:Lerp(color, hardStep)
 		end
 	end
 
@@ -1278,7 +1523,7 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 
 	-- blood: slow drips from the hook socket at rest, flung droplets on fast swings
 	do
-		local out = g > 0.9
+		local out = not young
 		if out and clock >= arm.nextDrip then
 			arm.nextDrip = clock + 2.5 + math.random() * 2
 			local at = tipP + tipT * (0.3 + math.random() * 0.8)
@@ -1323,7 +1568,7 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 		SN,
 		ST,
 		anchor,
-		g,
+		if young then (0.4 + 0.6 * arm.ripe) * smooth(arm.out / 0.1) else 1,
 		arm.fleshPart,
 		arm.clawPart,
 		arm.segs
@@ -1332,7 +1577,7 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 	-- 6. muted flame aura, flickering on twos like hand-drawn fire ----------
 	-- (retired: the stepped billboard read as red blobs on the hooks and as the
 	-- "image popping" the M1 should not have; WISP_AURA re-enables it)
-	local auraOn = WISP_AURA and clock < rig.auraUntil and g > 0.8
+	local auraOn = WISP_AURA and clock < rig.auraUntil and not young
 	local wisp = TexGen.get("wisp")
 	for i, img in arm.auras do
 		local bb = img.Parent :: BillboardGui
@@ -1383,12 +1628,20 @@ local function step()
 		end
 		local target = if rig.strike then 1 else 0
 		rig.strikeBlend += (target - rig.strikeBlend) * (1 - math.exp(-dt * (if target > 0 then 30 else 5)))
-		local want = alive and (rig.wantOut or clock < rig.predictedUntil or rig.strike ~= nil)
-		if want then
-			-- burst out fast when attacking from rest, but still continuously
-			rig.grow = math.min(1, rig.grow + dt / (if rig.strike then STRIKE_GROW_TIME else GROW_TIME))
-		else
-			rig.grow = math.max(0, rig.grow - dt / RETRACT_TIME)
+		local want = alive and (rig.wantOut or clock < rig.predictedUntil)
+		if not root or not torso then
+			rig.grow = 0
+		elseif want or rig.grow > 0 then
+			advanceGrowth(rig, want, torso, dt)
+			-- dark while it is under the skin, raw as it breaks out, then it settles
+			local raw = 0
+			for _, arm in rig.arms do
+				raw += 0.5 * smooth(arm.out / 0.25) * (1 - arm.ripe)
+			end
+			local fill = GLOW_FILL + (GLOW_FILL_RAW - GLOW_FILL) * raw
+			if math.abs(rig.glow.FillTransparency - fill) > 1e-3 then
+				rig.glow.FillTransparency = fill
+			end
 		end
 		if rig.grow > 0 and not rig.folder.Parent then
 			rig.folder.Parent = fxFolder
@@ -1399,13 +1652,6 @@ local function step()
 				arm.curl = CLAW_CURL_IDLE
 				arm.lastTipLocal = nil
 				arm.blendAt = -math.huge
-			end
-			if onEmerge and torso then
-				local cb = onEmerge
-				cb(model, {
-					(torso.CFrame * CFrame.new(0.42, 0.35, 0.5)).Position,
-					(torso.CFrame * CFrame.new(-0.42, 0.35, 0.5)).Position,
-				})
 			end
 		end
 		if rig.grow <= 0 then
@@ -1430,15 +1676,20 @@ local function step()
 end
 
 -- ------------------------------------------------------------------ API
-function Tendrils.init(folder: Folder, emergeCallback: (Model, { Vector3 }) -> ())
+function Tendrils.init(folder: Folder, growCallback: GrowCallback)
 	fxFolder = folder
-	onEmerge = emergeCallback
+	onGrow = growCallback
 	RunService:BindToRenderStep("HollowMarrowTendrils", Enum.RenderPriority.Character.Value + 2, step)
 end
 
 --- Server state (attribute MarrowOut) for any character.
 function Tendrils.setOut(model: Model, out: boolean)
-	getRig(model).wantOut = out
+	local rig = getRig(model)
+	rig.wantOut = out
+	if not out then
+		rig.predictedUntil = 0
+		rig.strike = nil
+	end
 end
 
 --- Put the tendrils away at once (the character switched to the other form).
@@ -1448,10 +1699,12 @@ function Tendrils.hide(model: Model)
 		rig.wantOut = false
 		rig.predictedUntil = 0
 		rig.strike = nil
+		rig.hurry = true
 	end
 end
 
---- Play a strike path now. Keeps the tendrils out even before the server says so.
+--- Play a strike path now. An NPC's strike also pulls the tendrils out; a player's
+--- are only out while the server says so (Q).
 function Tendrils.strike(model: Model, moveId: string)
 	local move = MarrowLash.Moves[moveId]
 	if not move then
@@ -1461,7 +1714,9 @@ function Tendrils.strike(model: Model, moveId: string)
 	local now = os.clock()
 	rig.strike = { move = move, start = now, frozenFor = 0, freezeUntil = 0, freezeDur = 0 }
 	rig.recoverUntil = 0 -- a chained hit comes out at full speed
-	rig.predictedUntil = now + MarrowLash.MARROW_LINGER
+	if not rig.isPlayer then
+		rig.predictedUntil = now + MarrowLash.MARROW_LINGER
+	end
 	rig.auraUntil = now + move.endAt + 0.25
 end
 

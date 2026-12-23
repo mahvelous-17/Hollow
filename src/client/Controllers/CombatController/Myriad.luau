@@ -55,6 +55,7 @@
 
 local CollectionService = game:GetService("CollectionService")
 local Lighting = game:GetService("Lighting")
+local Players = game:GetService("Players")
 local ContentProvider = game:GetService("ContentProvider")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -1427,7 +1428,7 @@ local function step()
 				rig.strike = nil
 			end
 		end
-		local want = alive and (rig.wantOut or clock < rig.predictedUntil or rig.strike ~= nil)
+		local want = alive and (rig.wantOut or clock < rig.predictedUntil)
 		if not root or not torso or not lower then
 			rig.folder.Parent = nil
 			rig.swell = 0
@@ -1514,7 +1515,12 @@ end
 
 function Myriad.setOut(model: Model, out: boolean)
 	if out or rigs[model] then
-		getRig(model).wantOut = out
+		local rig = getRig(model)
+		rig.wantOut = out
+		if not out then
+			rig.predictedUntil = 0
+			rig.strike = nil
+		end
 	end
 end
 
@@ -1537,7 +1543,10 @@ function Myriad.strike(model: Model, moveId: string)
 	local rig = getRig(model)
 	local now = os.clock()
 	rig.strike = { move = move, start = now, frozenFor = 0, freezeUntil = 0 }
-	rig.predictedUntil = now + MarrowLash.MARROW_LINGER
+	-- an NPC's attack pulls it out; a player's is only out while the server says so (Q)
+	if not Players:GetPlayerFromCharacter(model) then
+		rig.predictedUntil = now + MarrowLash.MARROW_LINGER
+	end
 end
 
 --- Burrow: bring the jaw up around `spot` (on the ground), closed `delay` seconds from now.

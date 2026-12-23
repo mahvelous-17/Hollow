@@ -36,6 +36,16 @@ function Kits.cooldown(move: MarrowLash.Move): number
 	return move.cooldown or (if move.id == "Skewer" then MarrowLash.SKEWER_COOLDOWN else 0)
 end
 
+--- Seconds until a player's kagune can attack: 0 when it is ready, nil while it is
+--- put away. The server sets both attributes when the player pulls it out (Q).
+function Kits.readyIn(model: Model, now: number): number?
+	if model:GetAttribute("MarrowOut") ~= true then
+		return nil
+	end
+	local at = model:GetAttribute("MarrowReady")
+	return if type(at) == "number" then math.max(at - now, 0) else 0
+end
+
 --- True while the shell of a guard move is closed.
 function Kits.isGuarding(model: Model, now: number): boolean
 	local untilT = model:GetAttribute("GuardUntil")

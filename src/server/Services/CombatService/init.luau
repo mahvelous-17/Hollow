@@ -12,6 +12,8 @@
 	  server  -> Combat.Hit(attacker, victim, moveId, damage, killed, velocity, pos)
 	             to everyone (impact VFX, damage numbers, victim flinch/knockback).
 	  server  -> Combat.Erupt(attacker, spot, delay)  Burrow: where it comes up, and when
+	  client  -> Combat.Draw(out)  pull the kagune out or put it away (Q). A player can
+	             only attack while it is out (MarrowOut) and grown (MarrowReady).
 	  server  -> Combat.Reject(reason) to the attacker if a request was refused,
 	             so the client can drop its predicted pose.
 
@@ -53,6 +55,7 @@ type State = {
 	moveToken: number,
 	marrowToken: number,
 	stunToken: number,
+	deathHook: boolean?, -- puts the kagune away when this character dies
 }
 
 local states: { [Model]: State } = {}
@@ -64,6 +67,7 @@ local HitRemote: RemoteEvent
 local RejectRemote: RemoteEvent
 local FormRemote: RemoteEvent
 local EruptRemote: RemoteEvent
+local DrawRemote: RemoteEvent
 
 local Movement: any = nil
 
@@ -145,6 +149,8 @@ local function lockForMove(player: Player?, on: boolean)
 	end
 end
 
+--- NPC attackers pull their kagune out by attacking and put it away a while later.
+--- A player's only follows Combat.Draw.
 local function marrowOut(model: Model, s: State)
 	s.marrowToken += 1
 	local token = s.marrowToken
@@ -154,6 +160,25 @@ local function marrowOut(model: Model, s: State)
 			model:SetAttribute("MarrowOut", false)
 		end
 	end)
+end
+
+--- Pull a player's kagune out or put it away.
+local function setDrawn(char: Model, hum: Humanoid, out: boolean)
+	if (char:GetAttribute("MarrowOut") == true) == out then
+		return
+	end
+	local s = stateOf(char)
+	s.combo = 0
+	if out then
+		char:SetAttribute("MarrowReady", Deps.now() + MarrowLash.DRAW_TIME)
+		if not s.deathHook then
+			s.deathHook = true
+			hum.Died:Once(function()
+				char:SetAttribute("MarrowOut", false)
+			end)
+		end
+	end
+	char:SetAttribute("MarrowOut", out)
 end
 
 --- Stun any humanoid model (player character or NPC). Stacks by taking the later end.
@@ -390,6 +415,14 @@ function CombatService.performMove(attacker: Model, kind: string, aimDir: Vector
 	end
 	local s = stateOf(attacker)
 	local now = Deps.now()
+	if player then
+		local wait = Kits.readyIn(attacker, now)
+		if not wait then
+			return nil, "sheathed"
+		elseif wait > MarrowLash.SERVER_LEEWAY then
+			return nil, "drawing"
+		end
+	end
 	if now + MarrowLash.SERVER_LEEWAY < s.busyUntil then
 		return nil, "busy"
 	end
@@ -444,7 +477,9 @@ function startMove(attacker: Model, player: Player?, move: MarrowLash.Move, aimD
 
 	local dir = flatUnit(aimDir, root.CFrame.LookVector)
 	attacker:SetAttribute("Attacking", true)
-	marrowOut(attacker, s)
+	if not player then
+		marrowOut(attacker, s)
+	end
 	setSpeed(player, attacker, move.moveSpeed)
 	lockForMove(player, true)
 
@@ -518,6 +553,7 @@ function CombatService.init()
 	RejectRemote = Deps.event("Combat", "Reject")
 	FormRemote = Deps.event("Combat", "Form")
 	EruptRemote = Deps.event("Combat", "Erupt")
+	DrawRemote = Deps.event("Combat", "Draw")
 end
 
 function CombatService.start()
@@ -538,8 +574,30 @@ function CombatService.start()
 		end
 	end)
 
+	DrawRemote.OnServerEvent:Connect(function(player: Player, out: any)
+		if type(out) ~= "boolean" then
+			return
+		end
+		local char = player.Character
+		local hum = char and aliveHumanoid(char)
+		if not char or not hum then
+			return
+		end
+		local reason = if not Deps.allow(player, "Combat.Draw", 5)
+			then "rate"
+			elseif Deps.isStunned(char) then "stunned"
+			elseif char:GetAttribute("Attacking") == true then "busy"
+			else nil
+		if reason then
+			RejectRemote:FireClient(player, "Draw", reason)
+			return
+		end
+		setDrawn(char, hum, out)
+	end)
+
 	-- kagune form switch (Marrow tendrils / segmented Myriad). The form decides the
-	-- moves too (shared Kits), so it only changes between attacks.
+	-- moves too (shared Kits), so it only changes between attacks. It never pulls the
+	-- kagune out; one that is out grows again in the new form.
 	FormRemote.OnServerEvent:Connect(function(player: Player, form: any)
 		if not Deps.allow(player, "Combat.Form", 2) then
 			return
@@ -552,11 +610,11 @@ function CombatService.start()
 			return
 		end
 		stateOf(char).combo = 0
+		if char:GetAttribute("MarrowOut") == true and Kits.of(char) ~= Kits[form] then
+			char:SetAttribute("MarrowReady", Deps.now() + MarrowLash.DRAW_TIME)
+		end
 		char:SetAttribute("KaguneForm", form)
 		player:SetAttribute("KaguneForm", form) -- kept across respawns
-		if form == "Myriad" then
-			marrowOut(char, stateOf(char)) -- switching to it pulls it out
-		end
 	end)
 
 	local npc = script:FindFirstChild("NpcTarget")

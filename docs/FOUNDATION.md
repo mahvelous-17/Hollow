@@ -56,12 +56,15 @@ Adding a key = one line in `src/shared/StateKeys.luau`. Not persisted yet (DataS
 | DodgeKind, DodgeDir, DodgeStart | Movement | "Roll" or "Backstep", world direction, server time |
 | IFrameUntil | Movement | number, server time |
 | Attacking | Combat | bool. Blocks sprint and dodge |
+| MarrowOut | Combat | bool. The kagune is out; for players only Q changes it |
+| MarrowReady | Combat | number, server time. Attacks work from here (it has finished growing) |
 | StunnedUntil | Combat | number, server time. Blocks move, sprint, dodge |
 Time base everywhere: `workspace:GetServerTimeNow()`, never os.clock.
 Helpers: `ReplicatedStorage.Hollow.CharacterState` -> `hasIFrames(char)`, `isStunned(char)`, `canAct(char)`.
 
 ## Input (ContextActionService, names prefixed "Hollow_")
-Taken by the controller: LeftShift / ButtonB (hold = sprint, tap = roll), L3 sprint, Q roll, LeftControl / middle mouse / R3 lock-on, LeftAlt frees the cursor. Mouse wheel = zoom.
+Taken by the controller: LeftShift / ButtonB (hold = sprint, tap = roll), L3 sprint, LeftControl / middle mouse / R3 lock-on, LeftAlt frees the cursor. Mouse wheel = zoom.
+Taken by combat: Q / D-pad down pulls the kagune out and puts it away; attacks do nothing while it is away.
 
 ## Camera (client) : StarterPlayerScripts.Hollow.Controllers.CameraController
 - `shake(intensity, duration)`, `punchFov(deltaDegrees, duration)`

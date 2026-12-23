@@ -75,7 +75,7 @@ Config.Camera = {
 Config.Keys = {
 	Sprint = { Enum.KeyCode.ButtonL3 }, -- hold
 	RollSprint = { Enum.KeyCode.LeftShift, Enum.KeyCode.ButtonB }, -- tap to roll, hold to sprint
-	Dodge = { Enum.KeyCode.Q }, -- roll at once
+	Dodge = {} :: { any }, -- roll at once: only the touch button (Q pulls the kagune out, see CombatController)
 	CombatLock = { Enum.KeyCode.LeftControl, Enum.UserInputType.MouseButton3, Enum.KeyCode.ButtonR3 },
 	FreeCursor = { Enum.KeyCode.LeftAlt },
 }
