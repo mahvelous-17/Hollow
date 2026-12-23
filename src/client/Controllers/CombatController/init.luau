@@ -7,9 +7,9 @@
 	  Hollow_CombatSkewer  E  / Y  / touch   thrust + drag, 6 s cooldown
 	  Hollow_CombatGuard   R  / L2 / touch   Myriad only: armoured guard, 10 s cooldown
 	  Hollow_KaguneDraw    Q  / D-pad down / touch   pull the kagune out, again to put it away
-What each input does depends on the kagune form (shared Combat/Kits). Only Draw
-brings the kagune out: while it is away the attacks do nothing at all, and they
-wait until it has finished growing (Kits.readyIn).
+	What each input does depends on the kagune form (shared Combat/Kits). Only Draw
+	brings the kagune out: while it is away the attacks do nothing at all, and they
+	wait until it has finished growing (Kits.readyIn).
 
 	Responsiveness: the attacker's client plays the pose, tendrils, sound and even
 	the impact (predicted with the shared Hitbox query) the frame the button is

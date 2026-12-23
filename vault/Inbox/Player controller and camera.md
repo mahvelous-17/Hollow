@@ -33,7 +33,7 @@ Aaron wants animations made in Blender. The jog, sprint and backpedal now are: 1
 | --- | --- |
 | WASD | Run |
 | Left Shift (hold) | Sprint, uses stamina |
-| Left Shift (tap) or Q | Roll in the direction you move, backstep when standing still |
+| Left Shift (tap) | Roll in the direction you move, backstep when standing still |
 | Left Ctrl or middle mouse | Lock on to a target; flick the mouse to switch |
 | Left Alt | Free the cursor |
 | Mouse wheel | Zoom |
