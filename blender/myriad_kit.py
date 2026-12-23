@@ -109,7 +109,7 @@ def build_plate():
         for ai in range(A):
             th = 2 * math.pi * ai / A
             spine = ang(th, math.pi / 2)
-            point = max(0.0, 1 - abs(spine) / 0.42) ** 1.6 * smooth(1 - t / 0.2)
+            point = max(0.0, 1 - abs(spine) / 0.3) ** 2.2 * smooth(1 - t / 0.24)
             ridge = math.exp(-(spine / 0.07) ** 2)
             boss = 0.0
             for c in (BOSS, math.pi - BOSS):
@@ -123,9 +123,9 @@ def build_plate():
             r -= 0.035 * neck
             r += 0.07 * ridge * (1 - neck)
             r += 0.09 * boss
-            r += 0.12 * point
+            r += 0.34 * point
             r -= 0.04 * smooth((t - 0.975) / 0.025)              # front edge rolls in
-            y = -0.5 + t - 0.22 * point * (1 - t) ** 4           # the point leans back over the gap
+            y = -0.5 + t - 0.38 * point * (1 - t) ** 4           # the point rakes back over the gap
             ring_o.append((math.cos(th) * r, y, math.sin(th) * r * flat))
             ri = r - 0.075
             ring_i.append((math.cos(th) * ri, y + 0.015 * (1 - t), math.sin(th) * ri * flat))
@@ -397,6 +397,8 @@ def _resample(pts, n):
     return out
 
 
+NEEDLE = 1.25  # thickness falloff to the tip: >1 gives a needle point
+
 def build_crescent(name, outer, inner, thick, heel=2, S=80, C=14, spine=0.55, bevel=0.22):
     """A scythe in the XY plane (Z thin): `outer` and `inner` are edge polylines
     from the root to the shared tip. Point `heel` of the outer edge stays a
@@ -408,7 +410,7 @@ def build_crescent(name, outer, inner, thick, heel=2, S=80, C=14, spine=0.55, be
     rings, hi = [], []
     for s_ in range(S + 1):
         u = s_ / S
-        th = thick * (1 - u) ** 0.85 + 0.003
+        th = thick * (1 - u) ** NEEDLE + 0.002
         top, bot, ht, hb = [], [], [], []
         for c in range(C + 1):
             v = c / C
@@ -420,7 +422,7 @@ def build_crescent(name, outer, inner, thick, heel=2, S=80, C=14, spine=0.55, be
             z = 0.5 * th * h
             top.append((x, y, z)); bot.append((x, y, -z))
             # thin pale edge light on the outer (convex) edge and the tip
-            e = (1 - smooth(d / (bevel * 0.7))) * (1.0 if v > spine else 0.35)
+            e = (1 - smooth(d / (bevel * 0.45))) * (1.0 if v > spine else 0.6)
             e = max(e, smooth((u - 0.88) / 0.12) * 0.6) * smooth(u / 0.12)
             ht.append(e); hb.append(e)
         rings.append(top + bot[-2:0:-1])
@@ -449,7 +451,7 @@ def build_spear():
         lip = smooth(1 - u / 0.07)
         if u > 0.16:
             v = (u - 0.16) / 0.84
-            r *= (1 - v) ** 1.3 * (1 + 0.22 * math.sin(math.pi * v * 0.7))
+            r *= (1 - v) ** 1.6 * (1 + 0.3 * math.sin(math.pi * v * 0.7))
         r = max(r, 0.004)
         bend = -0.32 * u ** 2.2  # tip hooks a little ventrally
         ring = []
@@ -460,10 +462,10 @@ def build_spear():
             ridge = math.exp(-(dr / 0.12) ** 2)
             pts = max(0.0, 1 - abs(dr) / 0.55) ** 1.3  # one point over the spine
             rr = r * (1 + 0.08 * lip + 0.08 * pts * lip) + 0.12 * ridge * r / 0.5 * (1 - u) ** 0.5
-            px = math.copysign(abs(ca) ** 0.75, ca) * rr
-            pz = math.copysign(abs(sa) ** 1.1, sa) * rr * 0.82
+            px = math.copysign(abs(ca) ** 0.55, ca) * rr
+            pz = math.copysign(abs(sa) ** 1.6, sa) * rr * 0.7
             ring.append((px, y - 0.3 * pts * lip, pz + bend))
-            side = math.exp(-(math.atan2(sa, abs(ca)) / 0.14) ** 2)
+            side = math.exp(-(math.atan2(sa, abs(ca)) / 0.08) ** 2)
             hi.append(max(ridge ** 1.5, 0.7 * side) * smooth((u - 0.06) / 0.25))
         rings.append(ring)
     verts, faces = loft(rings)
@@ -505,10 +507,10 @@ BI = [tuple(float(a) for a in p.split(":")) for p in _os.environ.get("BI", "-0.1
 CO = [tuple(float(a) for a in p.split(":")) for p in _os.environ.get("CO", "-0.15:0.34 0.34:0.33 0.66:0.08 0.8:-0.45 0.88:-1.05 0.9:-1.75").split()]
 CI = [tuple(float(a) for a in p.split(":")) for p in _os.environ.get("CI", "-0.15:-0.34 0.16:-0.34 0.36:-0.46 0.54:-0.8 0.72:-1.27 0.9:-1.75").split()]
 # chunky talon: a thick root out of the plate, a hard bend, a tapering hook
-blade = build_crescent("MyriadBlade", CO, CI, float(_os.environ.get("BT", "0.4")), heel=2, S=48, C=12, spine=0.6, bevel=0.2)
+blade = build_crescent("MyriadBlade", CO, CI, float(_os.environ.get("BT", "0.4")), heel=2, S=56, C=12, spine=0.6, bevel=0.12)
 spike = build_crescent("MyriadSpike", [(-0.1, 0.2), (0.26, 0.2), (0.48, 0.02), (0.56, -0.35), (0.6, -0.75), (0.62, -1.1)],
                        [(-0.1, -0.2), (0.16, -0.2), (0.3, -0.32), (0.42, -0.6), (0.52, -0.86), (0.62, -1.1)], 0.26,
-                       heel=2, S=40, C=12, spine=0.6, bevel=0.2)
+                       heel=2, S=40, C=12, spine=0.6, bevel=0.12)
 spear = build_spear()
 seam = build_seam()
 joint = build_joint()
@@ -688,16 +690,16 @@ if BAKE:
         # clean glossy plum armour (front lengths): a few faint dark-red cracks
         "MyriadPlate": nodes_material("ArmorBake", veins=(0.7, 0.75, (0.14, 0.005, 0.018), 0.014), streaks=False,
                                       rough=(0.04, 0.1), tone=((0.012, 0.003, 0.012), (0.075, 0.018, 0.06)),
-                                      hi=(0.5, 0.3, 0.46)),
+                                      hi=(0.7, 0.5, 0.72)),
         "MyriadSpear": nodes_material("SpearBake", veins=(0.7, 0.75, (0.14, 0.005, 0.018), 0.014), streaks=False,
                                       rough=(0.03, 0.09), tone=((0.014, 0.004, 0.014), (0.085, 0.02, 0.07)),
-                                      hi=(0.52, 0.32, 0.48)),
+                                      hi=(0.8, 0.6, 0.85)),
         # near-black talons with a thin pale violet edge light
         # clean surface: almost no grain, even roughness, so highlights read as smooth hard lines
         "MyriadBlade": nodes_material("BladeBake", veins=False, streaks=False, rough=(0.1, 0.12),
-                                      tone=((0.012, 0.003, 0.016), (0.02, 0.005, 0.028)), hi=(0.42, 0.3, 0.5), grain_strength=0.03),
+                                      tone=((0.008, 0.002, 0.012), (0.014, 0.004, 0.02)), hi=(0.85, 0.7, 0.95), grain_strength=0.03),
         "MyriadSpike": nodes_material("SpikeBake", veins=False, streaks=False, rough=(0.1, 0.12),
-                                      tone=((0.012, 0.003, 0.016), (0.02, 0.005, 0.028)), hi=(0.42, 0.3, 0.5), grain_strength=0.03),
+                                      tone=((0.008, 0.002, 0.012), (0.014, 0.004, 0.02)), hi=(0.85, 0.7, 0.95), grain_strength=0.03),
     }
     for ob in (plate, blade, spike, spear):
         ob.data.materials.clear()

@@ -500,3 +500,17 @@ The default Marrow tendrils had the same whip-back along the strike path, so the
 ![[kagune_myriad_v6c_gameplay.jpg]]
 ![[kagune_myriad_v6c_night.jpg]]
 ![[kagune_myriad_v6c_hit3.jpg]]
+
+#### v7: sharper
+
+Feedback: the kagune looked dull; sharp parts needed to be sharper and more prominent.
+
+- **Talons:** placed 30% bigger (`w * 0.8`, was 0.62) so they stand well clear of the body; needle tips (thickness falls off as `(1-u)^1.25`), a harder bevel (0.12) and a bright, thin pale-violet edge light on near-black.
+- **Plates:** one tall, sharp dorsal point per plate that rakes back over the gap (fewer, bigger points instead of many small ones).
+- **Spearhead:** flatter sides with real cutting edges, a finer tip and a bright edge light.
+- **Gaps:** hotter red by day (214, 20, 36); night stays the darker crisp red.
+- Checked from the gameplay camera, the front and at night.
+
+![[kagune_myriad_v7_gameplay.jpg]]
+![[kagune_myriad_v7_front.jpg]]
+![[kagune_myriad_v7_night.jpg]]

@@ -80,34 +80,34 @@ local KIT_TINT = Color3.fromRGB(62, 13, 40) -- FileMesh fallback only
 type KitDef = { mesh: string, color: string, center: Vector3, size: Vector3 }
 local KIT: { [string]: KitDef } = {
 	Plate = {
-		mesh = "rbxassetid://128384201783847",
-		color = "rbxassetid://77924568713350",
-		center = Vector3.new(0, 0.0785, -0.11),
-		size = Vector3.new(1.07047, 1.1627, 1.22),
+		mesh = "rbxassetid://90076173430118",
+		color = "rbxassetid://74183192551619",
+		center = Vector3.new(0, 0.1705, -0.19),
+		size = Vector3.new(1.07047, 1.3475, 1.38),
 	},
 	PlateCracked = { -- same plate, denser dark-red cracking for the far lengths
-		mesh = "rbxassetid://128384201783847",
-		color = "rbxassetid://134654237463163",
-		center = Vector3.new(0, 0.0785, -0.11),
-		size = Vector3.new(1.07047, 1.1627, 1.22),
+		mesh = "rbxassetid://90076173430118",
+		color = "rbxassetid://104600320529795",
+		center = Vector3.new(0, 0.1705, -0.19),
+		size = Vector3.new(1.07047, 1.3475, 1.38),
 	},
 	Blade = {
-		mesh = "rbxassetid://139554404052600",
-		color = "rbxassetid://110201826378233",
+		mesh = "rbxassetid://86895474937548",
+		color = "rbxassetid://108721291486253",
 		center = Vector3.new(-0.375, 0, -0.705),
 		size = Vector3.new(1.05, 0.3967, 2.09),
 	},
 	Spike = {
-		mesh = "rbxassetid://85927593680967",
-		color = "rbxassetid://73132326861185",
+		mesh = "rbxassetid://83490644075867",
+		color = "rbxassetid://104094200926434",
 		center = Vector3.new(-0.26, 0, -0.45),
 		size = Vector3.new(0.72, 0.25889, 1.3),
 	},
 	Spear = {
-		mesh = "rbxassetid://80344690266316",
-		color = "rbxassetid://119104138776368",
-		center = Vector3.new(0, 0.0425, 0.85),
-		size = Vector3.new(1.04, 0.94878, 2.3),
+		mesh = "rbxassetid://131683046961848",
+		color = "rbxassetid://128550397407954",
+		center = Vector3.new(0, 0.036, 0.85),
+		size = Vector3.new(1.04, 0.8101, 2.3),
 	},
 	-- a thin dark crack shell, sleeved over each core link (no colour map)
 	Seam = {
@@ -351,7 +351,7 @@ end
 
 --- One piece of the flesh core: red by day (shaded by the plate rims, so a
 --- gap is brightest in its middle), Neon at night via HollowDayNight.
-local CORE = Color3.fromRGB(168, 16, 30)
+local CORE = Color3.fromRGB(214, 20, 36) -- hot red by day, so the gaps read against the dark armour
 -- Neon blooms with brightness: a darker red at night keeps each gap a crisp line
 local CORE_NIGHT = Color3.fromRGB(112, 8, 20)
 local isNight = false
@@ -788,7 +788,7 @@ local function updateTail(
 			local s = if side == 0 then 1 else -1
 			local L = B * s
 			local j = ((i * 7 + side * 3 + #tail.segs * 5) % 5) / 4 - 0.5 -- fixed -0.5..0.5
-			local sb = w * (0.62 + 0.14 * j)
+			local sb = w * (0.8 + 0.14 * j) -- big talons that stand well clear of the body
 			local ph = (rig.wavePhase + WAVE_LAG * (nodes - n) + side * 0.5) * math.pi * 2
 			local sw = math.sin(ph) * rig.waveAmp - 0.3 * tsb -- fold back in a lunge
 			local base = P + L * (w * 0.4) + N * (w * (0.06 + 0.05 * j)) - T * (spacing * 0.05)
