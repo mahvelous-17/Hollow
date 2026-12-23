@@ -1,6 +1,7 @@
 --!strict
--- Hollow's shiftlock icon: a slit-pupilled eye held by four bone talons, in the centre of the screen.
--- It opens when shiftlock comes on and shuts when it goes off or something needs the cursor.
+-- Hollow's shiftlock icon: a slit-pupilled eye ringed by four kagune tendrils, in the centre of the screen.
+-- It opens when shiftlock comes on and shuts when it goes off or something needs the cursor. The iris leads
+-- the camera as you turn and wanders a little when you stand still.
 -- Every hit the local player lands makes it react: ShiftlockIcon.hit("light" | "heavy" | "kill" | "guard").
 -- The picture is a 4 x 4 sheet rendered in Blender (blender/shiftlock_icon.py). Every cell shows the same
 -- window, so the parts line up when stacked and each one can be thrown, turned and faded by itself.
@@ -10,9 +11,11 @@ local RunService = game:GetService("RunService")
 
 local CameraController = require(script.Parent:WaitForChild("CameraController"))
 
-local SHEET = "rbxassetid://87661225559728"
+local SHEET = "rbxassetid://75942917949867"
 local CELL = 128 -- pixels in the sheet
-local SIZE = 30 -- pixels on screen for one cell; the icon fills about 26 of them
+local SIZE = 30 -- pixels on screen for one cell; the icon fills about 27 of them
+
+local GAZE = Vector2.new(0.055, 0.018) -- how far the iris may slide, as a share of the box
 
 local OPEN_TIME = 0.16
 local BLINK_TIME = 0.16
@@ -23,7 +26,7 @@ export type Kind = "light" | "heavy" | "kill" | "guard"
 type Look = {
 	rank: number, -- of several hits at once, the highest shows
 	time: number,
-	throw: number, -- pixels the talons fly out
+	throw: number, -- pixels the tendrils fly out
 	turn: number, -- degrees they spin
 	grow: number, -- how much the eye swells
 	burst: number, -- 0 none, 1 full: torn streaks behind the icon
@@ -91,22 +94,26 @@ function ShiftlockIcon.start()
 	box.Visible = false
 	box.Parent = gui
 
-	local glow = part(box, "Glow", 10, 1)
-	local burst = part(box, "Burst", 12, 2)
-	local ring = part(box, "Ring", 11, 2)
-	local bones, bloods = {}, {}
+	local glow = part(box, "Glow", 12, 1)
+	local burst = part(box, "Burst", 14, 2)
+	local ring = part(box, "Ring", 13, 2)
+	local calm, lit = {}, {}
 	for i = 0, 3 do
-		bones[i] = part(box, "Talon", i, 3)
-		bloods[i] = part(box, "TalonHit", 4 + i, 4)
+		calm[i] = part(box, "Tendril", i, 3)
+		lit[i] = part(box, "TendrilHit", 4 + i, 4)
 	end
-	local eye, eyeHit = part(box, "Slit", 8, 5), part(box, "Wide", 9, 6)
+	local ball = part(box, "Ball", 8, 5)
+	local iris, irisHit = part(box, "Iris", 9, 6), part(box, "IrisHit", 10, 7)
+	local lidsImage = part(box, "Lids", 11, 8)
 	gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
 	task.spawn(function()
-		ContentProvider:PreloadAsync({ eye })
+		ContentProvider:PreloadAsync({ ball })
 	end)
 
 	local open = 0
 	local blinkAt = os.clock() + 5
+	local lastLook = workspace.CurrentCamera.CFrame.LookVector
+	local gazeX, gazeY = 0, 0 -- where the iris sits, as a share of the box
 	RunService.RenderStepped:Connect(function(dt)
 		local goal = if CameraController.isReticleShown() then 1 else 0
 		local now = os.clock()
@@ -152,19 +159,35 @@ function ShiftlockIcon.start()
 		end
 
 		local size = 1 + grow
-		pose(eye, size, size * lids, 0)
-		pose(eyeHit, size, size * lids, 1 - flash)
+		-- the iris looks the way the camera turns; standing still it wanders; a hit snaps it dead ahead
+		local cam = workspace.CurrentCamera.CFrame
+		local moved = cam:VectorToObjectSpace(cam.LookVector - lastLook) / math.max(dt, 1 / 240)
+		lastLook = cam.LookVector
+		local idleX = 0.35 * math.noise(now * 0.5, 3.7)
+		local idleY = 0.3 * math.noise(now * 0.4, 9.2)
+		local wantX = math.clamp(moved.X * 0.45 + idleX, -1, 1) * GAZE.X * (1 - flash)
+		local wantY = math.clamp(-moved.Y * 0.45 + idleY, -1, 1) * GAZE.Y * (1 - flash)
+		local ease = 1 - math.exp(-(if flash > 0 then 40 else 12) * dt)
+		gazeX += (wantX - gazeX) * ease
+		gazeY += (wantY - gazeY) * ease
+
+		pose(ball, size, size * lids, 0)
+		pose(lidsImage, size, size * lids, 0)
+		pose(iris, size, size * lids, 0)
+		pose(irisHit, size, size * lids, 1 - flash)
+		local gaze = UDim2.fromScale(0.5 + gazeX * size, 0.5 + gazeY * size * lids)
+		iris.Position, irisHit.Position = gaze, gaze
 		pose(glow, 1.5 * size, 1.5 * size, 1 - 0.9 * flash * open)
 
 		local out = throw + 5 * (1 - open)
 		for i = 0, 3 do
-			local a = math.rad(-111 + 90 * i + turn) -- the way this talon faces from the centre
+			local a = math.rad(-111 + 90 * i + turn) -- the way this tendril faces from the centre
 			local at = UDim2.new(0.5, 0, 0.5, 0) + UDim2.fromScale(math.cos(a) * out / SIZE, math.sin(a) * out / SIZE)
-			local bone, blood = bones[i], bloods[i]
-			bone.Position, blood.Position = at, at
-			bone.Rotation, blood.Rotation = turn, turn
-			pose(bone, 1, 1, 1 - open)
-			pose(blood, 1, 1, 1 - flash * open)
+			local image, imageLit = calm[i], lit[i]
+			image.Position, imageLit.Position = at, at
+			image.Rotation, imageLit.Rotation = turn, turn
+			pose(image, 1, 1, 1 - open)
+			pose(imageLit, 1, 1, 1 - flash * open)
 		end
 
 		local wide = 1.1 + 0.75 * spread

@@ -1,11 +1,11 @@
-"""Hollow's shiftlock icon: a wet, slit-pupilled eye held by four bone talons, sculpted and rendered in Blender.
+"""Hollow's shiftlock icon: a wet, slit-pupilled eye ringed by four kagune tendrils with bone hooks.
 
 Writes assets/ui/shiftlock_atlas.png, a 4 x 4 sheet of 128 px cells that ShiftlockIcon stacks and moves:
 
-    talon 1  talon 2  talon 3  talon 4      bone, at rest
-    talon 1  talon 2  talon 3  talon 4      the same, blood-lit, faded in on a hit
-    eye      eye hit  glow     ring
-    burst
+    tendril 1  tendril 2  tendril 3  tendril 4      at rest
+    tendril 1  tendril 2  tendril 3  tendril 4      the same, lit from inside, faded in on a hit
+    eyeball    iris       iris hit   lids           the iris slides between the eyeball and the lids
+    glow       ring       burst
 
 Every cell shows the same 40 x 40 unit window, so the parts line up when stacked.
 
@@ -76,8 +76,27 @@ def material(name, build):
     return m
 
 
+def relief(tree, bsdf, scale, strength, stretch=(1, 1, 1)):
+    """Fine bumps, so the light breaks up on the surface."""
+    new, link = tree.nodes.new, tree.links.new
+    where = new("ShaderNodeTexCoord")
+    size = new("ShaderNodeMapping")
+    size.inputs["Scale"].default_value = stretch
+    link(where.outputs["Object"], size.inputs[0])
+    grain = new("ShaderNodeTexNoise")
+    grain.inputs["Scale"].default_value = scale
+    grain.inputs["Detail"].default_value = 6
+    link(size.outputs[0], grain.inputs["Vector"])
+    bump = new("ShaderNodeBump")
+    bump.inputs["Strength"].default_value = strength
+    bump.inputs["Distance"].default_value = 0.5
+    link(grain.outputs[0], bump.inputs["Height"])
+    link(bump.outputs[0], bsdf.inputs["Normal"])
+    return grain
+
+
 def bone(hit):
-    """Ivory at the tip, raw red at the root (the "t" attribute runs 0 root to 1 tip), dark in the grooves."""
+    """Ivory at the tip, stained at the root ("t" runs 0 root to 1 tip), with dark grooves and hairline cracks."""
 
     def build(tree, bsdf):
         new, link = tree.nodes.new, tree.links.new
@@ -85,36 +104,65 @@ def bone(hit):
         t.attribute_name = "t"
         ramp = new("ShaderNodeValToRGB")
         e = ramp.color_ramp.elements
-        if hit:
-            e[0].position, e[0].color = 0.0, (0.03, 0.0, 0.002, 1)
-            e[1].position, e[1].color = 1.0, (1.0, 0.22, 0.12, 1)
-            mid = e.new(0.4)
-            mid.color = (0.42, 0.003, 0.012, 1)
-        else:
-            e[0].position, e[0].color = 0.02, (0.16, 0.004, 0.01, 1)
-            e[1].position, e[1].color = 1.0, (0.95, 0.92, 0.84, 1)
-            mid = e.new(0.24)
-            mid.color = (0.52, 0.24, 0.17, 1)
-            mid = e.new(0.42)
-            mid.color = (0.80, 0.73, 0.60, 1)
+        e[0].position, e[0].color = 0.0, (0.10, 0.004, 0.008, 1)
+        e[1].position, e[1].color = 1.0, (0.96, 0.92, 0.82, 1)
+        e.new(0.16).color = (0.36, 0.10, 0.06, 1)
+        e.new(0.36).color = (0.74, 0.62, 0.46, 1)
         link(t.outputs["Fac"], ramp.inputs[0])
         groove = new("ShaderNodeAttribute")
         groove.attribute_name = "groove"
-        mix = new("ShaderNodeMix")
-        mix.data_type = "RGBA"
-        mix.blend_type = "MULTIPLY"
-        link(groove.outputs["Fac"], mix.inputs[0])
-        link(ramp.outputs[0], mix.inputs[6])
-        mix.inputs[7].default_value = (0.16, 0.05, 0.05, 1)
-        link(mix.outputs[2], bsdf.inputs["Base Color"])
-        bsdf.inputs["Roughness"].default_value = 0.28 if hit else 0.34
-        bsdf.inputs["Coat Weight"].default_value = 1.0 if hit else 0.5
-        bsdf.inputs["Coat Roughness"].default_value = 0.08
+        stain = new("ShaderNodeMix")
+        stain.data_type, stain.blend_type = "RGBA", "MULTIPLY"
+        link(groove.outputs["Fac"], stain.inputs[0])
+        link(ramp.outputs[0], stain.inputs[6])
+        stain.inputs[7].default_value = (0.20, 0.07, 0.05, 1)
+        crack = new("ShaderNodeTexVoronoi")
+        crack.feature = "DISTANCE_TO_EDGE"
+        crack.inputs["Scale"].default_value = 0.42
+        thin = new("ShaderNodeMapRange")
+        thin.inputs["From Max"].default_value = 0.035
+        thin.inputs["To Min"].default_value = 0.75
+        thin.inputs["To Max"].default_value = 0.0
+        link(crack.outputs["Distance"], thin.inputs["Value"])
+        lines = new("ShaderNodeMix")
+        lines.data_type = "RGBA"
+        link(thin.outputs[0], lines.inputs[0])
+        link(stain.outputs[2], lines.inputs[6])
+        lines.inputs[7].default_value = (0.10, 0.02, 0.02, 1)
+        link(lines.outputs[2], bsdf.inputs["Base Color"])
+        bsdf.inputs["Roughness"].default_value = 0.3
+        bsdf.inputs["Coat Weight"].default_value = 0.7
+        bsdf.inputs["Coat Roughness"].default_value = 0.1
+        relief(tree, bsdf, 1.6, 0.35)
         if hit:
-            link(ramp.outputs[0], bsdf.inputs["Emission Color"])
+            bsdf.inputs["Emission Color"].default_value = (1, 0.05, 0.03, 1)
             bsdf.inputs["Emission Strength"].default_value = 0.5
 
     return material("bone_hit" if hit else "bone", build)
+
+
+def flesh(hit):
+    """Wet red strands, black in the gaps. On a hit they burn from inside."""
+
+    def build(tree, bsdf):
+        new, link = tree.nodes.new, tree.links.new
+        grain = relief(tree, bsdf, 1.3, 0.5)
+        ramp = new("ShaderNodeValToRGB")
+        e = ramp.color_ramp.elements
+        e[0].position, e[1].position = 0.35, 0.68
+        if hit:
+            e[0].color, e[1].color = (0.34, 0.0, 0.006, 1), (1.0, 0.045, 0.03, 1)
+        else:
+            e[0].color, e[1].color = (0.10, 0.0, 0.006, 1), (0.62, 0.012, 0.022, 1)
+        link(grain.outputs[0], ramp.inputs[0])
+        link(ramp.outputs[0], bsdf.inputs["Base Color"])
+        link(ramp.outputs[0], bsdf.inputs["Emission Color"])
+        bsdf.inputs["Emission Strength"].default_value = 0.75 if hit else 0.12
+        bsdf.inputs["Roughness"].default_value = 0.22
+        bsdf.inputs["Coat Weight"].default_value = 1.0
+        bsdf.inputs["Coat Roughness"].default_value = 0.05
+
+    return material("flesh_hit" if hit else "flesh", build)
 
 
 def mesh(name, verts, faces, mat, attrs):
@@ -131,8 +179,10 @@ def mesh(name, verts, faces, mat, attrs):
     return o
 
 
-def sweep(name, spine, radius, mat, flat=1.0, ridges=0, seed=0.0, tilt=0.0):
-    """A horn: circles of radius(u) along spine(u), with lengthwise ridges and growth rings."""
+def sweep(name, spine, radius, mat, flat=1.0, ridges=0, seed=0.0, edge=2.0):
+    """A horn: rounds of radius(u) along spine(u), with lengthwise ridges and growth rings.
+
+    edge 2 is round in section; towards 1 it turns into a blade with a ridge facing the camera."""
     rings, sides = 120, 40
     verts, faces, ts, grooves = [], [], [], []
     for i in range(rings + 1):
@@ -143,14 +193,15 @@ def sweep(name, spine, radius, mat, flat=1.0, ridges=0, seed=0.0, tilt=0.0):
         up = across.cross(d).normalized()
         r = max(radius(u), 0.02)
         for k in range(sides):
-            a = 2 * math.pi * k / sides + tilt
+            a = 2 * math.pi * k / sides
             ridge = math.cos(a * ridges + 2.2 * noise.noise(Vector((u * 5, seed, a)))) if ridges else 0
             growth = noise.noise(Vector((u * 26, seed + 3, math.cos(a) * 0.6)))
             rough = noise.noise(Vector((u * 9, math.cos(a) * 1.5, math.sin(a) * 1.5 + seed)))
-            rr = r * (1 + 0.07 * ridge * (1 - u) ** 0.4 + 0.07 * growth * (1 - u) + 0.08 * rough)
+            rr = r * (1 + 0.05 * ridge * (1 - u) ** 0.4 + 0.05 * growth * (1 - u) + 0.05 * rough)
+            rr /= (abs(math.cos(a)) ** edge + abs(math.sin(a)) ** edge) ** (1 / edge)
             verts.append(p + across * rr * math.cos(a) + up * rr * flat * math.sin(a))
             ts.append(u)
-            grooves.append(min(1, max(0, -ridge * 0.75) * (1 - u) + max(0, -growth * 1.6) * (1 - u) ** 0.7))
+            grooves.append(min(1, max(0, -ridge * 0.75) * (1 - u) + max(0, -growth * 0.9) * (1 - u) ** 0.7))
     for i in range(rings):
         for k in range(sides):
             a, b = i * sides + k, i * sides + (k + 1) % sides
@@ -160,53 +211,99 @@ def sweep(name, spine, radius, mat, flat=1.0, ridges=0, seed=0.0, tilt=0.0):
 
 
 # ------------------------------------------------------------------ the parts
-def talon(i, hit):
-    start = math.radians(152 - 90 * i)
+def tendril(i, hit):
+    start = math.radians(158 - 90 * i)
+    seed = i * 7.3
 
-    def spine(u):
-        # sweeps clockwise round the eye, and the tip hooks in towards it
-        a = start - math.radians(82) * u
-        r = 15.6 + 1.2 * math.sin(math.pi * u) - 4.2 * u**2.6
-        return (r * math.cos(a), r * math.sin(a), 1.5 * math.sin(math.pi * u) + 1.5 * u)
+    def path(u):
+        # sweeps clockwise round the eye, and the hook at the end turns in towards it
+        a = start - math.radians(92) * u
+        r = 15.7 + 1.0 * math.sin(math.pi * u) - 5.0 * max(0, u - 0.35) ** 1.9
+        return Vector((r * math.cos(a), r * math.sin(a), 1.2 * math.sin(math.pi * u)))
 
-    def radius(u):
-        # a torn point at the root, thickest a third of the way along, then a long taper to a needle
-        return 2.35 * min(1, u / 0.3) ** 0.62 * (1 - u) ** 0.66
+    # three strands braided round each other, thin at the root and gripping the bone at the far end
+    until = 0.62
+    for k in range(3):
 
-    return sweep(f"talon{i}", spine, radius, bone(hit), flat=0.85, ridges=5, seed=i * 7.3)
+        def strand(v, k=k):
+            u = v * until
+            d = (path(min(1, u + 0.01)) - path(max(0, u - 0.01))).normalized()
+            across = d.cross(Vector((0, 0, 1))).normalized()
+            up = across.cross(d)
+            wide = 1.0 * min(1, (v + 0.02) / 0.4) ** 0.8 * (1 - 0.25 * max(0, v - 0.75) / 0.25)
+            a = 2 * math.pi * k / 3 + v * 11 + seed
+            return path(u) + across * wide * math.cos(a) + up * wide * math.sin(a)
+
+        def thick(v):
+            return 0.95 * min(1, (v + 0.01) / 0.35) ** 0.75 * (1 - max(0, v - 0.6) / 0.4) ** 0.45
+
+        sweep(f"strand{i}{k}", strand, thick, flesh(hit), seed=seed + k)
+
+    # the bone hook grows out of the braid
+    def hook(v):
+        return path(0.40 + 0.60 * v) + Vector((0, 0, 0.6))
+
+    def hook_radius(v):
+        return 2.15 * min(1, (v + 0.02) / 0.22) ** 0.5 * (1 - v) ** 0.72
+
+    sweep(f"hook{i}", hook, hook_radius, bone(hit), flat=0.95, ridges=4, seed=seed + 5, edge=1.35)
+
+    # thorns along the outside, leaning back
+    for n, u in enumerate((0.17, 0.30, 0.44)):
+        base = path(u)
+        d = (path(u + 0.01) - path(u - 0.01)).normalized()
+        out = Vector((base.x, base.y, 0)).normalized()
+        long = (2.0, 2.6, 2.2)[n]
+
+        def thorn(v, base=base, d=d, out=out, long=long):
+            return base + out * (0.7 + long * v) - d * (1.5 * long * 0.5 * v * v) + Vector((0, 0, 0.8))
+
+        sweep(f"thorn{i}{n}", thorn, lambda v: 0.62 * (1 - v) ** 0.8, bone(hit), seed=seed + n, edge=1.5)
 
 
 HALF = 10.6  # half the width of the eye opening
 
 
 def lid_y(x, side):
-    """Height of the opening's edge at x: a slanted almond, fuller towards the inner corner."""
-    u = (x + HALF) / (2 * HALF)
-    u = min(1, max(0, u if side > 0 else 1 - u))
-    return side * 5.5 * math.sin(math.pi * u**0.85) ** 0.92 + 0.13 * x
+    """Height of the opening's edge at x: a slanted scowl, flat above and full below."""
+    u = min(1, max(0, (x + HALF) / (2 * HALF)))
+    if side > 0:
+        y = 4.3 * math.sin(math.pi * u**0.72) ** 0.8
+    else:
+        y = -4.9 * math.sin(math.pi * u**1.15) ** 0.95
+    return y + 0.17 * x
 
 
-def lid(side, hit):
-    def spine(u):
-        # past the outer corner each lid runs on to a point, so the two cross like blades
-        x = side * (-HALF - 0.4 + (2 * HALF + 4.6) * u)
-        inside = min(HALF, max(-HALF, x))
-        past = max(0, abs(x) - HALF)
-        y = lid_y(inside, side) + side * 0.75 * math.sin(math.pi * min(1, u * 1.1)) - side * 0.16 * past**1.5
-        return (x, y, 3.4 + 1.8 * math.sin(math.pi * min(1, u)))
+def lids():
+    for side in (1, -1):
+        long = 6.2 if side > 0 else 4.0
 
-    def radius(u):
-        return 1.35 * math.sin(math.pi * min(1, (u + 0.03) / 1.03) ** 0.8) ** 0.7 + 0.05
+        def spine(u, side=side, long=long):
+            # past its far corner each lid runs on to a point, so the two cross like blades
+            x = side * (-HALF - 0.6 + (2 * HALF + 0.6 + long) * u)
+            inside = min(HALF, max(-HALF, x))
+            past = max(0, side * x - HALF)
+            y = lid_y(inside, side) + side * (1.0 * math.sin(math.pi * min(1, u * 1.15)) ** 0.7 if u < 0.87 else 0)
+            return (x, y + side * (0.10 * past - 0.10 * past**1.6), 3.6 + 1.6 * math.sin(math.pi * u))
 
-    o = sweep(f"lid{side}", spine, radius, bone(False), flat=0.9, ridges=3, seed=20 + side)
-    # lids are bone all along, only a little raw at the start
-    values = [0.3 + 0.62 * min(1, k / len(o.data.vertices) * 2.2) for k in range(len(o.data.vertices))]
-    o.data.attributes["t"].data.foreach_set("value", values)
-    return o
+        def radius(u, side=side):
+            heavy = 2.0 if side > 0 else 1.45
+            return heavy * min(1, (u + 0.01) / 0.34) ** 0.75 * (1 - u) ** 0.62 * 1.18 + 0.03
+
+        o = sweep(f"lid{side}", spine, radius, bone(False), flat=0.8, ridges=3, seed=20 + side, edge=1.3)
+        n = len(o.data.vertices)
+        o.data.attributes["t"].data.foreach_set("value", [0.2 + 0.8 * min(1, k / n * 1.7) for k in range(n)])
+
+        # the wet red rim between bone and eye
+        def rim(u, side=side):
+            x = -HALF + 2 * HALF * u
+            return (x, lid_y(x, side) - side * 0.05, 3.3 + 0.8 * math.sin(math.pi * u))
+
+        sweep(f"rim{side}", rim, lambda u: 0.62 * math.sin(math.pi * min(1, max(0, u))) ** 0.5, flesh(False), seed=30 + side)
 
 
-def iris_texture(hit):
-    """The front of the eye, painted: veined sclera, fibrous iris, slit pupil."""
+def eye_texture(part, hit):
+    """The front of the eye, painted. part "ball" is the veined white, "iris" the fibrous iris and slit pupil."""
     n = 1024
     y, x = np.mgrid[0:n, 0:n]
     x = (x + 0.5) / n * 24 - 12
@@ -221,7 +318,7 @@ def iris_texture(hit):
     def mix(c, new, w):
         return c + (np.array(new) - c) * w[..., None]
 
-    img = np.ones((n, n, 3)) * np.array([0.20, 0.135, 0.125])
+    img = np.ones((n, n, 3)) * np.array([0.13, 0.07, 0.065])
     # veins creep in from the rim
     veins = np.zeros((n, n))
     for _ in range(70):
@@ -232,7 +329,11 @@ def iris_texture(hit):
         veins = np.maximum(veins, np.exp(-((d / w) ** 2)) * smooth(reach, reach + 2.5, r))
     img = mix(img, [0.30, 0.004, 0.008], 0.95 * veins)
     img = mix(img, [0.05, 0.004, 0.006], 0.9 * smooth(6.5, 10.5, r))
-    R = 5.1
+    if part == "ball":
+        # the upper lid's shadow falls across the top
+        edge = 4.3 * np.sin(np.pi * np.clip((x + HALF) / (2 * HALF), 0, 1) ** 0.72) ** 0.8 + 0.17 * x
+        img = img * (0.18 + 0.82 * smooth(0.2, 3.4, edge - y))[..., None]
+    R = 5.0
     fib = np.zeros((n, n))
     for f in (23, 41, 67, 109):
         fib += np.sin(a * f + rng.uniform(0, 6) + 1.6 * np.sin(r * rng.uniform(0.8, 1.8) + rng.uniform(0, 6))) / 4
@@ -241,45 +342,60 @@ def iris_texture(hit):
     iris = np.ones((n, n, 3)) * np.array(mid)
     iris = mix(iris, dark, 0.62 * (1 - fib))
     iris = mix(iris, hot, (0.75 if hit else 0.5) * fib * smooth(4.0, 1.2, r))
-    iris = mix(iris, (0.03, 0, 0), smooth(R - 1.3, R - 0.1, r))
+    # a bright collar round the pupil, then a black outer ring
+    iris = mix(iris, (1.0, 0.62, 0.16), 0.7 * np.exp(-(((np.hypot(x * 1.5, y * 0.62) - 2.4) / 0.55) ** 2)) * (0.4 + 0.6 * fib))
+    iris = mix(iris, (0.012, 0, 0), smooth(R - 1.25, R - 0.15, r))
+    iris = iris * (0.45 + 0.55 * smooth(4.6, 0.5, y))[..., None]
     inside = smooth(R + 0.2, R - 0.2, r)
-    img = img * (1 - inside[..., None]) + iris * inside[..., None]
+    if part == "iris":
+        img = iris
     if hit:  # wide open
         pupil = smooth(0.25, -0.25, (np.hypot(x / 2.5, y / 3.9) - 1) * 2.5)
     else:
         pupil = smooth(0.18, -0.18, np.abs(x) - 1.05 * np.clip(1 - (y / 4.6) ** 2, 0, None))
-    img = mix(img, (0.002, 0, 0.001), pupil)
-    # the upper lid's shadow falls across the top of the eye
-    edge = 5.5 * np.sin(np.pi * np.clip((x + HALF) / (2 * HALF), 0, 1) ** 0.85) ** 0.92 + 0.13 * x
-    img = img * (0.22 + 0.78 * smooth(0.2, 3.2, edge - y))[..., None]
-    im = bpy.data.images.new("iris", n, n, float_buffer=True)
+    if part == "iris":
+        img = mix(img, (0.002, 0, 0.001), pupil)
+        # the window's reflection, painted so it stays put and sharp
+        shine = smooth(0.25, -0.25, np.hypot((x + 1.75) / 0.85, (y - 1.75) / 0.6) - 1)
+        shine = np.maximum(shine, 0.3 * smooth(0.2, -0.2, np.hypot((x - 1.9) / 0.55, (y + 2.1) / 0.4) - 1))
+        img = mix(img, (1.0, 0.95, 0.9), 0.92 * shine)
+        alpha = smooth(R + 0.05, R - 0.35, r)
+    else:
+        alpha = np.ones((n, n))
+    im = bpy.data.images.new("eye", n, n, alpha=True, float_buffer=True)
     im.colorspace_settings.name = "Non-Color"  # the numbers above are already linear
-    im.pixels.foreach_set(np.dstack([img, np.ones((n, n))]).astype(np.float32).ravel())
+    im.pixels.foreach_set(np.dstack([img, alpha]).astype(np.float32).ravel())
     im.pack()
     return im
 
 
-def eyeball(hit):
+def eyeball(part, hit=False):
     def build(tree, bsdf):
         new, link = tree.nodes.new, tree.links.new
         tex = new("ShaderNodeTexImage")
-        tex.image = iris_texture(hit)
+        tex.image = eye_texture(part, hit)
+        tex.image.alpha_mode = "CHANNEL_PACKED"
         uv = new("ShaderNodeUVMap")
         link(uv.outputs[0], tex.inputs[0])
         link(tex.outputs[0], bsdf.inputs["Base Color"])
         link(tex.outputs[0], bsdf.inputs["Emission Color"])
-        bsdf.inputs["Emission Strength"].default_value = 1.6 if hit else 0.6
+        link(tex.outputs[1], bsdf.inputs["Alpha"])
+        glow = 0.35 if part == "ball" else (2.2 if hit else 1.0)
+        bsdf.inputs["Emission Strength"].default_value = glow
         bsdf.inputs["Roughness"].default_value = 0.35
         bsdf.inputs["Coat Weight"].default_value = 1
-        bsdf.inputs["Coat Roughness"].default_value = 0.03
+        bsdf.inputs["Coat Roughness"].default_value = 0.04
 
     cols, rows = 96, 48
     verts, faces = [], []
     for j in range(rows + 1):
         for i in range(cols + 1):
-            x = -HALF + 2 * HALF * i / cols
-            lo, hi = lid_y(x, -1), lid_y(x, 1)
-            y = lo + (hi - lo) * j / rows
+            if part == "ball":
+                x = -HALF + 2 * HALF * i / cols
+                lo, hi = lid_y(x, -1), lid_y(x, 1)
+                y = lo + (hi - lo) * j / rows
+            else:  # whole and round: ShiftlockIcon keeps it inside the lids
+                x, y = 5.3 * (2 * i / cols - 1), 5.3 * (2 * j / rows - 1)
             verts.append((x, y, math.sqrt(max(0, 13**2 - x * x - y * y)) - 9.6))
     for j in range(rows):
         for i in range(cols):
@@ -363,23 +479,36 @@ def painted():
     return flat((0.85, 0.05, 0.05), glow), flat((1, 1, 1), ring), flat((1, 1, 1), burst)
 
 
+def crisp(px, amount=0.7):
+    """Sharpen and deepen a finished cell: it is only ever seen small."""
+    a = px[..., 3]
+    out = px.copy()
+    for k in range(3):
+        soft = blur(px[..., k] * a, 1.0) / np.maximum(blur(a, 1.0), 1e-3)
+        c = np.clip(px[..., k] + amount * (px[..., k] - soft), 0, 1)
+        out[..., k] = np.clip(c * (0.86 + 0.28 * c), 0, 1)
+    return out
+
+
 def main():
     cells = []
     for hit in (False, True):
         for i in range(4):
-            cells.append(shadowed(render(f"talon{i}{hit}", lambda: talon(i, hit))))
-    for hit in (False, True):
-        cells.append(shadowed(render(f"eye{hit}", lambda: (eyeball(hit), lid(1, hit), lid(-1, hit)))))
+            cells.append(shadowed(render(f"tendril{i}{hit}", lambda: tendril(i, hit))))
+    cells.append(render("ball", lambda: eyeball("ball")))
+    cells.append(render("iris", lambda: eyeball("iris")))
+    cells.append(render("irisTrue", lambda: eyeball("iris", True)))
+    cells.append(shadowed(render("lids", lids)))
     cells += painted()
     big = np.zeros((RENDER, RENDER, 4))  # a large still for people to look at
-    for c in cells[:4] + [cells[8]]:
+    for c in cells[:4] + [cells[8], cells[9], cells[11]]:
         a = c[..., 3:] + big[..., 3:] * (1 - c[..., 3:])
         big[..., :3] = (c[..., :3] * c[..., 3:] + big[..., :3] * big[..., 3:] * (1 - c[..., 3:])) / np.maximum(a, 1e-4)
         big[..., 3:] = a
     sheet = np.zeros((CELL * 4, CELL * 4, 4))
     for k, c in enumerate(cells):
         j, i = divmod(k, 4)
-        sheet[j * CELL : (j + 1) * CELL, i * CELL : (i + 1) * CELL] = shrink(c)
+        sheet[j * CELL : (j + 1) * CELL, i * CELL : (i + 1) * CELL] = crisp(shrink(c)) if k < 12 else shrink(c)
     for name, px in (("shiftlock_atlas", sheet), ("shiftlock_big", big)):
         n = px.shape[0]
         im = bpy.data.images.new(name, n, n, alpha=True)
