@@ -60,6 +60,11 @@ local COS_BEND, SIN_BEND = math.cos(MAX_BEND), math.sin(MAX_BEND)
 
 -- blade ripple: a slow retrograde wave, one master phase per rig
 local WAVE_LAG = 0.07
+
+-- after each M1 the tails hold, then ease back to rest once (no rebound)
+local RECOVER_TIME = 0.45
+local RECOVER_DAMP = 0.5
+local RECOVER_HOLD = 0.07 -- seconds the tail holds on contact before easing back
 local WAVE_HZ_IDLE, WAVE_HZ_STRIKE = 0.45, 2.4
 local WAVE_AMP_IDLE, WAVE_AMP_STRIKE = 0.1, 0.22
 
@@ -233,6 +238,7 @@ type Rig = {
 	predictedUntil: number,
 	strike: Strike?,
 	strikeBlend: number,
+	recoverUntil: number, -- after a hit: heavy damping so the tails settle once, no rebound
 	phase: number,
 	wavePhase: number,
 	waveHz: number,
@@ -530,6 +536,7 @@ local function buildRig(model: Model): Rig
 		predictedUntil = 0,
 		strike = nil,
 		strikeBlend = 0,
+		recoverUntil = 0,
 		phase = math.random() * 10,
 		wavePhase = 0,
 		waveHz = WAVE_HZ_IDLE,
@@ -576,16 +583,27 @@ local function updateTail(
 	local tsb = if path then rig.strikeBlend else rig.strikeBlend * 0.3 -- idle tails still bristle
 	local windup = false
 	local tipLocal: Vector3
+	local w = clock * 0.62 + rig.phase + def.phase
+	local s = def.sway
+	local idleTip = def.rest + Vector3.new(math.sin(w * 1.9) * s.X, math.sin(w * 1.3 + 0.7) * s.Y, math.cos(w * 1.1) * s.Z)
 	if strike and path then
 		local lt = clock - strike.start - strike.frozenFor
 		-- the paths were drawn for the shorter tendrils: scale them out so the
 		-- long tails wind up clear of the body instead of folding over it
 		tipLocal = Tendrils.samplePath(path, lt) * STRIKE_SCALE
 		windup = lt < strike.move.hitAt + 0.04
+		-- recovery: after a short hold on contact the tail eases straight to its
+		-- own rest pose in one move, instead of whipping back along the path and
+		-- then travelling again to the rest pose (which read as a bounce)
+		local mv = strike.move
+		local holdEnd = mv.hitAt + RECOVER_HOLD
+		local rt = math.clamp((lt - holdEnd) / math.max(mv.endAt - holdEnd, 0.05), 0, 1)
+		if rt > 0 then
+			tipLocal = tipLocal:Lerp(idleTip, smooth(rt))
+			rig.recoverUntil = math.max(rig.recoverUntil, clock + RECOVER_TIME)
+		end
 	else
-		local w = clock * 0.62 + rig.phase + def.phase
-		local s = def.sway
-		tipLocal = def.rest + Vector3.new(math.sin(w * 1.9) * s.X, math.sin(w * 1.3 + 0.7) * s.Y, math.cos(w * 1.1) * s.Z)
+		tipLocal = idleTip
 	end
 	if not tail.pathSet or tail.path ~= path then
 		tail.pathSet = true
@@ -594,7 +612,7 @@ local function updateTail(
 		if last then
 			tail.fromTip = last
 			tail.blendAt = clock
-			tail.blendDur = if path then 0.1 else 0.3
+			tail.blendDur = if path then 0.1 else RECOVER_TIME
 		end
 	end
 	local bt = (clock - tail.blendAt) / tail.blendDur
@@ -646,7 +664,9 @@ local function updateTail(
 	end
 	tail.lastAnchor = anchor
 	local f60 = math.min(dt * 60, 3)
-	local damp = 0.9 ^ f60
+	-- recovering from a hit: near-critical damping, so the tail eases back to
+	-- rest in one move instead of springing past it
+	local damp = (if clock < rig.recoverUntil then RECOVER_DAMP else 0.9) ^ f60
 	for i = 2, nodes do
 		local u = (i - 1) / (nodes - 1)
 		local p = pos[i]
@@ -654,14 +674,14 @@ local function updateTail(
 		prev[i] = p
 		p += vel
 		local k = if i == nodes
-			then 0.2 + 0.7 * tsb
+			then math.min((if clock < rig.recoverUntil then 0.6 else 0.2) + 0.7 * tsb, 0.9)
 			else (0.34 - 0.24 * math.sqrt(u)) * (1 - 0.5 * tsb) + 0.02
 		pos[i] = p + (targets[i] - p) * (1 - (1 - k) ^ f60)
 	end
 	pos[1] = anchor
 	prev[1] = anchor
 	-- wind-up coils the tail a little, contact releases it a touch long (a whip)
-	local coilTarget = if windup then 1 elseif path then -0.6 else 0
+	local coilTarget = if windup then 1 elseif path then -0.15 else 0
 	tail.coil += (coilTarget - tail.coil) * ease(if windup then 10 else 7, dt)
 	-- a strike path is shorter than the resting coil: the plates telescope
 	-- (shorter spacing) rather than the chain folding up into kinks
@@ -905,6 +925,7 @@ local function step()
 			strike.frozenFor += dt * (1 - Tendrils.hitstopScale(clock, strike.freezeUntil))
 			if clock - strike.start - strike.frozenFor > strike.move.endAt then
 				rig.strike = nil
+				rig.recoverUntil = clock + RECOVER_TIME
 			end
 		end
 		rig.strikeBlend += ((if rig.strike then 1 else 0) - rig.strikeBlend) * ease(if rig.strike then 30 else 5, dt)
@@ -976,6 +997,7 @@ function Myriad.strike(model: Model, moveId: string)
 	local rig = getRig(model)
 	local now = os.clock()
 	rig.strike = { move = move, start = now, frozenFor = 0, freezeUntil = 0 }
+	rig.recoverUntil = 0 -- a chained hit comes out at full speed
 	rig.predictedUntil = now + MarrowLash.MARROW_LINGER
 end
 

@@ -474,3 +474,14 @@ Measured jitter (average frame-to-frame wobble of the plates, relative to the pl
 
 ![[kagune_myriad_v6_front.jpg]]
 ![[kagune_myriad_v6_gameplay.jpg]]
+
+#### v6b: no bounce after each M1
+
+After a hit the striking tail whipped back along the strike path, overshot its rest pose by about 3 studs and sprang back; the other tails also bristled and relaxed late. Now:
+
+- **Hold, then one ease back:** the tail holds for 0.07 s after contact (`RECOVER_HOLD`), then its target eases straight from the strike path to its own rest pose by the end of the move, instead of whipping back along the path and then travelling again.
+- **Heavy recovery:** while it recovers (`RECOVER_TIME` 0.45 s) the chain is near-critically damped (`RECOVER_DAMP` 0.5) and the tip holds its target firmly, so it settles once with no rebound.
+- **No whip stretch:** after contact the tail only lengthens a touch (coil -0.15, was -0.6).
+- A new hit clears the recovery, so chained hits come out at full speed. Hit timing and damage are unchanged.
+
+Measured on the striking tail: the overshoot past rest went from about 3 studs to about 0.3; all four hits of the combo chain cleanly.
