@@ -6,13 +6,13 @@ The runtime foundation every other system builds on. Full API: `docs/FOUNDATION.
 *Sprinting down the main street, camera centred behind the character.*
 
 ![[80_run_cycle_frames.jpg]]
-*The earlier generated run (style "Previous"), one stride, 0.07 s apart, side and back view. Orange is the right side, blue the left.*
+*The earlier generated run (now only the fallback), one stride, 0.07 s apart, side and back view. Orange is the right side, blue the left.*
 
-## Run styles
-The run and sprint play whole-body cycles animated by Roblox's own animators, legs included, read by asset id at startup (`CharacterController.Clips`). Press P in a Studio playtest to switch; `Config.Movement.RunStyle` sets the default. Do not add the branded packs.
+## The run
+The run and sprint play a whole-body cycle animated by Roblox's own animators, legs included, read by asset id at startup (`CharacterController.Clips`). Aaron picked it, called Beast, over two calmer ones (they are in commit 92d69bf). Planted feet are held still on the ground. Do not add the branded packs.
 
-![[82_run_styles.jpg]]
-*Sprint, side then back view. Top: Beast. Middle: Hunter. Bottom: Runner.*
+![[82_beast_sprint_frames.jpg]]
+*Sprint, side then back view.*
 
 ## Controls
 | Key | Action |

@@ -22,8 +22,6 @@ local Clips = {}
 Clips.LEG = 1.93
 Clips.styles = {
 	{ name = "Beast", id = 1083216690, contact = 0.6, stride = 7.5, lean = 6 }, -- long bounding lunges, arms wide
-	{ name = "Hunter", id = 616117076, contact = 0.06, stride = 6.4, lean = 16 }, -- fists driving, big shoulder twist
-	{ name = "Runner", id = 2510198475, contact = 0.67, stride = 5.5, lean = 12 }, -- upright and natural
 } :: { Style }
 
 local FRAMES = 32

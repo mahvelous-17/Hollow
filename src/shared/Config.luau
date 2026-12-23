@@ -8,7 +8,7 @@ Config.Movement = {
 	SprintSpeed = 24, -- ~8.4 m/s
 	BackpedalMult = 0.78, -- moving away from a locked target
 
-	RunStyle = "Beast", -- a name from CharacterController.Clips; press P in a Studio playtest to compare
+	RunStyle = "Beast", -- a name from CharacterController.Clips
 
 	-- Weight. Speeds are studs/s, accelerations studs/s^2, turn rates rad/s.
 	Accel = 42, -- standing to jog in ~0.3 s

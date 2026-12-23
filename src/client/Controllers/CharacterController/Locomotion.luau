@@ -40,6 +40,7 @@ type Leg = {
 	rest: Vector3, -- ankle at rest, root space
 	ground: number, -- smoothed ground height under the foot, relative to flat
 	normal: Vector3,
+	slide: Vector3, last: Vector3?, -- keeps a planted foot still while a clip plays
 }
 type Rig = {
 	model: Model, root: BasePart, hum: Humanoid,
@@ -134,6 +135,7 @@ local function build(model: Model): Rig?
 			rest = (shin * ankle.c0).Position,
 			ground = 0,
 			normal = Vector3.yAxis,
+			slide = Vector3.zero, last = nil,
 		}
 	end
 	local params = RaycastParams.new()
@@ -606,8 +608,20 @@ local function animate(rig: Rig, dt: number, now: number)
 			clipKnee = pelvis * leg.hip.c0 * clipPose[side .. "Hip"] * leg.hip.c1:Inverse() * leg.knee.c0
 			clipFoot = clipKnee * clipPose[side .. "Knee"] * leg.knee.c1:Inverse() * leg.ankle.c0
 			local at = clipFoot.Position - up * rig.drop
-			target = target:Lerp(Vector3.new(at.X, math.max(at.Y, rest.Y), at.Z * footScale), clipW)
+			local spot = Vector3.new(at.X, math.max(at.Y, rest.Y), at.Z * footScale)
+			local last = leg.last
+			if last and at.Y < rest.Y + 0.14 * L then
+				-- planted: go back exactly as fast as the ground, whatever the clip does
+				local slide = leg.slide - vel * dt - (spot - last) * Vector3.new(1, 0, 1)
+				leg.slide = if slide.Magnitude > 0.45 * L then slide.Unit * 0.45 * L else slide
+			else
+				leg.slide *= exp(-12 * dt)
+			end
+			leg.last = spot
+			target = target:Lerp(spot + leg.slide, clipW)
 			clipFoot = clipFoot.Rotation * clipPose[side .. "Ankle"] * leg.ankle.r1:Inverse()
+		else
+			leg.slide, leg.last = Vector3.zero, nil
 		end
 
 		-- ground under this foot: stairs, kerbs, slopes
