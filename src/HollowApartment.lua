@@ -412,7 +412,8 @@ function A.build(opts)
 
 	---------------------------------------------------------------- markers
 	local y3 = FL[3] + 0.35
-	marker("SpawnPoint", CFrame.new(6.5, y3 + 3, 22.8) * CFrame.Angles(0, math.rad(200), 0))
+	-- on the floor just past the foot of the bed (the 1.40x scale-up had put the old spot on the low table)
+	marker("SpawnPoint", CFrame.new(5.57, y3 + 2.6, 18.86) * CFrame.Angles(0, math.rad(25), 0)) -- facing the fridge
 	marker("BedHead", CFrame.new(2.2, y3 + 2.3, 24.6))
 	marker("WindowLook", CFrame.new(7, y3 + 4, 29))
 	-- leaving this box after the wake-up = "Outside" (covers building + stair, not the sidewalk)

@@ -55,3 +55,14 @@ After the fixes: two deliberate cuts in the whole sequence and no other frame tu
 ![[hunt-reveal-shot.jpg]]
 
 - **Butcher hidden behind a utility pole** in the reveal → each frame the two-shot checks it can see the focus (head or body); if not, it switches to the other shoulder, then to a higher angle, and stays on the side that works. Retested: the Butcher is in clear view, the turn never goes above 2.4° per frame outside the two deliberate cuts.
+
+## Recheck with the human-proportions body (Dec 23)
+
+The movement work raised HipHeight 2.0 → 2.5, made the head smaller and higher, and set jog 12 / sprint 20 (chase sprint 23). Replayed the wake-up and the hunt with it.
+
+- **Spawn:** the old SpawnPoint put the taller rig on the low table. Moved to (5.57, y3 + 2.6, 18.86), facing the fridge (yaw 25°), in `src/HollowApartment.lua`. Player now stands on the floor.
+- **Hand-back camera:** the follow camera kept the pillow-level pitch and looked straight up from the floor. `IntroController` now sets an over-the-shoulder pose (7 studs back, 2.8 up) right before switching to `Custom`.
+- **Hunt:** approach, encounter, feed and reveal all ran; shot framing reads head positions live, so nothing needed re-aiming.
+- **Chase timing (Studio only, hunt thread's file):** `HuntConfig` ChaseSpeedMin 16, ChaseSpeedMax 19.5, ChaseSpeedRatio 0.82 (was 21.5 / 21.5 / 0.85), so the Butcher stays at about 80% of the new sprint. Hunt thread should copy this into its branch.
+
+![[prologue-handback-new-body.jpg]]

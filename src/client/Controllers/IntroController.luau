@@ -324,6 +324,14 @@ local function playWakeUp()
 	cam.FieldOfView = fov0
 	setCharacterHidden(false)
 	hideOtherUI(false)
+	-- start the gameplay camera from a normal over-the-shoulder pose, not from the pillow (the
+	-- follow camera keeps the pitch it is handed, which looked straight up from the floor)
+	local char = player.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if root then
+		local look = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z).Unit
+		cam.CFrame = CFrame.lookAt(root.Position - look * 7 + Vector3.new(0, 2.8, 0), root.Position + Vector3.new(0, 1.5, 0))
+	end
 	cam.CameraType = Enum.CameraType.Custom
 	if Camera and Camera.setScripted then
 		Camera.setScripted(false)
