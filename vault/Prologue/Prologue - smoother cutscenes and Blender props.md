@@ -38,3 +38,8 @@ Imported with Studio's **File > Import** (one Model, uploaded to Roblox under th
 ![[props302-studio-clock.jpg]]
 ![[props302-studio-table.jpg]]
 ![[props302-studio-entry.jpg]]
+
+### Playtest (Dec 23, AUTO_START on for one run, then back to false)
+Wake-up ran with the new movement thread's camera: 480 frames in 8 s (median 16.7 ms, p95 17.6 ms), largest camera turn 2.8° per frame during a glance, camera handed back to Custom at the end. No errors from the prologue scripts (the console noise is EditableImage texture warnings from other systems).
+
+![[prologue-wakeup-props-playtest.jpg]]
