@@ -474,7 +474,7 @@ local function animate(rig: Rig, dt: number, now: number)
 	y += moving * mix(0.022, -0.05, run) * (1 - gallop) * L * bob + stride(AT.HipY, phase, sprint) / 1000 * L * gallop
 	local forward = clamp(-acc.Z, -75, 75)
 	local kick = forward * (if forward > 0 then 0.17 else 0.24) + 4 * guard - dip / L * 40 -- reaction to forces
-	local leanF = mix(2.5 * run + 9 * sprint, 11 + 13 * sprint, gallop) + kick
+	local leanF = mix(2.5 * run + 9 * sprint, 14 + 17 * sprint, gallop) + kick
 	local leanS = clamp(rig.yawRate * speed * 0.16, -15, 15) - clamp(acc.X, -60, 60) * 0.09
 	leanF *= 1 - air * 0.6
 	leanS *= 1 - air
