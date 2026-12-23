@@ -14,6 +14,8 @@
 	  server  -> Combat.Erupt(attacker, spot, delay)  Burrow: where it comes up, and when
 	  client  -> Combat.Draw(out)  pull the kagune out or put it away (Q). A player can
 	             only attack while it is out (MarrowOut) and grown (MarrowReady).
+	  client  -> Combat.Block(on)  hold F: the kagune closes round the body (shared
+	             Combat/Block). Hits from the front are blocked until the guard breaks.
 	  server  -> Combat.Reject(reason) to the attacker if a request was refused,
 	             so the client can drop its predicted pose.
 
@@ -27,6 +29,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Hollow"):WaitForChild("Combat")
+local Block = require(Shared:WaitForChild("Block"))
 local Deps = require(Shared:WaitForChild("Deps"))
 local Hitbox = require(Shared:WaitForChild("Hitbox"))
 local Kits = require(Shared:WaitForChild("Kits"))
@@ -68,6 +71,7 @@ local RejectRemote: RemoteEvent
 local FormRemote: RemoteEvent
 local EruptRemote: RemoteEvent
 local DrawRemote: RemoteEvent
+local BlockRemote: RemoteEvent
 
 local Movement: any = nil
 
@@ -162,6 +166,26 @@ local function marrowOut(model: Model, s: State)
 	end)
 end
 
+--- Raise or drop the block. Dropping it is always allowed.
+local function setBlocking(char: Model, player: Player?, on: boolean)
+	if (char:GetAttribute("Blocking") == true) == on then
+		return
+	end
+	char:SetAttribute("Blocking", on)
+	setSpeed(player, char, if on then Block.SPEED else nil)
+	lockForMove(player, on)
+end
+
+--- Take a blocked hit out of the guard. Returns true if that broke it.
+local function spendGuard(char: Model, cost: number): boolean
+	local now = Deps.now()
+	local left = math.max(Block.guardOf(char, now) - cost, 0)
+	char:SetAttribute("BlockGuard", left)
+	char:SetAttribute("BlockHitAt", now)
+	char:SetAttribute("BlockBroken", left <= 0)
+	return left <= 0
+end
+
 --- Pull a player's kagune out or put it away.
 local function setDrawn(char: Model, hum: Humanoid, out: boolean)
 	if (char:GetAttribute("MarrowOut") == true) == out then
@@ -174,15 +198,19 @@ local function setDrawn(char: Model, hum: Humanoid, out: boolean)
 		if not s.deathHook then
 			s.deathHook = true
 			hum.Died:Once(function()
+				setBlocking(char, Players:GetPlayerFromCharacter(char), false)
 				char:SetAttribute("MarrowOut", false)
 			end)
 		end
+	else
+		setBlocking(char, Players:GetPlayerFromCharacter(char), false)
 	end
 	char:SetAttribute("MarrowOut", out)
 end
 
 --- Stun any humanoid model (player character or NPC). Stacks by taking the later end.
 function CombatService.stun(victim: Model, duration: number)
+	setBlocking(victim, Players:GetPlayerFromCharacter(victim), false)
 	local now = Deps.now()
 	local current = victim:GetAttribute("StunnedUntil")
 	local untilT = math.max(type(current) == "number" and current or 0, now + duration)
@@ -306,15 +334,22 @@ local function resolve(attacker: Model, player: Player?, move: MarrowLash.Move, 
 
 		-- a closed shell takes the edge off the hit, and opens on whoever is near
 		local guarded = Kits.isGuarding(victim, Deps.now())
-		local damage = if guarded then math.ceil(blow.damage * MyriadMoves.GUARD_DAMAGE) else blow.damage
+		-- a block (F) only covers the front, and wears down
+		local blocked = not guarded and Block.covers(victim, root.Position)
+		local shielded = guarded or blocked
+		local damage = if guarded
+			then math.ceil(blow.damage * MyriadMoves.GUARD_DAMAGE)
+			elseif blocked then math.ceil(blow.damage * Block.DAMAGE)
+			else blow.damage
 		hum:TakeDamage(damage)
 		local killed = hum.Health <= 0
+		local broke = blocked and spendGuard(victim, blow.damage * (if move.heavy then Block.HEAVY_COST else 1)) and not killed
 
 		-- knockback / pull
 		local away = flatUnit(vroot.Position - root.Position, aimDir)
 		local velocity: Vector3
 		local pushTime = if move.heavy then 0.22 else 0.12
-		if guarded then
+		if shielded then
 			velocity = Vector3.zero
 		elseif move.pull then
 			local target = root.Position + aimDir * move.pull
@@ -334,16 +369,18 @@ local function resolve(attacker: Model, player: Player?, move: MarrowLash.Move, 
 			velocity = away * push + Vector3.new(0, blow.lift, 0)
 		end
 
-		if not killed and not guarded then
+		if broke then
+			CombatService.stun(victim, Block.BREAK_STUN)
+		elseif not killed and not shielded then
 			CombatService.stun(victim, blow.stun)
 		end
 		local victimPlayer = Players:GetPlayerFromCharacter(victim)
-		if not victimPlayer and not guarded then
+		if not victimPlayer and not shielded then
 			CombatService.push(victim, velocity, pushTime, move.heavy and not killed)
 		end
 
 		local hitPos = vroot.Position + Vector3.new(0, 0.8, 0)
-		HitRemote:FireAllClients(attacker, victim, move.id, damage, killed, velocity, hitPos, guarded)
+		HitRemote:FireAllClients(attacker, victim, move.id, damage, killed, velocity, hitPos, shielded, if broke then "broken" elseif blocked then "held" else nil)
 
 		local info: HitInfo = {
 			attacker = attacker,
@@ -412,6 +449,9 @@ function CombatService.performMove(attacker: Model, kind: string, aimDir: Vector
 	end
 	if attacker:GetAttribute("Dodging") == true then
 		return nil, "dodging"
+	end
+	if attacker:GetAttribute("Blocking") == true then
+		return nil, "blocking"
 	end
 	local s = stateOf(attacker)
 	local now = Deps.now()
@@ -554,6 +594,7 @@ function CombatService.init()
 	FormRemote = Deps.event("Combat", "Form")
 	EruptRemote = Deps.event("Combat", "Erupt")
 	DrawRemote = Deps.event("Combat", "Draw")
+	BlockRemote = Deps.event("Combat", "Block")
 end
 
 function CombatService.start()
@@ -595,6 +636,48 @@ function CombatService.start()
 		setDrawn(char, hum, out)
 	end)
 
+	BlockRemote.OnServerEvent:Connect(function(player: Player, on: any)
+		if type(on) ~= "boolean" then
+			return
+		end
+		local char = player.Character
+		if not char then
+			return
+		end
+		if not on then
+			-- before the rate limit: a lost release would leave them stuck
+			setBlocking(char, player, false)
+			return
+		end
+		local now = Deps.now()
+		local wait = Kits.readyIn(char, now)
+		local reason = if not Deps.allow(player, "Combat.Block", 8)
+			then "rate"
+			elseif not aliveHumanoid(char) then "dead"
+			elseif Deps.isStunned(char) then "stunned"
+			elseif char:GetAttribute("Attacking") == true then "busy"
+			elseif char:GetAttribute("Dodging") == true then "dodging"
+			elseif not wait then "sheathed"
+			elseif wait > MarrowLash.SERVER_LEEWAY then "drawing"
+			elseif Block.isBroken(char, now) then "broken"
+			else nil
+		if reason then
+			RejectRemote:FireClient(player, "Block", reason)
+			return
+		end
+		setBlocking(char, player, true)
+	end)
+	-- a character that goes without dying must not leave its slow walk behind
+	local function watch(player: Player)
+		player.CharacterRemoving:Connect(function(char)
+			setBlocking(char, player, false)
+		end)
+	end
+	Players.PlayerAdded:Connect(watch)
+	for _, player in Players:GetPlayers() do
+		watch(player)
+	end
+
 	-- kagune form switch (Marrow tendrils / segmented Myriad). The form decides the
 	-- moves too (shared Kits), so it only changes between attacks. It never pulls the
 	-- kagune out; one that is out grows again in the new form.
@@ -612,6 +695,7 @@ function CombatService.start()
 		stateOf(char).combo = 0
 		if char:GetAttribute("MarrowOut") == true and Kits.of(char) ~= Kits[form] then
 			char:SetAttribute("MarrowReady", Deps.now() + MarrowLash.DRAW_TIME)
+			setBlocking(char, player, false)
 		end
 		char:SetAttribute("KaguneForm", form)
 		player:SetAttribute("KaguneForm", form) -- kept across respawns

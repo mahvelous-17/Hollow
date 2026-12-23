@@ -23,6 +23,7 @@ local RunService = game:GetService("RunService")
 export type Key = { t: number, ease: string?, joints: { [string]: { number } } }
 
 type Track = {
+	name: string,
 	keys: { { t: number, ease: string, cf: { [string]: CFrame } } },
 	duration: number,
 	start: number,
@@ -450,6 +451,23 @@ local auger: { Key } = {
 	{ t = 0.86, joints = {} },
 }
 
+-- The block (F): Carapace's arms and hunched back, held until Unblock plays. Upper
+-- body only, because the legs keep walking underneath.
+local blockJoints = {
+	Waist = shellJoints.Waist, Neck = { -10, 0, 0 },
+	RightShoulder = shellJoints.RightShoulder, LeftShoulder = shellJoints.LeftShoulder,
+	RightElbow = shellJoints.RightElbow, LeftElbow = shellJoints.LeftElbow,
+}
+local block: { Key } = {
+	{ t = 0, joints = {} },
+	{ t = 0.12, ease = "out", joints = blockJoints },
+	{ t = 1e6, ease = "linear", joints = blockJoints },
+}
+local unblock: { Key } = {
+	{ t = 0, joints = blockJoints },
+	{ t = 0.32, joints = {} },
+}
+
 -- Myriad's pull-out: hunch over the pain, jerk as each arm tears through (0.24,
 -- 0.38, 0.5), then the weight of the arms opens the chest. Upper body only, so
 -- walking still works underneath.
@@ -527,6 +545,8 @@ local DATA: { [string]: { Key } } = {
 	Carapace = carapace,
 	Bristle = bristle,
 	Draw = draw,
+	Block = block,
+	Unblock = unblock,
 	Rest = { { t = 0, joints = {} }, { t = 0.12, joints = {} } },
 	Lash1 = lash1,
 	Lash2 = mirrorKeys(lash1),
@@ -557,7 +577,7 @@ local rigs: { [Model]: Rig } = {}
 local ID = CFrame.identity
 local BLEND_IN = 0.08
 local HITSTOP_CRAWL = 0.12
-local NEW_JOINT_POSES: { [string]: boolean } = { Draw = true }
+local NEW_JOINT_POSES: { [string]: boolean } = { Draw = true, Block = true, Unblock = true }
 local HITSTOP_RAMP = 0.08
 
 local function smooth01(x: number): number
@@ -639,6 +659,7 @@ function Poses.play(model: Model, name: string, speed: number?)
 		keys = COMPILED.Rest
 	end
 	rig.track = {
+		name = name,
 		from = if rig.track then rig.lastOff else nil,
 		keys = keys,
 		duration = keys[#keys].t,
@@ -669,6 +690,12 @@ function Poses.stop(model: Model)
 	if rig then
 		rig.track = nil
 	end
+end
+
+--- The pose a character is in now, if any.
+function Poses.playing(model: Model): string?
+	local rig = rigs[model]
+	return if rig and rig.track then rig.track.name else nil
 end
 
 function Poses.has(name: string): boolean

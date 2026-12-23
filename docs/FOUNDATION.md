@@ -58,13 +58,16 @@ Adding a key = one line in `src/shared/StateKeys.luau`. Not persisted yet (DataS
 | Attacking | Combat | bool. Blocks sprint and dodge |
 | MarrowOut | Combat | bool. The kagune is out; for players only Q changes it |
 | MarrowReady | Combat | number, server time. Attacks work from here (it has finished growing) |
+| Blocking | Combat | bool, true while F is held and the kagune is closed round the body. Hits from the front 200 degrees do a quarter |
+| BlockGuard, BlockHitAt | Combat | guard strength left after the last blocked hit, and its server time. Read them through `Combat/Block.guardOf` (maximum `Block.STRENGTH`) |
+| BlockBroken | Combat | bool, the guard was broken. Ask `Combat/Block.isBroken`: it can be raised again at half strength |
 | StunnedUntil | Combat | number, server time. Blocks move, sprint, dodge |
 Time base everywhere: `workspace:GetServerTimeNow()`, never os.clock.
 Helpers: `ReplicatedStorage.Hollow.CharacterState` -> `hasIFrames(char)`, `isStunned(char)`, `canAct(char)`.
 
 ## Input (ContextActionService, names prefixed "Hollow_")
 Taken by the controller: LeftShift / ButtonB (hold = sprint, tap = roll), L3 sprint, LeftControl / middle mouse / R3 lock-on, LeftAlt frees the cursor. Mouse wheel = zoom.
-Taken by combat: Q / D-pad down pulls the kagune out and puts it away; attacks do nothing while it is away.
+Taken by combat: Q / D-pad down pulls the kagune out and puts it away; attacks do nothing while it is away. Hold F / L1 / touch: block, only while it is out.
 
 ## Camera (client) : StarterPlayerScripts.Hollow.Controllers.CameraController
 - `shake(intensity, duration)`, `punchFov(deltaDegrees, duration)`

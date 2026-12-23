@@ -55,6 +55,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
+local Block = require(ReplicatedStorage:WaitForChild("Hollow"):WaitForChild("Combat"):WaitForChild("Block"))
 local MarrowLash = require(ReplicatedStorage:WaitForChild("Hollow"):WaitForChild("Combat"):WaitForChild("MarrowLash"))
 local TexGen = require(script.Parent:WaitForChild("TexGen"))
 local TendrilV3Preview = require(script.Parent:WaitForChild("TendrilV3Preview"))
@@ -78,6 +79,17 @@ local HURRY = 1.8 -- how much faster it goes away for the other form
 local FOLD = 0.85 -- how closely a new tendril follows BUD instead of its finished curve
 local BUD = Vector3.new(0.5, 0.62, 0.75) -- where it first points (outward, up, back)
 local COIL = math.rad(225) -- how tightly it is rolled up, back and down behind the shoulders
+-- the block (F): each tendril winds one and a half times round the body and ends in
+-- front. The right one spirals down; the left one drops first and climbs back up,
+-- further out, so they cross into a cage and never touch. Heights are from the root.
+type Wrap = { radius: number, turn: number, from: number, to: number }
+local WRAP: { [string]: Wrap } = {
+	R = { radius = 1.95, turn = math.rad(545), from = 0.1, to = -1.9 },
+	L = { radius = 2.45, turn = math.rad(545), from = -1.7, to = 0.7 },
+}
+local WRAP_SLIM = 0.5 -- the thick root stretches thin as it winds round
+local WRAP_OVERLAP = 0.7 -- shorter links on the tight bends, or their ends stick out
+local WRAP_CURL = 2.9 -- the hook closes up against the shell
 local HITSTOP_CRAWL = 0.12
 local HITSTOP_RAMP = 0.08
 
@@ -222,6 +234,9 @@ type Rig = {
 	predictedUntil: number,
 	strike: Strike?,
 	strikeBlend: number,
+	blocking: boolean,
+	wrap: number, -- 0..1: how far the block has closed
+	shudderAt: number,
 	recoverUntil: number, -- after a hit: heavy damping so the tendrils settle once, no rebound
 	auraUntil: number,
 	phase: number,
@@ -701,6 +716,9 @@ local function getRig(model: Model): Rig
 		predictedUntil = 0,
 		strike = nil,
 		strikeBlend = 0,
+		blocking = false,
+		wrap = 0,
+		shudderAt = -math.huge,
 		recoverUntil = 0,
 		auraUntil = 0,
 		phase = math.random() * 10,
@@ -843,6 +861,9 @@ local function writeTube(em: EditableMesh, tube: Tube, origin: Vector3, ripple: 
 	end
 end
 
+local wrapped = 0 -- how far the block of the tendril being drawn has closed
+local overlap = 1
+
 --- Fallback flesh: overlapping stretched ellipsoids read as one smooth, rounded
 --- cord (no flat cylinder caps or hard edges). thX/thY: width across / along `up`.
 local function segment(p: BasePart, a: Vector3, b: Vector3, thX: number, thY: number?, up: Vector3?, stretch: number?)
@@ -857,7 +878,7 @@ local function segment(p: BasePart, a: Vector3, b: Vector3, thX: number, thY: nu
 	local ty = thY or thX
 	-- 2.75x overlap keeps the waist between neighbours at ~94% of the radius,
 	-- so the cord reads as one smooth muscle instead of a string of beads
-	local size = Vector3.new(thX, ty, len * (stretch or 2.75) + math.max(thX, ty) * 0.3)
+	local size = Vector3.new(thX, ty, len * (stretch or 2.75) * overlap + math.max(thX, ty) * 0.3)
 	setSize(p, size)
 	table.insert(bulkParts, p)
 	local mid = (a + b) * 0.5
@@ -905,7 +926,7 @@ local youngOut, youngRipe, heaveT = 1, 1, 2
 --- Thickness of the flesh at t, against the finished tendril.
 local function girthAt(t: number): number
 	if not young then
-		return 1
+		return 1 - WRAP_SLIM * wrapped * (1 - smooth((t - 0.12) / 0.3))
 	end
 	-- it swells as it leaves the wound, then thickens from the root to the hook
 	local free = math.max(smooth(((t - hiddenT) * totalLen + 0.15) / 0.9), smooth((youngOut - 0.85) / 0.15))
@@ -1041,6 +1062,35 @@ local function advanceGrowth(rig: Rig, want: boolean, torso: BasePart, dt: numbe
 	end
 end
 
+--- Block: bend the target curve round the body. It turns about the body's axis, so
+--- on the way in and out the tendril swings round the body and never through it.
+local function wrapTargets(arm: Arm, root: BasePart, clock: number, x: number, shudderAt: number)
+	local def = WRAP[arm.side]
+	local s = if arm.side == "R" then 1 else -1
+	local cf = root.CFrame
+	local squeeze = Block.squeeze(clock, shudderAt)
+	local p1Y = cf:PointToObjectSpace(targets[1]).Y
+	for i = 2, NODES do
+		local t = (i - 1) / (NODES - 1)
+		t = t * (1.5 - 0.5 * t) -- the few links near the hook get less of the way round
+		local p = cf:PointToObjectSpace(targets[i])
+		-- 0 is straight behind, growing toward the front on the tendril's own side
+		local a = math.atan2(p.X * s, p.Z)
+		if a < -math.pi / 2 then
+			a += TAU
+		end
+		local r = math.sqrt(p.X * p.X + p.Z * p.Z)
+		local wrapR = def.radius * squeeze * (0.5 + 0.5 * smooth(t / 0.2)) * (1 - 0.1 * smooth((t - 0.75) / 0.25))
+		a += (0.2 + (def.turn - 0.2) * t - a) * x
+		r += (wrapR - r) * x
+		local level = def.from + (def.to - def.from) * t
+		level = p1Y + (level - p1Y) * smooth(t / 0.14) -- eased out of the wound
+		local y = p.Y + (level - p.Y) * x
+		targets[i] = cf * Vector3.new(math.sin(a) * r * s, y, math.cos(a) * r)
+		rest[i] = (targets[i] - targets[i - 1]).Magnitude
+	end
+end
+
 -- ------------------------------------------------------------------ update
 local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, clock: number, dt: number)
 	local s = if arm.side == "R" then 1 else -1
@@ -1129,6 +1179,12 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 			local off = Vector3.new(math.noise(nt, i * 0.37, 1.7), math.noise(nt, i * 0.37, 8.3), math.noise(nt, i * 0.37, 15.1))
 			targets[i] += off * (2 * (0.06 + 0.16 * t) * fade)
 		end
+	end
+
+	wrapped = smooth(rig.wrap)
+	overlap = 1 - (1 - WRAP_OVERLAP) * wrapped
+	if rig.wrap > 0 then
+		wrapTargets(arm, root, clock, smooth(rig.wrap), rig.shudderAt)
 	end
 
 	-- 2. verlet spring chain --------------------------------------------
@@ -1226,7 +1282,7 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 	local spinTarget = 0.45 + math.min(speed, 80) * 0.05 * sb
 	arm.spinRate += (spinTarget - arm.spinRate) * (1 - math.exp(-dt * 3))
 	arm.spin += dt * arm.spinRate * (if arm.side == "R" then 1 else -1)
-	local curlTarget = if windup then CLAW_CURL_OPEN else CLAW_CURL_IDLE + 0.12 * math.sin(clock * 1.6 + rig.phase)
+	local curlTarget = if windup then CLAW_CURL_OPEN elseif rig.blocking then WRAP_CURL else CLAW_CURL_IDLE + 0.12 * math.sin(clock * 1.6 + rig.phase)
 	arm.curl += (curlTarget - arm.curl) * (1 - math.exp(-dt * (if windup then 22 else 9)))
 
 	-- anticipation: the root bunches up in the wind-up, then stretches as it releases
@@ -1437,6 +1493,15 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 	-- roll the hook plane so it curls over the outside of the swing
 	local roll = (if arm.side == "R" then 0.35 else -0.35)
 	local hn = tipN * math.cos(roll) + tipB * math.sin(roll)
+	if rig.wrap > 0 then
+		-- tucked in: the hook turns toward the body
+		local inward = root.Position - tipP
+		inward -= tipT * inward:Dot(tipT)
+		if inward.Magnitude > 1e-3 then
+			hn = turnTo(hn, inward.Unit, smooth(rig.wrap), tipT)
+			hn = (hn - tipT * hn:Dot(tipT)).Unit
+		end
+	end
 	local hb = tipT:Cross(hn)
 	local clawLen = CLAW_LEN * (0.25 + 0.75 * gClaw) * thorn
 	local curl = arm.curl + 1.2 * (1 - gClaw)
@@ -1626,7 +1691,13 @@ local function step()
 				rig.strike = nil
 			end
 		end
-		local target = if rig.strike then 1 else 0
+		local held = rig.blocking and not strike
+		if held or rig.wrap > 0 then
+			local pace = if held then 1 / Block.CLOSE_TIME else -1 / (if strike then 0.1 else Block.OPEN_TIME)
+			rig.wrap = math.clamp(rig.wrap + pace * dt, 0, 1)
+			rig.recoverUntil = math.max(rig.recoverUntil, clock + 0.15) -- heavy damping: no rebound
+		end
+		local target = if rig.strike or held then 1 else 0
 		rig.strikeBlend += (target - rig.strikeBlend) * (1 - math.exp(-dt * (if target > 0 then 30 else 5)))
 		local want = alive and (rig.wantOut or clock < rig.predictedUntil)
 		if not root or not torso then
@@ -1687,6 +1758,7 @@ function Tendrils.setOut(model: Model, out: boolean)
 	local rig = getRig(model)
 	rig.wantOut = out
 	if not out then
+		rig.blocking = false
 		rig.predictedUntil = 0
 		rig.strike = nil
 	end
@@ -1699,7 +1771,28 @@ function Tendrils.hide(model: Model)
 		rig.wantOut = false
 		rig.predictedUntil = 0
 		rig.strike = nil
+		rig.blocking = false
 		rig.hurry = true
+	end
+end
+
+--- The held block (F): the tendrils close round the body and stay until it is dropped.
+function Tendrils.block(model: Model, on: boolean)
+	local rig = if on then getRig(model) else rigs[model]
+	if rig then
+		rig.blocking = on
+		if on then
+			rig.strike = nil
+			rig.shudderAt = -math.huge
+		end
+	end
+end
+
+--- A hit landed on the closed block.
+function Tendrils.shudder(model: Model)
+	local rig = rigs[model]
+	if rig then
+		rig.shudderAt = os.clock()
 	end
 end
 

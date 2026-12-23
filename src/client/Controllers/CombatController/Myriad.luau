@@ -63,6 +63,7 @@ local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Hollow"):WaitForChild("Combat")
 local Kits = require(Shared:WaitForChild("Kits"))
+local Block = require(ReplicatedStorage:WaitForChild("Hollow"):WaitForChild("Combat"):WaitForChild("Block"))
 local MarrowLash = require(Shared:WaitForChild("MarrowLash"))
 local Tendrils = require(script.Parent:WaitForChild("Tendrils"))
 
@@ -375,6 +376,8 @@ type Rig = {
 	wantOut: boolean,
 	predictedUntil: number,
 	strike: Strike?,
+	block: Strike?, -- the held shell: Carapace's wrap without an end until it is released
+	shudderAt: number,
 	lastYaw: number?,
 	phase: number,
 	wavePhase: number,
@@ -695,6 +698,8 @@ local function buildRig(model: Model): Rig
 		wantOut = false,
 		predictedUntil = 0,
 		strike = nil,
+		block = nil,
+		shudderAt = -math.huge,
 		lastYaw = nil,
 		phase = math.random() * 10,
 		wavePhase = 0,
@@ -816,10 +821,11 @@ end
 
 --- Carapace: wind the tail round the body from the wound, close enough to read as
 --- a shell. Each tail has its own direction, radius and height, so they weave
---- past each other. Fills strikeDirs and strikeLens like strikePose.
-local function wrapPose(def: TailDef, anchor: Vector3, links: number)
+--- past each other. Fills strikeDirs and strikeLens like strikePose. `squeeze`
+--- scales it round the body.
+local function wrapPose(def: TailDef, anchor: Vector3, links: number, squeeze: number)
 	local turn = if def.side == "L" then -1 else 1
-	local radius = if def.side == "R" then 2.3 elseif def.side == "L" then 3 else 2.7
+	local radius = squeeze * (if def.side == "R" then 2.3 elseif def.side == "L" then 3 else 2.7)
 	local low = if def.side then -0.9 else -1.9
 	local high = if def.side == "R" then 2.3 elseif def.side == "L" then 1.3 else -1.7
 	local from = anchor
@@ -1143,7 +1149,7 @@ local function updateTail(
 		if path then
 			strikePose(def, path, move, lt, from, links)
 		else
-			wrapPose(def, from, links)
+			wrapPose(def, from, links, if move.id == "Block" then Block.squeeze(clock, rig.shudderAt) else 1)
 		end
 	end
 	local swayW = clock * 1.1 + rig.phase + def.phase
@@ -1513,11 +1519,50 @@ function Myriad.init(folder: Folder, growCallback: GrowCallback)
 	end)
 end
 
+local function release(rig: Rig)
+	local held = rig.block
+	if held then
+		rig.block = nil
+		-- from here it opens like Carapace does at its end
+		local lt = os.clock() - held.start - held.frozenFor
+		held.move.settleAt = lt - RECOVER_HOLD
+		held.move.endAt = lt + RECOVER_STAGGER + RECOVER_TIME
+	end
+end
+
+--- The held block (F): the tails close round the body and stay until it is dropped.
+function Myriad.block(model: Model, on: boolean)
+	if not on then
+		local rig = rigs[model]
+		if rig then
+			release(rig)
+		end
+		return
+	end
+	local rig = getRig(model)
+	release(rig)
+	local move = table.clone(Kits.find("Carapace") :: MarrowLash.Move)
+	move.id = "Block"
+	move.settleAt, move.endAt = math.huge, math.huge
+	local held: Strike = { move = move, start = os.clock(), frozenFor = 0, freezeUntil = 0 }
+	rig.strike, rig.block = held, held
+	rig.shudderAt = -math.huge
+end
+
+--- A hit landed on the closed shell.
+function Myriad.shudder(model: Model)
+	local rig = rigs[model]
+	if rig then
+		rig.shudderAt = os.clock()
+	end
+end
+
 function Myriad.setOut(model: Model, out: boolean)
 	if out or rigs[model] then
 		local rig = getRig(model)
 		rig.wantOut = out
 		if not out then
+			release(rig)
 			rig.predictedUntil = 0
 			rig.strike = nil
 		end
@@ -1528,6 +1573,7 @@ end
 function Myriad.hide(model: Model)
 	local rig = rigs[model]
 	if rig then
+		release(rig)
 		rig.wantOut = false
 		rig.predictedUntil = 0
 		rig.strike = nil

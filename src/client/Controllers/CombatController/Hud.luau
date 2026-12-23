@@ -2,7 +2,8 @@
 --[[
 	Small ability HUD for Marrow Lash, bottom right: a slot per input (M1, E, and
 	R when the form has a guard) with key hints, four combo pips and a cooldown sweep. Its own ScreenGui so it does
-	not touch the foundation HUD.
+	not touch the foundation HUD. Above them: key hints for the draw and the block, and
+	a slim bar of guard strength while blocking or while it refills.
 ]]
 
 local Players = game:GetService("Players")
@@ -22,8 +23,11 @@ local nameLabel: TextLabel
 local slots: { [string]: Frame } = {}
 local keys: { [string]: TextLabel } = {}
 local cooldowns: { [string]: { shade: Frame, timer: TextLabel } } = {}
-local KEYS = { Lash = { "M1", "R2" }, Skewer = { "E", "Y" }, Guard = { "R", "L2" }, Draw = { "Q", "D-DN" } }
+local KEYS = { Lash = { "M1", "R2" }, Skewer = { "E", "Y" }, Guard = { "R", "L2" }, Draw = { "Q", "D-DN" }, Block = { "F", "L1" } }
 local drawHint: TextLabel
+local blockHint: { TextLabel } = {}
+local guardBar: Frame
+local guardFill: Frame
 
 local function corner(parent: Instance, r: number)
 	local c = Instance.new("UICorner")
@@ -137,6 +141,38 @@ function Hud.init()
 	drawHint.TextColor3 = Color3.fromRGB(236, 228, 216)
 	drawHint.Text = "DRAW KAGUNE"
 	drawHint.Parent = hint
+	-- the block's key, to the left of it, only while the kagune is out
+	local blockKey = hintKey:Clone()
+	blockKey.Name = "BlockKey"
+	blockKey.LayoutOrder = -2
+	keys.Block = blockKey
+	local blockLabel = drawHint:Clone()
+	blockLabel.Name = "BlockLabel"
+	blockLabel.LayoutOrder = -1
+	blockLabel.Text = "BLOCK"
+	blockHint = { blockKey, blockLabel }
+	for _, label in blockHint do
+		label.Visible = false
+		label.Parent = hint
+	end
+
+	guardBar = Instance.new("Frame")
+	guardBar.Name = "Guard"
+	guardBar.AnchorPoint = Vector2.new(1, 0)
+	guardBar.Position = UDim2.new(1, 0, 0, -36)
+	guardBar.Size = UDim2.fromOffset(158, 5)
+	guardBar.BackgroundColor3 = Color3.fromRGB(14, 12, 16)
+	guardBar.BackgroundTransparency = 0.25
+	guardBar.BorderSizePixel = 0
+	guardBar.Visible = false
+	guardBar.Parent = holder
+	corner(guardBar, 3)
+	guardFill = Instance.new("Frame")
+	guardFill.Name = "Fill"
+	guardFill.Size = UDim2.fromScale(1, 1)
+	guardFill.BorderSizePixel = 0
+	guardFill.Parent = guardBar
+	corner(guardFill, 3)
 
 	local row = Instance.new("Frame")
 	row.BackgroundTransparency = 1
@@ -227,6 +263,18 @@ end
 --- What the draw key does next.
 function Hud.setDrawn(out: boolean)
 	drawHint.Text = if out then "PUT AWAY" else "DRAW KAGUNE"
+	for _, label in blockHint do
+		label.Visible = out
+	end
+end
+
+--- Guard strength, 0..1. `broken`: it cannot be raised again yet.
+function Hud.setGuard(share: number, shown: boolean, broken: boolean)
+	guardBar.Visible = shown
+	if shown then
+		guardFill.Size = UDim2.fromScale(share, 1)
+		guardFill.BackgroundColor3 = if broken then Color3.fromRGB(96, 84, 88) else COLORS.glow
+	end
 end
 
 --- idx = last lash in the chain (0..4)
