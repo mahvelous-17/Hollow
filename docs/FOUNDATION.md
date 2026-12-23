@@ -92,7 +92,7 @@ There is no Rojo server running on the shared machine yet, so Studio is updated 
 - Every client animates all nearby R15 players from replicated velocity and the Dodge attributes, through `Combat.Poses.before`, so attack poses stack on top.
 - Everything is made by code: feet are placed first, then hips, chest, head and arms. Players keep their own avatar's body.
 - Standing still plays the swaying clip in `CharacterController.Idle`. Aaron picked it: leave it exactly as it is.
-- The run is the foot path in `STRIDES` (jog and sprint) plus the parts of `animate` weighted by `gallop`. The chest hangs on a spring, so it follows starts, stops and turns a moment late.
+- The jog and sprint are keyframed in Blender by `blender/run_anim.py`, which saves `blender/out/hollow_run.blend` and bakes 40 frames a stride into `CharacterController.Strides`. Change the keys there and run it again, or edit the .blend by hand and run it with `-- --bake`. `Locomotion` mixes jog and sprint by speed, keeps the feet on the ground and adds lean. The chest hangs on a spring, so it follows starts, stops and turns a moment late.
 - Each landing calls `footfall`: a step sound, dust when sprinting, and `Locomotion.onStep(weight, side)`, which drives `CameraController.footfall`. The stock `Running` loop is muted.
 
 ## Not done yet (next steps)
