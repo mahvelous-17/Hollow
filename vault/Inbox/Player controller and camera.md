@@ -23,9 +23,6 @@ Top: sprint from the side. Middle: sprint from behind. Bottom: jog.
 
 Aaron wants animations made in Blender. The jog and sprint now are: 11 foot poses and 10 arm poses a stride, 40 baked frames, on a rig of the classic avatar body (`blender/run_anim.py`, `blender/out/hollow_run.blend`).
 
-![[82_run_frames.jpg]]
-*Sprinting, left to right: from behind on top, from the side below.*
-
 ## Controls
 | Key | Action |
 | --- | --- |
