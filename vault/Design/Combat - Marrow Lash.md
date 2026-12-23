@@ -527,3 +527,38 @@ Feedback: the body ("stem") looked too round.
 ![[kagune_myriad_v8_front.jpg]]
 ![[kagune_myriad_v8_night.jpg]]
 ![[kagune_myriad_v8_combo.jpg]]
+
+### Myriad v9: motion without springs, slimmer body (Dec 23)
+
+![[kagune_myriad_v9_gameplay.jpg]]
+![[kagune_myriad_v9_front.jpg]]
+
+The tails used to be a Verlet spring chain. It bounced for four reasons: the tails were longer than the curve they were pulled toward, the 36 degree bend limit was always active and popped, idle damping was loose, and plate roll lagged behind turns. More damping alone left them stuck off their rest pose, so the solver was replaced.
+
+- **Pose, not physics:** each link stores a direction relative to the body. The idle coil is authored as directions (`rest` in `TAIL_DEFS`, at most 32 degrees per joint), so segments keep their length at rest.
+- **Turning:** each link trails the body's heading through a critically damped filter, slower toward the spear (`TURN_RATE_ROOT`, `TURN_RATE_TIP`, `TURN_LAG_MAX`). Raise the rates or lower the cap for less drag.
+- **Attacks:** the tip follows the strike path exactly to contact, carries through, holds, then eases back once (`RECOVER_HOLD`, `RECOVER_TIME`). Hit timing and damage did not change.
+- **Roll:** plate backs face the outside of the coil and are carried with their link, so they don't flip.
+- **Size:** body widths went from 2.6 / 2.2 / 2.1 to 2.0 / 1.7 / 1.65. `blade`, `spike` and `spear` are now separate sizes, so slimming the body doesn't shrink them.
+
+Simulated at 30, 60 and 144 fps: no overshoot or rebound after turns, any M1, the combo or Skewer. Turns settle in about 0.35 s.
+
+### Myriad size for PvP (Dec 23)
+
+![[kagune_myriad_size_before_after.jpg]]
+![[kagune_myriad_size_night.jpg]]
+
+The full-size kagune covered the player and whoever they were fighting. `KAGUNE_SIZE` at the top of `Myriad.luau` now scales the whole thing: 1 is the old size, 0.72 is current. It is visual only, and strikes never shrink below the reach of the hitbox. The resting coil also changed: the main tail sweeps out to the right instead of rising behind the head, because the over-the-shoulder camera looks straight through that spot.
+
+### Third tail joins the M1s (Dec 23)
+
+![[kagune_myriad_third_tail.jpg]]
+
+The third tail used to sit in its coil while the other two attacked. It now has its own path for each hit of the chain (`LOW_PATHS` in `Myriad.luau`), on the same beats as the other two:
+
+1. low sweep at shin height, left to right
+2. the same sweep back, right to left
+3. swings out to the left, then stabs in through the cross slash
+4. swings out low left, then hooks up from below as the other two slam down
+
+It stays low so it does not cover the opponent. Hits 3 and 4 wind up on the left because the right side is hidden behind the main tail from the player's camera. The paths are visual only: damage, timing and hitboxes are unchanged. Skewer still leaves the third tail in its coil.

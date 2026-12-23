@@ -22,12 +22,20 @@
 	ReplicatedStorage.Hollow.Combat.MyriadKit; if that folder is missing the
 	same meshes load as FileMesh parts with the colour map only.
 
-	Motion: each tail is a follow-the-leader Verlet chain. The spear tip is
-	driven to its target (idle pose, or the move's R / L strike path, shared with
-	the Marrow tendrils), the body is softly pulled toward the tail's coil curve
-	and kept at constant segment spacing, and the body carries every chain so
-	walking adds no lag. The blades ripple in a slow head-to-root wave; every
-	rate is eased and nothing in the idle is random, so it never twitches.
+	Motion: nothing here is a spring that can ring. A tail is a chain of fixed
+	length links, and each link only stores which way it points relative to the
+	body. A pose (the idle coil, or the move's R / L strike path shared with the
+	Marrow tendrils) gives the directions, and the chain is laid out from the
+	wound, so segments never stretch or buckle at rest. Weight comes from:
+	  * turning: every link trails the body's heading through a critically damped
+	    filter, slower toward the spear, so a turn drags the tail round once and
+	    it stops without swinging past;
+	  * attacks: the tip rides the strike path exactly (contact stays on the hit
+	    frame), carries through a little, holds, then each link eases back to the
+	    coil once, root first and spear last.
+	Each plate's back is carried along with its link and lines up with the coil's
+	bend, so the tail curls over its back or belly and never rolls or flips.
+	The idle sway is a slow travelling wave; nothing in it is random.
 
 	Rendering: anchored parts (kit MeshParts plus sphere-mesh glow parts) placed
 	with one Workspace:BulkMoveTo per frame; sizes change only while growing.
@@ -49,24 +57,34 @@ local Myriad = {}
 type Side = "R" | "L"
 
 -- ------------------------------------------------------------------ tuning
+-- Overall size of the whole kagune: 1 is the large build, smaller keeps the
+-- screen clear in fights. Visual only; hit range, damage and timing never change.
+local KAGUNE_SIZE = 0.72
 local GROW_TIME = 0.5
 local STRIKE_GROW_TIME = 0.16
 local RETRACT_TIME = 0.45
-local STRIKE_SCALE = 1.4
--- most a tail may turn at one joint: past this the gap on the outside of the
--- bend opens wide and the flesh core shows as a tube instead of a narrow line
-local MAX_BEND = math.rad(36)
-local COS_BEND, SIN_BEND = math.cos(MAX_BEND), math.sin(MAX_BEND)
+-- strikes shrink with the kagune, but always still reach the end of the hitbox
+local STRIKE_SCALE = math.max(1.4 * KAGUNE_SIZE, 1)
+
+-- turning: how fast each link catches up with the body's heading (rad/s of a
+-- critically damped filter) at the root and at the spear, and the most it trails
+local TURN_RATE_ROOT, TURN_RATE_TIP = 34, 15
+local TURN_LAG_MAX = math.rad(42)
+
+-- attacks
+local STRIKE_BLEND = 0.1 -- seconds from the current pose onto the strike path
+local CARRY_THROUGH = 0.06 -- seconds of path the tip still travels after contact, slowing to a stop
+local WHIP_DELAY = 0.03 -- the middle of the tail trails the tip by this much
+local RECOVER_HOLD, RECOVER_HOLD_HEAVY = 0.09, 0.2 -- from contact to the start of the return
+local RECOVER_TIME, RECOVER_TIME_HEAVY = 0.5, 0.65 -- the return itself, per link
+local RECOVER_STAGGER = 0.1 -- the spear starts back this much later than the root
+local ROLL_RATE = 14 -- how fast a plate's back settles to its aligned direction
 
 -- blade ripple: a slow retrograde wave, one master phase per rig
 local WAVE_LAG = 0.07
 
--- after each M1 the tails hold, then ease back to rest once (no rebound)
-local RECOVER_TIME = 0.45
-local RECOVER_DAMP = 0.5
-local RECOVER_HOLD = 0.07 -- seconds the tail holds on contact before easing back
-local WAVE_HZ_IDLE, WAVE_HZ_STRIKE = 0.45, 2.4
-local WAVE_AMP_IDLE, WAVE_AMP_STRIKE = 0.1, 0.22
+local WAVE_HZ_IDLE, WAVE_HZ_STRIKE = 0.45, 0.8
+local WAVE_AMP_IDLE, WAVE_AMP_STRIKE = 0.1, 0.06
 
 -- glowing blood in every seam (the armour colours are baked into the kit maps)
 local SEAM = Color3.fromRGB(235, 28, 44)
@@ -121,71 +139,174 @@ local KIT: { [string]: KitDef } = {
 
 --[[ Tail layouts. Offsets:
 	anchor: in LowerTorso space (x right, y up, z back)
-	c1, c2: Bezier controls relative to the anchor in the torso basis
-	        (right, up, back), scaled by growth
-	rest:   idle spear-tip position in HumanoidRootPart space (-z is forward)
-	side:   which strike path of a move this tail follows (nil = never strikes)
+	c1, c2: Bezier controls of the strike curve, relative to the anchor in
+	        HumanoidRootPart space (-z is forward)
+	rest:   the idle coil: the direction of each link from the wound to the
+	        spear, in HumanoidRootPart space. Neighbours turn by at most 32
+	        degrees, so the gaps between plates stay narrow
+	side:   which strike path of a move this tail follows (nil = its own `paths`)
+	paths:  strike paths of a tail that has no side, by move id
 	seed:   "arch" plates face the outside of a rearing arch, "up" for tails
 	        that coil around the body
 ]]
 type TailDef = {
 	segs: number,
 	spacing: number,
-	width: number,
+	width: number, -- body width at its widest
+	blade: number, -- blade, spike and spear sizes are their own, so slimming
+	spike: number, -- the body never shrinks the sharp parts
+	spear: Vector3, -- width, length, height
 	anchor: Vector3,
 	c1: Vector3,
 	c2: Vector3,
-	rest: Vector3,
+	rest: { Vector3 },
 	side: Side?,
+	paths: { [string]: { MarrowLash.Waypoint } }?,
 	seed: "arch" | "up",
-	sway: Vector3, -- idle sway amplitude of the tip (right, up, forward)
+	sway: Vector3, -- idle sway of the links (right, up, back), in radians
 	phase: number,
 }
 
+local function at(t: number, x: number, y: number, z: number): MarrowLash.Waypoint
+	return { t = t, pos = Vector3.new(x, y, z) }
+end
+
+-- The third tail's part in the M1 chain, on the same beats as the other two
+-- (contact on each move's hitAt). It works below them, at shin height, so it
+-- adds to every hit without crossing the player's view.
+local LOW_PATHS: { [string]: { MarrowLash.Waypoint } } = {
+	-- cuts the legs left to right, against the right tail's sweep
+	Lash1 = {
+		at(0.00, -2.5, -1.6, -4.5),
+		at(0.10, -6.5, -1.2, -2.5),
+		at(0.15, -5.0, -1.8, -7.5),
+		at(0.19, 0.0, -1.7, -10.0),
+		at(0.25, 6.5, -1.5, -6.5),
+		at(0.46, 5.0, -1.5, -4.0),
+	},
+	-- and back again, against the left tail's sweep
+	Lash2 = {
+		at(0.00, 5.0, -1.5, -5.0),
+		at(0.10, 7.5, -1.2, -2.0),
+		at(0.15, 5.5, -1.8, -7.5),
+		at(0.19, 0.0, -1.7, -10.0),
+		at(0.25, -6.5, -1.5, -6.5),
+		at(0.46, -5.0, -1.5, -4.0),
+	},
+	-- swings out to the open left side and stabs in through the cross slash,
+	-- so the player sees it past their own body
+	Lash3 = {
+		at(0.00, -4.0, -1.5, -4.0),
+		at(0.11, -7.0, -1.2, -1.5),
+		at(0.16, -6.0, -1.0, -6.5),
+		at(0.20, -2.5, -0.4, -10.5),
+		at(0.27, -1.5, -0.2, -11.0),
+		at(0.50, -3.5, -1.5, -5.5),
+	},
+	-- hooks up from the low left as the other two slam down, like a jaw closing
+	Lash4 = {
+		at(0.00, -3.5, -1.5, -5.0),
+		at(0.20, -7.5, -1.6, -1.0),
+		at(0.28, -7.0, -1.8, -5.5),
+		at(0.34, -4.0, -1.6, -9.5),
+		at(0.38, -2.5, -0.4, -10.5),
+		at(0.44, -2.0, 1.4, -9.5),
+		at(0.80, -4.0, -1.5, -5.0),
+	},
+}
+
 local TAIL_DEFS: { TailDef } = {
-	{ -- main tail: arches high over the right shoulder and comes down in
-		-- front, the spearhead pointing at the ground beside the right knee
+	{ -- main tail: sweeps out to the right, clear of the over-the-shoulder
+		-- view, then arches up and forward with the spearhead coming down
 		segs = 7,
 		spacing = 2.1,
-		width = 2.6,
+		width = 2.0,
+		blade = 2.0,
+		spike = 1.4,
+		spear = Vector3.new(2.45, 3.05, 2.45),
 		anchor = Vector3.new(0.28, 0.15, 0.25),
-		c1 = Vector3.new(1.2, 5.0, 4.2),
-		c2 = Vector3.new(5.8, 8.8, -1.0),
-		rest = Vector3.new(5.0, 2.4, -5.0),
+		c1 = Vector3.new(3.8, 1.8, 3.8),
+		c2 = Vector3.new(8.2, 6.2, -1.0),
+		rest = {
+			Vector3.new(0.817, 0.087, 0.570),
+			Vector3.new(0.915, 0.289, 0.281),
+			Vector3.new(0.886, 0.462, -0.045),
+			Vector3.new(0.718, 0.580, -0.383),
+			Vector3.new(0.439, 0.572, -0.693),
+			Vector3.new(0.119, 0.388, -0.914),
+			Vector3.new(-0.164, 0.067, -0.984),
+			Vector3.new(-0.387, -0.298, -0.873),
+		},
 		side = "R",
 		seed = "arch",
-		sway = Vector3.new(0.35, 0.25, 0.3),
+		sway = Vector3.new(0.05, 0.035, 0.045),
 		phase = 0,
 	},
-	{ -- second tail: sweeps out round the left side and curls up past the
-		-- head, spear pointing at the sky
+	{ -- second tail: sweeps out round the left side and curls up and
+		-- forward, spear raised
 		segs = 7,
 		spacing = 1.85,
-		width = 2.2,
+		width = 1.7,
+		blade = 1.7,
+		spike = 1.2,
+		spear = Vector3.new(2.05, 2.6, 2.05),
 		anchor = Vector3.new(-0.28, 0.15, 0.25),
 		c1 = Vector3.new(-3.6, 0.5, 3.4),
 		c2 = Vector3.new(-6.8, 4.2, -3.2),
-		rest = Vector3.new(-3.8, 7.2, -1.6),
+		rest = {
+			Vector3.new(-0.934, -0.157, 0.321),
+			Vector3.new(-0.970, 0.215, 0.116),
+			Vector3.new(-0.835, 0.540, -0.100),
+			Vector3.new(-0.571, 0.763, -0.304),
+			Vector3.new(-0.260, 0.838, -0.480),
+			Vector3.new(0.013, 0.779, -0.627),
+			Vector3.new(0.219, 0.634, -0.742),
+			Vector3.new(0.379, 0.440, -0.814),
+		},
 		side = "L",
 		seed = "up",
-		sway = Vector3.new(0.3, 0.3, 0.25),
+		sway = Vector3.new(0.05, 0.045, 0.04),
 		phase = 2.1,
 	},
 	{ -- third tail: a low loop round the right leg that crosses in front of
 		-- the shins, spear pointing left
 		segs = 7,
 		spacing = 1.95,
-		width = 2.1,
+		width = 1.65,
+		blade = 1.65,
+		spike = 1.15,
+		spear = Vector3.new(2.0, 2.5, 2.0),
 		anchor = Vector3.new(0, -0.1, 0.3),
 		c1 = Vector3.new(3.4, -1.6, 3.4),
 		c2 = Vector3.new(6.0, -2.4, -5.0),
-		rest = Vector3.new(-3.2, -1.6, -5.6),
+		rest = {
+			Vector3.new(0.931, -0.173, 0.322),
+			Vector3.new(0.954, -0.205, -0.217),
+			Vector3.new(0.686, -0.196, -0.700),
+			Vector3.new(0.203, -0.139, -0.969),
+			Vector3.new(-0.340, -0.056, -0.939),
+			Vector3.new(-0.775, 0.005, -0.631),
+			Vector3.new(-0.987, 0.047, -0.154),
+			Vector3.new(-0.928, 0.096, 0.359),
+		},
 		side = nil,
+		paths = LOW_PATHS,
 		seed = "up",
-		sway = Vector3.new(0.3, 0.1, 0.25),
+		sway = Vector3.new(0.045, 0.015, 0.04),
 		phase = 4.4,
 	},
 }
+
+-- the layouts above are drawn at size 1
+for _, def in TAIL_DEFS do
+	def.spacing *= KAGUNE_SIZE
+	def.width *= KAGUNE_SIZE
+	def.blade *= KAGUNE_SIZE
+	def.spike *= KAGUNE_SIZE
+	def.spear *= KAGUNE_SIZE
+	def.c1 *= KAGUNE_SIZE
+	def.c2 *= KAGUNE_SIZE
+end
 
 -- ------------------------------------------------------------------ types
 type Seg = {
@@ -210,21 +331,24 @@ type Tail = {
 	coreNight: boolean?,
 	wound: BasePart,
 	pos: { Vector3 },
-	rpos: { Vector3 }, -- solved chain with the bend limit applied (drawn, never simulated)
-	prev: { Vector3 },
 	dorsal: { Vector3 },
-	targets: { Vector3 },
 	tangents: { Vector3 },
-	lastAnchor: Vector3?,
-	-- tip hand-off blend (same idea as the tendrils)
-	path: { MarrowLash.Waypoint }?,
-	pathSet: boolean,
-	fromTip: Vector3,
-	blendAt: number,
-	blendDur: number,
-	lastTipLocal: Vector3?,
+	-- the pose, in HumanoidRootPart space before the turning lag: link i runs
+	-- from node i to node i + 1; backs and lines belong to nodes
+	dirs: { Vector3 },
+	lens: { number },
+	lines: { Vector3 },
+	backs: { Vector3 },
+	restLines: { Vector3 },
+	restBacks: { Vector3 },
+	-- the strike being played or recovered from, and the pose it started in
+	strike: Strike?,
+	fromDirs: { Vector3 },
+	fromLens: { number },
+	-- heading lag of each link (radians behind the body) and its world yaw speed
+	lag: { number },
+	lagVel: { number },
 	tipPos: Vector3,
-	coil: number,
 }
 
 type Rig = {
@@ -233,13 +357,11 @@ type Rig = {
 	tails: { Tail },
 	light: PointLight,
 	live: boolean,
-	snapDorsal: boolean,
 	grow: number,
 	wantOut: boolean,
 	predictedUntil: number,
 	strike: Strike?,
-	strikeBlend: number,
-	recoverUntil: number, -- after a hit: heavy damping so the tails settle once, no rebound
+	lastYaw: number?,
 	phase: number,
 	wavePhase: number,
 	waveHz: number,
@@ -450,6 +572,34 @@ local function transport(v: Vector3, a: Vector3, b: Vector3): Vector3
 	return v * c + k:Cross(v) * s + k * k:Dot(v) * (1 - c)
 end
 
+--- Unit direction part-way from a to b along the shortest arc. Nearly opposite
+--- directions go over the top, so the path is always defined.
+local function turnTo(a: Vector3, b: Vector3, x: number): Vector3
+	if x <= 0 then
+		return a
+	elseif x >= 1 then
+		return b
+	end
+	local c = a:Dot(b)
+	if c > 0.9999 then
+		return b
+	end
+	if c < -0.98 then
+		local side = Vector3.yAxis - a * a.Y
+		side = if side.Magnitude > 0.05 then side.Unit else Vector3.xAxis
+		local mid = (side - b * side:Dot(b)).Unit
+		return if x < 0.5 then turnTo(a, mid, x * 2) else turnTo(mid, b, x * 2 - 1)
+	end
+	local ang = math.acos(c)
+	return ((a * math.sin((1 - x) * ang) + b * math.sin(x * ang)) / math.sin(ang)).Unit
+end
+
+--- n with its part along t removed, or `fallback` when nothing is left.
+local function square(n: Vector3, t: Vector3, fallback: Vector3): Vector3
+	local p = n - t * n:Dot(t)
+	return if p.Magnitude > 1e-3 then p.Unit else fallback
+end
+
 local function bezier(p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3, t: number): Vector3
 	local s = 1 - t
 	return s * s * s * p0 + 3 * s * s * t * p1 + 3 * s * t * t * p2 + t * t * t * p3
@@ -458,7 +608,47 @@ end
 --- Barrel width along the tail (u: 0 = root, 1 = spear): narrow where it leaves
 --- the wound, heaviest through the first third, tapering toward the spear.
 local function widthAt(u: number): number
-	return 0.72 + 0.28 * smooth(u / 0.3) - 0.06 * smooth((u - 0.8) / 0.2)
+	return 0.76 + 0.24 * smooth(u / 0.35) - 0.16 * smooth((u - 0.5) / 0.5)
+end
+
+--- Blade and spike size along the tail: smaller at the wound, full by a third.
+local function bladeAt(u: number): number
+	return 0.8 + 0.2 * smooth(u / 0.3) - 0.08 * smooth((u - 0.6) / 0.4)
+end
+
+--- Direction of the tail at each node: halfway between the links either side.
+local function nodeLines(dirs: { Vector3 }, out: { Vector3 })
+	local links = #dirs
+	for i = 1, links + 1 do
+		local sum = dirs[math.max(i - 1, 1)] + dirs[math.min(i, links)]
+		out[i] = if sum.Magnitude > 1e-3 then sum.Unit else dirs[math.min(i, links)]
+	end
+end
+
+--- Which way each plate's back faces in the idle coil: the outside of the bend,
+--- so the coil curls over the back like a real centipede. Where a coil has no
+--- clear bend the back carries over from its neighbour, so it never flips.
+local function restFrames(def: TailDef): ({ Vector3 }, { Vector3 })
+	local links = #def.rest
+	local dirs = table.create(links, Vector3.zero)
+	for i, d in def.rest do
+		dirs[i] = d.Unit
+	end
+	local lines: { Vector3 } = {}
+	nodeLines(dirs, lines)
+	local seed = if def.seed == "arch" then Vector3.xAxis:Cross(lines[1]) else Vector3.yAxis
+	local back = square(seed, lines[1], Vector3.zAxis)
+	local backs: { Vector3 } = {}
+	for i = 2, links do
+		-- 0.1 (about a 6 degree bend) already outweighs the neighbour's back
+		local outside = (dirs[i - 1] - dirs[i]) * 10
+		local carried = if i == 2 then Vector3.zero else transport(back, lines[i - 1], lines[i])
+		back = square(outside + carried * 0.6, lines[i], back)
+		backs[i] = back
+	end
+	backs[1] = transport(backs[2], lines[2], lines[1])
+	backs[links + 1] = transport(backs[links], lines[links], lines[links + 1])
+	return lines, backs
 end
 
 -- ------------------------------------------------------------------ build
@@ -491,6 +681,7 @@ local function buildTail(def: TailDef, index: number, folder: Model): Tail
 			shells[k] = sh
 		end
 	end
+	local restLines, restBacks = restFrames(def)
 	return {
 		def = def,
 		nodes = nodes,
@@ -502,20 +693,20 @@ local function buildTail(def: TailDef, index: number, folder: Model): Tail
 		coreNight = nil,
 		wound = glow("Wound" .. index, SEAM, folder),
 		pos = table.create(nodes, Vector3.zero),
-		rpos = table.create(nodes, Vector3.zero),
-		prev = table.create(nodes, Vector3.zero),
 		dorsal = table.create(nodes, Vector3.yAxis),
-		targets = table.create(nodes, Vector3.zero),
 		tangents = table.create(nodes, Vector3.zAxis),
-		lastAnchor = nil,
-		path = nil,
-		pathSet = false,
-		fromTip = Vector3.zero,
-		blendAt = -math.huge,
-		blendDur = 1,
-		lastTipLocal = nil,
+		dirs = table.clone(def.rest),
+		lens = table.create(nodes - 1, def.spacing),
+		lines = table.clone(restLines),
+		backs = table.clone(restBacks),
+		restLines = restLines,
+		restBacks = restBacks,
+		strike = nil,
+		fromDirs = table.clone(def.rest),
+		fromLens = table.create(nodes - 1, def.spacing),
+		lag = table.create(nodes - 1, 0),
+		lagVel = table.create(nodes - 1, 0),
 		tipPos = Vector3.zero,
-		coil = 0,
 	}
 end
 
@@ -542,13 +733,11 @@ local function buildRig(model: Model): Rig
 		tails = tails,
 		light = light,
 		live = false,
-		snapDorsal = true,
 		grow = 0,
 		wantOut = false,
 		predictedUntil = 0,
 		strike = nil,
-		strikeBlend = 0,
-		recoverUntil = 0,
+		lastYaw = nil,
 		phase = math.random() * 10,
 		wavePhase = 0,
 		waveHz = WAVE_HZ_IDLE,
@@ -571,7 +760,80 @@ local function getRig(model: Model): Rig
 end
 
 -- ------------------------------------------------------------------ per frame
-local dtRatio = 1
+local CURVE_STEPS = 24
+local CORNER_PASSES = 4
+local curvePts: { Vector3 } = table.create(CURVE_STEPS + 1, Vector3.zero)
+local curveAt: { number } = table.create(CURVE_STEPS + 1, 0)
+local strikeDirs: { Vector3 } = {}
+local strikeLens: { number } = {}
+
+--- Time along the strike path: real time up to contact, then slowing to a stop
+--- CARRY_THROUGH further on, so the tip follows through instead of freezing.
+local function pathTime(move: MarrowLash.Move, lt: number): number
+	local past = lt - move.hitAt
+	return if past <= 0 then lt else move.hitAt + CARRY_THROUGH * (1 - math.exp(-past / CARRY_THROUGH))
+end
+
+--- Lay the tail along its strike curve at time lt: fills strikeDirs with evenly
+--- spaced links ending on the path, and strikeLens with their lengths.
+local function strikePose(def: TailDef, path: { MarrowLash.Waypoint }, move: MarrowLash.Move, lt: number, anchor: Vector3, links: number)
+	-- the paths were drawn for the shorter tendrils: scale them out so the
+	-- long tails wind up clear of the body instead of folding over it
+	local tip = Tendrils.samplePath(path, pathTime(move, lt)) * STRIKE_SCALE
+	local late = Tendrils.samplePath(path, pathTime(move, lt - WHIP_DELAY)) * STRIKE_SCALE
+	local fullLen = def.spacing * links
+	local lunge = smooth(((tip - anchor).Magnitude - fullLen * 0.6) / (fullLen * 0.6))
+	local c1 = anchor + def.c1
+	-- wound up behind the back: swing the bow of the curve back with the tip, so
+	-- the tail draws a loop rather than doubling over itself
+	local behind = math.max(tip.Z - anchor.Z, 0)
+	local c2 = (anchor + def.c2 + Vector3.new(0, behind * 0.3, behind * 1.3)):Lerp(anchor:Lerp(late, 0.66) + Vector3.yAxis, lunge)
+	curvePts[1] = anchor
+	local total = 0
+	for k = 1, CURVE_STEPS do
+		local p = bezier(anchor, c1, c2, tip, k / CURVE_STEPS)
+		total += (p - curvePts[k]).Magnitude
+		curvePts[k + 1] = p
+		curveAt[k + 1] = total
+	end
+	local seg = 1
+	local from = anchor
+	for i = 1, links do
+		local want = total * i / links
+		while seg < CURVE_STEPS and curveAt[seg + 1] < want do
+			seg += 1
+		end
+		local span = curveAt[seg + 1] - curveAt[seg]
+		local at = curvePts[seg]:Lerp(curvePts[seg + 1], if span > 1e-5 then math.min((want - curveAt[seg]) / span, 1) else 1)
+		strikeDirs[i] = at - from
+		from = at
+	end
+	-- round off tight corners: each link shares with its neighbours, which
+	-- leaves the sum (and so the tip's place on the path) untouched
+	for _ = 1, CORNER_PASSES do
+		local prev = strikeDirs[1]
+		for i = 1, links do
+			local d = strikeDirs[i]
+			local after = strikeDirs[math.min(i + 1, links)]
+			strikeDirs[i] = d + (prev - d + after - d) * 0.3
+			prev = d
+		end
+	end
+	for i = 1, links do
+		local d = strikeDirs[i]
+		local len = d.Magnitude
+		strikeLens[i] = math.max(len, def.spacing * 0.6)
+		strikeDirs[i] = if len > 1e-3 then d / len else def.rest[i]
+	end
+end
+
+--- The strike path this tail follows in a move, if it takes part.
+local function pathFor(def: TailDef, move: MarrowLash.Move): { MarrowLash.Waypoint }?
+	if def.side then
+		return move.tendrils[def.side]
+	end
+	return if def.paths then def.paths[move.id] else nil
+end
 
 local function updateTail(
 	rig: Rig,
@@ -580,201 +842,121 @@ local function updateTail(
 	lower: BasePart,
 	tcf: CFrame,
 	clock: number,
-	dt: number
+	dt: number,
+	turned: number
 )
 	local def = tail.def
 	local nodes = tail.nodes
+	local links = nodes - 1
 	local g = smooth(rig.grow)
-	local back = -tcf.LookVector
-	local up = tcf.UpVector
-	local right = tcf.RightVector
-
-	-- 1. tip target: this tail's strike path, or its idle pose -----------------
-	local strike = rig.strike
-	local path = if strike and def.side then strike.move.tendrils[def.side] else nil
-	local tsb = if path then rig.strikeBlend else rig.strikeBlend * 0.3 -- idle tails still bristle
-	local windup = false
-	local tipLocal: Vector3
-	local w = clock * 0.62 + rig.phase + def.phase
-	local s = def.sway
-	local idleTip = def.rest + Vector3.new(math.sin(w * 1.9) * s.X, math.sin(w * 1.3 + 0.7) * s.Y, math.cos(w * 1.1) * s.Z)
-	if strike and path then
-		local lt = clock - strike.start - strike.frozenFor
-		-- the paths were drawn for the shorter tendrils: scale them out so the
-		-- long tails wind up clear of the body instead of folding over it
-		tipLocal = Tendrils.samplePath(path, lt) * STRIKE_SCALE
-		windup = lt < strike.move.hitAt + 0.04
-		-- recovery: after a short hold on contact the tail eases straight to its
-		-- own rest pose in one move, instead of whipping back along the path and
-		-- then travelling again to the rest pose (which read as a bounce)
-		local mv = strike.move
-		local holdEnd = mv.hitAt + RECOVER_HOLD
-		local rt = math.clamp((lt - holdEnd) / math.max(mv.endAt - holdEnd, 0.05), 0, 1)
-		if rt > 0 then
-			tipLocal = tipLocal:Lerp(idleTip, smooth(rt))
-			rig.recoverUntil = math.max(rig.recoverUntil, clock + RECOVER_TIME)
-		end
-	else
-		tipLocal = idleTip
-	end
-	if not tail.pathSet or tail.path ~= path then
-		tail.pathSet = true
-		tail.path = path
-		local last = tail.lastTipLocal
-		if last then
-			tail.fromTip = last
-			tail.blendAt = clock
-			tail.blendDur = if path then 0.1 else RECOVER_TIME
-		end
-	end
-	local bt = (clock - tail.blendAt) / tail.blendDur
-	if bt < 1 then
-		tipLocal = tail.fromTip:Lerp(tipLocal, smooth(bt))
-	end
-	tail.lastTipLocal = tipLocal
-
 	local anchor = (lower.CFrame * CFrame.new(def.anchor)).Position
-	local headTarget = anchor:Lerp(root.CFrame:PointToWorldSpace(tipLocal), g)
+	local dirs, lens = tail.dirs, tail.lens
 
-	-- 2. coil curve the body is softly pulled toward ---------------------------
-	local reach = (headTarget - anchor).Magnitude
-	local c1 = anchor + (right * def.c1.X + up * def.c1.Y + back * def.c1.Z) * g
-	local c2 = anchor + (right * def.c2.X + up * def.c2.Y + back * def.c2.Z) * g
-	local fullLen = def.spacing * (nodes - 1)
-	local lunge = math.clamp((reach - fullLen * 0.7) / (fullLen * 0.5), 0, 1)
-	c2 = c2:Lerp(anchor:Lerp(headTarget, 0.66) + up * 1.0 * g, lunge)
-	local swayW = clock * 1.6 + rig.phase + def.phase
-	local targets = tail.targets
+	-- 1. a new strike for this tail starts from whatever pose it is in ----------
+	local current = rig.strike
+	if current and current ~= tail.strike and pathFor(def, current.move) then
+		tail.strike = current
+		for i = 1, links do
+			tail.fromDirs[i] = dirs[i]
+			tail.fromLens[i] = lens[i]
+		end
+	end
+
+	-- 2. pose: each link's direction and length in root space -------------------
+	local strike = tail.strike
+	local lt, blendIn = 0, 0
+	local hold, recover = RECOVER_HOLD, RECOVER_TIME
+	local path = if strike then pathFor(def, strike.move) else nil
+	if strike and path then
+		local move = strike.move
+		lt = clock - strike.start - strike.frozenFor
+		blendIn = smooth(lt / STRIKE_BLEND)
+		if move.heavy then
+			hold, recover = RECOVER_HOLD_HEAVY, RECOVER_TIME_HEAVY
+		end
+		strikePose(def, path, move, lt, root.CFrame:PointToObjectSpace(anchor), links)
+	end
+	local swayW = clock * 1.1 + rig.phase + def.phase
+	local striking = 0 -- how much of the tail's middle belongs to the strike
+	for i = 1, links do
+		local u = i / links
+		local sway = def.sway * u
+		local dir = (
+			def.rest[i]
+			+ Vector3.new(
+				math.sin(swayW - u * 2.4) * sway.X,
+				math.sin(swayW * 0.77 - u * 2.1 + 0.7) * sway.Y,
+				math.cos(swayW * 0.63 - u * 2.2) * sway.Z
+			)
+		).Unit
+		local len = def.spacing
+		if strike then
+			local back = smooth((lt - strike.move.hitAt - hold - RECOVER_STAGGER * u) / recover)
+			dir = turnTo(turnTo(tail.fromDirs[i], strikeDirs[i], blendIn), dir, back)
+			local fromLen = tail.fromLens[i]
+			local out = fromLen + (strikeLens[i] - fromLen) * blendIn
+			len = out + (def.spacing - out) * back
+			if i == links // 2 then
+				striking = blendIn * (1 - back)
+			end
+			if i == links and back >= 1 then
+				tail.strike = nil
+			end
+		end
+		dirs[i] = dir
+		lens[i] = len
+	end
+
+	-- 3. plate backs: carried along with the links, then eased to their aligned
+	-- direction (the outside of the coil, or along the strike without a twist)
+	local lines, backs = tail.lines, tail.backs
+	local roll = if rig.live then ease(ROLL_RATE, dt) else 1
+	local chainLine, chainBack = tail.restLines[1], tail.restBacks[1]
 	for i = 1, nodes do
-		local u = (i - 1) / (nodes - 1)
-		local p = bezier(anchor, c1, c2, headTarget, u)
-		if i > 1 and i < nodes then
-			local amp = (0.16 * (1 - tsb) + 0.05 * tsb) * g * math.sin(math.pi * u)
-			p += right * (math.sin(swayW + u * 3.6) * amp) + up * (math.sin(swayW * 0.8 + u * 2.9 + 1.3) * amp * 0.6)
+		local sum = dirs[math.max(i - 1, 1)] + dirs[math.min(i, links)]
+		local line = if sum.Magnitude > 1e-3 then sum.Unit else dirs[math.min(i, links)]
+		local aligned = transport(tail.restBacks[i], tail.restLines[i], line)
+		chainBack = square(transport(chainBack, chainLine, line), line, aligned)
+		chainLine = line
+		if striking > 0 then
+			aligned = aligned:Lerp(chainBack, striking)
 		end
-		targets[i] = p
+		local carried = square(transport(backs[i], lines[i], line), line, tail.restBacks[i])
+		local back = square(carried:Lerp(aligned, roll), line, carried)
+		lines[i] = line
+		backs[i] = back
 	end
 
-	-- 3. Verlet follow-the-leader chain ----------------------------------------
-	local pos, prev = tail.pos, tail.prev
-	if not rig.live or (pos[1] - anchor).Magnitude > 30 then
-		for i = 1, nodes do
-			pos[i] = targets[i]
-			prev[i] = targets[i]
-		end
-		tail.lastAnchor = anchor
-	end
-	-- the body carries the tails: walking moves every chain with it, so inertia
-	-- only comes from turning and from the strikes themselves
-	local lastAnchor = tail.lastAnchor
-	if lastAnchor then
-		local carry = anchor - lastAnchor
-		for i = 2, nodes do
-			pos[i] += carry
-			prev[i] += carry
-		end
-	end
-	tail.lastAnchor = anchor
-	local f60 = math.min(dt * 60, 3)
-	-- recovering from a hit: near-critical damping, so the tail eases back to
-	-- rest in one move instead of springing past it
-	local damp = (if clock < rig.recoverUntil then RECOVER_DAMP else 0.9) ^ f60
-	for i = 2, nodes do
-		local u = (i - 1) / (nodes - 1)
-		local p = pos[i]
-		local vel = (p - prev[i]) * (damp * dtRatio)
-		prev[i] = p
-		p += vel
-		local k = if i == nodes
-			then math.min((if clock < rig.recoverUntil then 0.6 else 0.2) + 0.7 * tsb, 0.9)
-			else (0.34 - 0.24 * math.sqrt(u)) * (1 - 0.5 * tsb) + 0.02
-		pos[i] = p + (targets[i] - p) * (1 - (1 - k) ^ f60)
-	end
+	-- 4. lay the chain out in the world, each link trailing the body's heading --
+	local rot = root.CFrame.Rotation
+	local pos, tangents = tail.pos, tail.tangents
+	local lag, lagVel = tail.lag, tail.lagVel
+	local gl = 0.15 + 0.85 * g -- growing: the links extend out of the wound
 	pos[1] = anchor
-	prev[1] = anchor
-	-- wind-up coils the tail a little, contact releases it a touch long (a whip)
-	local coilTarget = if windup then 1 elseif path then -0.15 else 0
-	tail.coil += (coilTarget - tail.coil) * ease(if windup then 10 else 7, dt)
-	-- a strike path is shorter than the resting coil: the plates telescope
-	-- (shorter spacing) rather than the chain folding up into kinks
-	local tight = math.clamp(reach * 1.2 / (nodes - 1), def.spacing * 0.62, def.spacing)
-	local natural = def.spacing + (tight - def.spacing) * tsb
-	local spacing = math.max(natural * (1 - 0.1 * tail.coil), reach * 1.03 / (nodes - 1)) * (0.15 + 0.85 * g)
-	for _ = 1, 4 do
-		for i = 2, nodes do
-			local a, b = pos[i - 1], pos[i]
-			local d = b - a
-			local m = d.Magnitude
-			if m > 1e-4 then
-				local corr = d * ((m - spacing) / m)
-				if i == 2 then
-					pos[i] = b - corr
-				else
-					pos[i - 1] = a + corr * 0.5
-					pos[i] = b - corr * 0.5
-				end
-			end
+	for i = 1, links do
+		local rate = TURN_RATE_ROOT + (TURN_RATE_TIP - TURN_RATE_ROOT) * ((i - 1) / (links - 1))
+		-- exact critically damped step toward the body's heading, so the result
+		-- is the same at any frame rate and cannot ring
+		local x = if rig.live then lag[i] - turned else 0
+		local v = if rig.live then lagVel[i] else 0
+		local k = (v + rate * x) * dt
+		local decay = math.exp(-rate * dt)
+		x = (x + k) * decay
+		lag[i] = x
+		lagVel[i] = (v - rate * k) * decay
+		-- a striking tail points where the body faces, so it lands on target
+		local yaw = TURN_LAG_MAX * math.tanh(x / TURN_LAG_MAX) * (1 - striking)
+		local turn = rot * CFrame.Angles(0, yaw, 0)
+		pos[i + 1] = pos[i] + turn:VectorToWorldSpace(dirs[i]) * (lens[i] * gl)
+		tail.dorsal[i + 1] = turn:VectorToWorldSpace(backs[i + 1])
+		if i == 1 then
+			tail.dorsal[1] = turn:VectorToWorldSpace(backs[1])
 		end
 	end
-	-- bend limit, applied to a render copy of the chain only: each link past the
-	-- second joint is turned back toward the one before it, and the nodes after
-	-- it are pulled along behind (follow-the-leader), so the rest of the tail
-	-- keeps its coil instead of swinging out straight. Doing this inside the
-	-- solver fed the correction back into the Verlet velocities and made the
-	-- tails shake.
-	local rpos = tail.rpos
 	for i = 1, nodes do
-		rpos[i] = pos[i]
-	end
-	for i = 4, nodes do
-		local d1 = rpos[i - 1] - rpos[i - 2]
-		local d2 = rpos[i] - rpos[i - 1]
-		local m1, m2 = d1.Magnitude, d2.Magnitude
-		if m1 > 1e-4 and m2 > 1e-4 then
-			local u1, u2 = d1 / m1, d2 / m2
-			local c = u1:Dot(u2)
-			if c < COS_BEND then
-				local ax = u1:Cross(u2)
-				if ax.Magnitude > 1e-4 then
-					ax = ax.Unit
-					rpos[i] = rpos[i - 1] + (u1 * COS_BEND + ax:Cross(u1) * SIN_BEND) * m2
-					for j = i + 1, nodes do
-						local d = rpos[j] - rpos[j - 1]
-						local m = d.Magnitude
-						if m > 1e-4 then
-							rpos[j] = rpos[j - 1] + d * ((pos[j] - pos[j - 1]).Magnitude / m)
-						end
-					end
-				end
-			end
-		end
-	end
-	pos = rpos
-
-	-- 4. frames: tangent + parallel-transported dorsal, eased so it never flips
-	local tangents = tail.tangents
-	for i = 1, nodes do
-		local a = pos[math.max(i - 1, 1)]
-		local b = pos[math.min(i + 1, nodes)]
-		local t = b - a
-		tangents[i] = if t.Magnitude > 1e-4 then t.Unit else up
-	end
-	local t1 = tangents[1]
-	local seed = if def.seed == "arch" then right:Cross(t1) else up - t1 * up:Dot(t1)
-	local dorsal = if seed.Magnitude > 1e-3 then seed.Unit else back
-	local dk = if rig.snapDorsal then 1 else ease(18, dt)
-	for i = 1, nodes do
-		local t = tangents[i]
-		if i > 1 then
-			dorsal = transport(dorsal, tangents[i - 1], t)
-		end
-		dorsal = dorsal - t * dorsal:Dot(t)
-		dorsal = if dorsal.Magnitude > 1e-4 then dorsal.Unit else tail.dorsal[i]
-		local eased = tail.dorsal[i]:Lerp(dorsal, dk)
-		eased = eased - t * eased:Dot(t)
-		eased = if eased.Magnitude > 1e-4 then eased.Unit else dorsal
-		tail.dorsal[i] = eased
-		dorsal = eased
+		local t = pos[math.min(i + 1, nodes)] - pos[math.max(i - 1, 1)]
+		tangents[i] = if t.Magnitude > 1e-4 then t.Unit else rot.LookVector
+		tail.dorsal[i] = square(tail.dorsal[i], tangents[i], tail.dorsal[i])
 	end
 
 	-- 5. segments ---------------------------------------------------------------
@@ -787,9 +969,10 @@ local function updateTail(
 		local B = T:Cross(N)
 		local u = (n - 1) / (nodes - 1)
 		local w = W * widthAt(u)
+		local spacing = (lens[n - 1] + lens[math.min(n, nodes - 1)]) * 0.5 * gl
 		-- the armour plate: a long sleeve with a raised centre ridge, long
 		-- enough to overlap the next one so only a narrow gap of core shows
-		putKit(seg.plate, P, B, T, Vector3.new(w, spacing * 1.0, w))
+		putKit(seg.plate, P, B, T, Vector3.new(w, spacing, w))
 
 		-- a pair of chunky hooked talons out of the plate's flanks, each with
 		-- its own fixed size and angle so the rows never read as legs. A left
@@ -800,18 +983,18 @@ local function updateTail(
 			local s = if side == 0 then 1 else -1
 			local L = B * s
 			local j = ((i * 7 + side * 3 + #tail.segs * 5) % 5) / 4 - 0.5 -- fixed -0.5..0.5
-			local sb = w * (0.8 + 0.14 * j) -- big talons that stand well clear of the body
+			local sb = def.blade * gw * bladeAt(u) * (1 + 0.175 * j) -- big talons that stand well clear of the body
 			local ph = (rig.wavePhase + WAVE_LAG * (nodes - n) + side * 0.5) * math.pi * 2
-			local sw = math.sin(ph) * rig.waveAmp - 0.3 * tsb -- fold back in a lunge
-			local base = P + L * (w * 0.4) + N * (w * (0.06 + 0.05 * j)) - T * (spacing * 0.05)
+			local sw = math.sin(ph) * rig.waveAmp - 0.2 * striking -- fold back in a lunge
+			local base = P + L * (w * 0.36) + N * (w * (0.06 + 0.05 * j)) - T * (spacing * 0.05)
 			local out = L + N * (0.3 + 0.25 * j) + T * (0.2 - 0.12 * j + sw)
 			putKit(blade, base, out, T, Vector3.new(sb, sb, sb))
 		end
 		-- hooked dorsal spike on every other segment
 		local spike = seg.spike
 		if spike then
-			local base = P + N * (w * 0.46) - T * (spacing * 0.05)
-			local ss = 0.55 * w
+			local base = P + N * (w * 0.4) - T * (spacing * 0.05)
+			local ss = def.spike * gw * bladeAt(u)
 			putKit(spike, base, N * 0.9 - T * 0.2, T, Vector3.new(ss, ss, ss))
 		end
 	end
@@ -824,14 +1007,13 @@ local function updateTail(
 		local T = (tangents[nodes] + tangents[nodes - 1]).Unit
 		N = (N - T * N:Dot(T)).Unit
 		local B = T:Cross(N)
-		local w = W * widthAt(1)
 		-- fang head, as wide as the body at its collar and two plates long; its
 		-- collar seats against the front lip of the last plate (the core runs
 		-- on inside it, so the collar is never an empty opening)
-		local sx = w * 1.25
-		local back = spacing * 0.62
-		putKit(tail.spear, P - T * back, B, T, Vector3.new(sx, sx, sx))
-		tail.tipPos = P + T * (2 * sx - back)
+		local size = def.spear * gw
+		local back = lens[nodes - 1] * gl * 0.62
+		putKit(tail.spear, P - T * back, B, T, size)
+		tail.tipPos = P + T * (2 * size.Y - back)
 	end
 
 	-- 7. the flesh core: a Catmull-Rom curve through every node, from inside
@@ -870,7 +1052,7 @@ local function updateTail(
 					)
 				local u = (i - 1 + t) / (nodes - 1)
 				-- slimmer than the plate's inner wall, thinnest where it leaves the wound
-				local r = W * widthAt(u) * 0.3 * (0.75 + 0.25 * smooth(u / 0.12))
+				local r = W * widthAt(u) * 0.27 * (0.75 + 0.25 * smooth(u / 0.12))
 				k += 1
 				local ball = balls[k]
 				setSize(ball, Vector3.one * (2 * r * CORE_THIN))
@@ -899,6 +1081,7 @@ local function updateTail(
 	end
 
 	-- 8. the wound this tail tears out of
+	local back, up = -tcf.LookVector, tcf.UpVector
 	put(tail.wound, anchor + back * 0.2, up, back, Vector3.new(0.75, 0.16, 0.8) * g)
 end
 
@@ -908,23 +1091,29 @@ local function update(rig: Rig, root: BasePart, torso: BasePart, lower: BasePart
 	rig.waveAmp += ((if strike then WAVE_AMP_STRIKE else WAVE_AMP_IDLE) - rig.waveAmp) * ease(4, dt)
 	rig.wavePhase = (rig.wavePhase + rig.waveHz * dt) % 1
 	local tcf = torso.CFrame
+	-- how far the body turned since the last frame (skipped if it is lying down)
+	local look = root.CFrame.LookVector
+	local turned = 0
+	if math.abs(look.Y) < 0.9 then
+		local yaw = math.atan2(-look.X, -look.Z)
+		if rig.lastYaw and rig.live then
+			turned = (yaw - rig.lastYaw + math.pi) % (2 * math.pi) - math.pi
+		end
+		rig.lastYaw = yaw
+	end
 	for _, tail in rig.tails do
-		updateTail(rig, tail, root, lower, tcf, clock, dt)
+		updateTail(rig, tail, root, lower, tcf, clock, dt, turned)
 	end
 	rig.live = true
-	rig.snapDorsal = false
 end
 
 local lastClock = os.clock()
-local lastDt = 1 / 60
 local function step()
 	local clock = os.clock()
 	local dt = math.clamp(clock - lastClock, 1 / 240, 1 / 15)
 	local ct = Lighting.ClockTime
 	isNight = ct >= 18 or ct < 6.3
 	lastClock = clock
-	dtRatio = math.clamp(dt / lastDt, 0.8, 1.25)
-	lastDt = dt
 	table.clear(bulkParts)
 	table.clear(bulkCFrames)
 
@@ -945,10 +1134,8 @@ local function step()
 			strike.frozenFor += dt * (1 - Tendrils.hitstopScale(clock, strike.freezeUntil))
 			if clock - strike.start - strike.frozenFor > strike.move.endAt then
 				rig.strike = nil
-				rig.recoverUntil = clock + RECOVER_TIME
 			end
 		end
-		rig.strikeBlend += ((if rig.strike then 1 else 0) - rig.strikeBlend) * ease(if rig.strike then 30 else 5, dt)
 		local want = alive and (rig.wantOut or clock < rig.predictedUntil or rig.strike ~= nil)
 		if want then
 			rig.grow = math.min(1, rig.grow + dt / (if rig.strike then STRIKE_GROW_TIME else GROW_TIME))
@@ -958,10 +1145,7 @@ local function step()
 		if rig.grow > 0 and not rig.folder.Parent then
 			rig.folder.Parent = fxFolder
 			rig.live = false
-			rig.snapDorsal = true
 			for _, tail in rig.tails do
-				tail.lastTipLocal = nil
-				tail.blendAt = -math.huge
 				tail.tipPos = if lower then lower.Position else model:GetPivot().Position
 			end
 			if onEmerge and lower then
@@ -1017,7 +1201,6 @@ function Myriad.strike(model: Model, moveId: string)
 	local rig = getRig(model)
 	local now = os.clock()
 	rig.strike = { move = move, start = now, frozenFor = 0, freezeUntil = 0 }
-	rig.recoverUntil = 0 -- a chained hit comes out at full speed
 	rig.predictedUntil = now + MarrowLash.MARROW_LINGER
 end
 
