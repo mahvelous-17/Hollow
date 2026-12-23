@@ -61,11 +61,12 @@ Time base everywhere: `workspace:GetServerTimeNow()`, never os.clock.
 Helpers: `ReplicatedStorage.Hollow.CharacterState` -> `hasIFrames(char)`, `isStunned(char)`, `canAct(char)`.
 
 ## Input (ContextActionService, names prefixed "Hollow_")
-Taken by the controller: LeftShift / ButtonB (hold = sprint, tap = roll), L3 sprint, Q roll, LeftControl / middle mouse / R3 lock-on, LeftAlt frees the cursor. Mouse wheel = zoom.
+Taken by the controller: LeftShift / ButtonB (hold = sprint, tap = roll), L3 sprint, Q roll, LeftControl / R3 shiftlock (press on, press off), LeftAlt frees the cursor. Mouse wheel = zoom.
 
 ## Camera (client) : StarterPlayerScripts.Hollow.Controllers.CameraController
 - `shake(intensity, duration)`, `punchFov(deltaDegrees, duration)`
-- `setCombatLock(on)`, `isCombatLocked()`, `combatLockChanged`, `getLockPosition()` : lock-on to the nearest target in view; the character faces it
+- `setShiftLock(on)`, `isShiftLocked()`, `shiftLockChanged`, `getShiftLockYaw()` : shiftlock; the character faces where the camera looks. There is no target lock-on.
+- `isReticleShown()` : true while the shiftlock icon is on screen (`ShiftlockIcon` draws it)
 - `setScripted(on)` : hands workspace.CurrentCamera to you (cutscenes, the train intro). Call setScripted(false) to give it back.
 - `CameraController.ShoulderOffset` is tunable in Config.
 

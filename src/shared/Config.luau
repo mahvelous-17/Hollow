@@ -6,7 +6,7 @@ local Config = {}
 Config.Movement = {
 	WalkSpeed = 13, -- ~4.5 m/s
 	SprintSpeed = 21, -- ~7.4 m/s: as fast as the legs can cover without a blur
-	BackpedalMult = 0.78, -- moving away from a locked target
+	BackpedalMult = 0.78, -- moving away from where the character faces
 
 	-- Weight. Speeds are studs/s, accelerations studs/s^2, turn rates rad/s.
 	Accel = 42, -- standing to jog in ~0.3 s
@@ -47,7 +47,7 @@ Config.Dodges = {
 
 Config.Camera = {
 	ShoulderOffset = Vector3.new(0, 1.1, 0), -- centred behind the character, a little high
-	CombatShoulderOffset = Vector3.new(0, 1.9, 0), -- locked on: higher, to see past yourself
+	ShiftLockOffset = Vector3.new(1.75, 1.1, 0), -- shiftlock: over the right shoulder, to see past yourself
 	OffsetLerp = 6, -- higher = snappier
 	Fov = 66,
 	SprintFov = 71,
@@ -64,19 +64,13 @@ Config.Camera = {
 	MouseLook = true, -- mouse turns the camera without holding a button (Left Alt frees the cursor)
 	DriftDelay = 1.6, -- seconds without looking around before the camera swings behind you
 	DriftRate = 0.55, -- rad/s at most
-
-	LockRange = 55, -- studs to find a target
-	LockBreak = 75, -- studs at which the lock lets go
-	LockHidden = 2.5, -- seconds behind a wall before it lets go
-	LockRate = 7,
-	LockFlick = 130, -- pixels of quick mouse movement that switch target
 }
 
 Config.Keys = {
 	Sprint = { Enum.KeyCode.ButtonL3 }, -- hold
 	RollSprint = { Enum.KeyCode.LeftShift, Enum.KeyCode.ButtonB }, -- tap to roll, hold to sprint
 	Dodge = { Enum.KeyCode.Q }, -- roll at once
-	CombatLock = { Enum.KeyCode.LeftControl, Enum.UserInputType.MouseButton3, Enum.KeyCode.ButtonR3 },
+	ShiftLock = { Enum.KeyCode.LeftControl, Enum.KeyCode.ButtonR3 }, -- press to turn on or off
 	FreeCursor = { Enum.KeyCode.LeftAlt },
 }
 

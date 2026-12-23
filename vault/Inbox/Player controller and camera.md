@@ -22,11 +22,18 @@ Keep from before: hips square and level, feet shoulder-wide, arms never crossing
 
 ![[84_run_front_side_back.jpg]]
 
-**Moving while locked on.** Backward and sideways used to run on the old code-made walk, with the feet close together and the hips rolling, which Aaron called girly. Now going backward plays its own Blender backpedal: low, feet wide, chest square to the target, fists up. Sidesteps turn the hips about 45° into the move and run on the jog's legs, with the same guard on top.
+**Moving while shiftlocked.** Backward and sideways used to run on the old code-made walk, with the feet close together and the hips rolling, which Aaron called girly. Now going backward plays its own Blender backpedal: low, feet wide, chest square to the camera's view, fists up. Sidesteps turn the hips about 45° into the move and run on the jog's legs, with the same guard on top.
 
 ![[85_locked_back_and_side.jpg]]
 
 Aaron wants animations made in Blender. The jog, sprint and backpedal now are: 11 foot poses and 10 arm poses a stride, 40 baked frames, on a rig of the classic avatar body (`blender/run_anim.py`, `blender/out/hollow_run.blend`).
+
+## Shiftlock
+Aaron had the automatic target lock-on removed on 23 December 2026 and asked for a normal shiftlock with our own icon. The character faces wherever the camera looks and the view sits over the right shoulder. Sprint only works forward; sideways and backward stay at a jog. It survives a respawn. It is on Left Ctrl because Shift is sprint and roll.
+
+The icon is a hunter's eye with hooked lids and a red slit, drawn in code (`ShiftlockIcon.luau`). It opens when shiftlock comes on, and hides while a menu is open or Left Alt frees the cursor.
+
+![[86_shiftlock_icon.jpg]]
 
 ## Controls
 | Key | Action |
@@ -34,7 +41,7 @@ Aaron wants animations made in Blender. The jog, sprint and backpedal now are: 1
 | WASD | Run |
 | Left Shift (hold) | Sprint, uses stamina |
 | Left Shift (tap) or Q | Roll in the direction you move, backstep when standing still |
-| Left Ctrl or middle mouse | Lock on to a target; flick the mouse to switch |
+| Left Ctrl | Shiftlock on or off |
 | Left Alt | Free the cursor |
 | Mouse wheel | Zoom |
 
