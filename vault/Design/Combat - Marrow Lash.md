@@ -527,3 +527,18 @@ Feedback: the body ("stem") looked too round.
 ![[kagune_myriad_v8_front.jpg]]
 ![[kagune_myriad_v8_night.jpg]]
 ![[kagune_myriad_v8_combo.jpg]]
+
+### Myriad v9: motion without springs, slimmer body (Dec 23)
+
+![[kagune_myriad_v9_gameplay.jpg]]
+![[kagune_myriad_v9_front.jpg]]
+
+The tails used to be a Verlet spring chain. It bounced for four reasons: the tails were longer than the curve they were pulled toward, the 36 degree bend limit was always active and popped, idle damping was loose, and plate roll lagged behind turns. More damping alone left them stuck off their rest pose, so the solver was replaced.
+
+- **Pose, not physics:** each link stores a direction relative to the body. The idle coil is authored as directions (`rest` in `TAIL_DEFS`, at most 32 degrees per joint), so segments keep their length at rest.
+- **Turning:** each link trails the body's heading through a critically damped filter, slower toward the spear (`TURN_RATE_ROOT`, `TURN_RATE_TIP`, `TURN_LAG_MAX`). Raise the rates or lower the cap for less drag.
+- **Attacks:** the tip follows the strike path exactly to contact, carries through, holds, then eases back once (`RECOVER_HOLD`, `RECOVER_TIME`). Hit timing and damage did not change.
+- **Roll:** plate backs face the outside of the coil and are carried with their link, so they don't flip.
+- **Size:** body widths went from 2.6 / 2.2 / 2.1 to 2.0 / 1.7 / 1.65. `blade`, `spike` and `spear` are now separate sizes, so slimming the body doesn't shrink them.
+
+Simulated at 30, 60 and 144 fps: no overshoot or rebound after turns, any M1, the combo or Skewer. Turns settle in about 0.35 s.
