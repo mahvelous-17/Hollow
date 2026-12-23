@@ -9,16 +9,18 @@
 	the game's blood-and-bone palette.
 
 	Each tail segment:
-	  * a sculpted armour plate (a tapering sleeve whose rear edge flares into
-	    a crown of swept-back flanges, with a dorsal keel);
-	  * raw flesh between the plates that glows red (Neon at night through the
-	    HollowNeon tag), plus glowing vein cracks on some plates;
+	  * a flat armoured body segment, twice as wide as tall like a centipede's:
+	    an arched back plate over a set-back flank and a flat belly, its rear
+	    lip raked into three points;
+	  * wet muscle between the plates that glows from its clefts (an emissive
+	    mask, turned up at night);
 	  * a large hooked sickle blade on each side that sweeps back toward the
 	    root, and a hooked dorsal spike on every other segment;
-	The tip is a leaf spearhead with two back-hooked barbs.
+	The tip is a flat lance head.
 
 	The plate, blade, spike and spear are Blender meshes (blender/myriad_kit.py)
-	with baked colour, normal and roughness maps. Their MeshParts live in
+	with a sculpted surface baked to colour, normal, roughness and metalness
+	maps (blender/myriad_surface.py). Their MeshParts live in
 	ReplicatedStorage.Hollow.Combat.MyriadKit; if that folder is missing the
 	same meshes load as FileMesh parts with the colour map only.
 
@@ -37,7 +39,7 @@
 	bend, so the tail curls over its back or belly and never rolls or flips.
 	The idle sway is a slow travelling wave; nothing in it is random.
 
-	Rendering: anchored parts (kit MeshParts plus sphere-mesh glow parts) placed
+	Rendering: anchored parts (kit MeshParts only) placed
 	with one Workspace:BulkMoveTo per frame; sizes change only while growing.
 
 	API mirrors Tendrils: init, setOut, hide, strike, freeze, tip.
@@ -86,8 +88,6 @@ local WAVE_LAG = 0.07
 local WAVE_HZ_IDLE, WAVE_HZ_STRIKE = 0.45, 0.8
 local WAVE_AMP_IDLE, WAVE_AMP_STRIKE = 0.1, 0.06
 
--- glowing blood in every seam (the armour colours are baked into the kit maps)
-local SEAM = Color3.fromRGB(235, 28, 44)
 local KIT_TINT = Color3.fromRGB(62, 13, 40) -- FileMesh fallback only
 
 --[[ Blender kit (blender/myriad_kit.py, 1 unit = 1 stud). Each piece points
@@ -98,42 +98,35 @@ local KIT_TINT = Color3.fromRGB(62, 13, 40) -- FileMesh fallback only
 type KitDef = { mesh: string, color: string, center: Vector3, size: Vector3 }
 local KIT: { [string]: KitDef } = {
 	Plate = {
-		mesh = "rbxassetid://132885783799005",
-		color = "rbxassetid://77269161095796",
-		center = Vector3.new(0, 0.131, -0.19),
-		size = Vector3.new(1.158, 1.358, 1.38),
-	},
-	PlateCracked = { -- same plate, denser dark-red cracking for the far lengths
-		mesh = "rbxassetid://132885783799005",
-		color = "rbxassetid://87347895130295",
-		center = Vector3.new(0, 0.131, -0.19),
-		size = Vector3.new(1.158, 1.358, 1.38),
+		mesh = "rbxassetid://132459528846075",
+		color = "rbxassetid://140105748747131",
+		center = Vector3.new(0, 0.1815, -0.19),
+		size = Vector3.new(1.2217, 0.817, 1.38),
 	},
 	Blade = {
-		mesh = "rbxassetid://86895474937548",
-		color = "rbxassetid://108721291486253",
+		mesh = "rbxassetid://75692346725431",
+		color = "rbxassetid://105815001742959",
 		center = Vector3.new(-0.375, 0, -0.705),
-		size = Vector3.new(1.05, 0.3967, 2.09),
+		size = Vector3.new(1.05, 0.402, 2.09),
 	},
 	Spike = {
-		mesh = "rbxassetid://83490644075867",
-		color = "rbxassetid://104094200926434",
+		mesh = "rbxassetid://94372256826607",
+		color = "rbxassetid://103903024302397",
 		center = Vector3.new(-0.26, 0, -0.45),
-		size = Vector3.new(0.72, 0.25889, 1.3),
+		size = Vector3.new(0.72, 0.262, 1.3),
 	},
 	Spear = {
-		mesh = "rbxassetid://131683046961848",
-		color = "rbxassetid://128550397407954",
-		center = Vector3.new(0, 0.036, 0.85),
-		size = Vector3.new(1.04, 0.8101, 2.3),
+		mesh = "rbxassetid://94827068338558",
+		color = "rbxassetid://98324409105087",
+		center = Vector3.new(0, 0.03, 0.85),
+		size = Vector3.new(1.04, 0.5458, 2.3),
 	},
-	-- the plates' squashed hexagon as an open sleeve over each core link
-	-- (no colour map: a see-through dark red shell around the bright core)
-	CoreHex = {
-		mesh = "rbxassetid://94238904275952",
-		color = "",
+	-- one link of the muscle inside the tail; its texture repeats end to end
+	Flesh = {
+		mesh = "rbxassetid://105668737178211",
+		color = "rbxassetid://135753366820502",
 		center = Vector3.zero,
-		size = Vector3.new(1, 0.9469, 1),
+		size = Vector3.new(1, 0.42, 1),
 	},
 }
 
@@ -322,13 +315,10 @@ type Tail = {
 	nodes: number,
 	segs: { Seg },
 	spear: BasePart,
-	-- one continuous flesh core per tail: cylinders between ball joints along
-	-- a smooth curve through the nodes, slimmer than the plates, so every gap
-	-- shows the same bending red tube and never the end of a separate piece
-	coreLinks: { Part },
-	coreBalls: { Part },
-	coreShells: { BasePart },
-	coreNight: boolean?,
+	-- one continuous muscle per tail: overlapping textured links along a smooth
+	-- curve through the nodes, slimmer than the plates
+	flesh: { BasePart },
+	fleshNight: boolean?,
 	wound: BasePart,
 	pos: { Vector3 },
 	dorsal: { Vector3 },
@@ -382,46 +372,6 @@ local function ease(rate: number, dt: number): number
 	return 1 - math.exp(-dt * rate)
 end
 
-local meshOf: { [BasePart]: SpecialMesh } = setmetatable({}, { __mode = "k" }) :: any
-
-local function blob(
-	name: string,
-	color: Color3,
-	parent: Instance,
-	reflect: number?,
-	noShadow: boolean?,
-	meshType: Enum.MeshType?
-): Part
-	local p = Instance.new("Part")
-	p.Name = name
-	p.Anchored = true
-	p.CanCollide = false
-	p.CanQuery = false
-	p.CanTouch = false
-	p.Massless = true
-	p.CastShadow = not noShadow
-	p.Material = Enum.Material.SmoothPlastic
-	p.Reflectance = reflect or 0
-	p.Color = color
-	p.TopSurface = Enum.SurfaceType.Smooth
-	p.BottomSurface = Enum.SurfaceType.Smooth
-	p.Size = Vector3.one
-	local m = Instance.new("SpecialMesh")
-	m.MeshType = meshType or Enum.MeshType.Sphere
-	m.Scale = Vector3.new(0.01, 0.01, 0.01)
-	m.Parent = p
-	meshOf[p] = m
-	p.Parent = parent
-	return p
-end
-
---- A self-lit part: bright red by day, Neon at night (HollowDayNight swaps it).
-local function glow(name: string, color: Color3, parent: Instance): Part
-	local p = blob(name, color, parent, 0, true)
-	CollectionService:AddTag(p, "HollowNeon")
-	return p
-end
-
 type KitState = { center: Vector3, size: Vector3, mesh: SpecialMesh?, scale: Vector3 }
 local kitState: { [BasePart]: KitState } = setmetatable({}, { __mode = "k" }) :: any
 local kitFolder: Instance? = nil
@@ -472,68 +422,13 @@ local function kitPart(name: string, kind: string, parent: Instance): BasePart
 	return p
 end
 
---- One piece of the flesh core: red by day (shaded by the plate rims, so a
---- gap is brightest in its middle), Neon at night via HollowDayNight.
--- The gap glows from the middle out: a thin hot core inside a see-through
--- dark red hexagonal shell, so each gap is bright down its centre and falls
--- off to dark red at its edges (the shell is thickest seen edge-on).
-local CORE = Color3.fromRGB(255, 92, 70) -- hot centre by day
--- Neon blooms with brightness: a darker centre at night keeps each gap crisp
-local CORE_NIGHT = Color3.fromRGB(170, 18, 26)
-local SHELL = Color3.fromRGB(150, 10, 26)
-local SHELL_ALPHA = 0.55
-local CORE_THIN = 0.55 -- hot core radius as a share of the shell's
+-- how hard the clefts in the muscle glow (SurfaceAppearance.EmissiveStrength)
+local GLOW_DAY, GLOW_NIGHT = 1.2, 9
 local isNight = false
-local CORE_SUB = 3 -- core pieces per node interval
-local function corePart(name: string, shape: Enum.PartType, parent: Instance): Part
-	local p = Instance.new("Part")
-	p.Name = name
-	p.Shape = shape
-	p.Anchored = true
-	p.CanCollide = false
-	p.CanQuery = false
-	p.CanTouch = false
-	p.Massless = true
-	p.CastShadow = false
-	p.Material = Enum.Material.SmoothPlastic
-	p.Color = CORE
-	p.TopSurface = Enum.SurfaceType.Smooth
-	p.BottomSurface = Enum.SurfaceType.Smooth
-	p.Size = Vector3.new(0.05, 0.05, 0.05)
-	CollectionService:AddTag(p, "HollowNeon")
-	p.Parent = parent
-	return p
-end
-
-local function setSize(p: BasePart, size: Vector3)
-	if (p.Size - size).Magnitude > 1e-3 then
-		p.Size = size
-	end
-end
+local CORE_SUB = 3 -- muscle links per node interval
 
 local bulkParts: { BasePart } = {}
 local bulkCFrames: { CFrame } = {}
-
---- Place an ellipsoid: centre, forward axis (its length), up axis, and size
---- (x = across, y = along up, z = along forward).
-local function put(p: BasePart, at: Vector3, fwd: Vector3, up: Vector3, size: Vector3)
-	local m = meshOf[p]
-	if m and (m.Scale - size).Magnitude > 1e-3 then
-		m.Scale = size
-	end
-	local z = -fwd
-	local x = up:Cross(z)
-	if x.Magnitude < 1e-4 then
-		x = Vector3.xAxis:Cross(z)
-		if x.Magnitude < 1e-4 then
-			x = Vector3.yAxis:Cross(z)
-		end
-	end
-	x = x.Unit
-	local y = z:Cross(x)
-	table.insert(bulkParts, p)
-	table.insert(bulkCFrames, CFrame.fromMatrix(at, x, y, z))
-end
 
 --- Place a kit piece by its Blender origin. `right` is where the piece's +X
 --- goes, `fwd` where its +Y goes (made orthogonal to right); `scale` is per
@@ -657,41 +552,40 @@ local function buildTail(def: TailDef, index: number, folder: Model): Tail
 	for i = 1, def.segs do
 		local tag = index .. "_" .. i
 		local seg: Seg = {
-			-- clean glossy plates near the root, cracked ones on the far lengths
-			plate = kitPart("Plate" .. tag, if i > def.segs * 0.7 then "PlateCracked" else "Plate", folder),
+			plate = kitPart("Plate" .. tag, "Plate", folder),
 			blades = { kitPart("BladeR" .. tag, "Blade", folder), kitPart("BladeL" .. tag, "Blade", folder) },
 			spike = if i % 2 == 1 then kitPart("Spike" .. tag, "Spike", folder) else nil,
 		}
 		segs[i] = seg
 	end
 	local nodes = def.segs + 2
-	local links: { Part } = {}
-	local balls: { Part } = {}
-	local shells: { BasePart } = {}
-	local samples = (nodes - 1) * CORE_SUB + 1
-	for k = 1, samples do
-		balls[k] = corePart("CoreJoint" .. index .. "_" .. k, Enum.PartType.Ball, folder)
-		if k < samples then
-			links[k] = corePart("Core" .. index .. "_" .. k, Enum.PartType.Cylinder, folder)
-			local sh = kitPart("CoreShell" .. index .. "_" .. k, "CoreHex", folder)
-			sh.Color = SHELL
-			sh.Material = Enum.Material.SmoothPlastic
-			sh.Transparency = SHELL_ALPHA
-			sh.CastShadow = false
-			shells[k] = sh
-		end
+	local flesh: { BasePart } = {}
+	for k = 1, (nodes - 1) * CORE_SUB do
+		flesh[k] = kitPart("Flesh" .. index .. "_" .. k, "Flesh", folder)
 	end
+	-- the armour is near black, so at night a soft light above the middle of the
+	-- back picks out its surface (HollowDayNight switches it)
+	local lamp = Instance.new("Attachment")
+	lamp.Name = "BackLight"
+	lamp.Position = Vector3.new(0, 4.5 * KAGUNE_SIZE, 0)
+	lamp.Parent = segs[math.ceil(def.segs * 0.55)].plate
+	local soft = Instance.new("PointLight")
+	soft.Color = Color3.fromRGB(205, 192, 240)
+	soft.Range = 11
+	soft.Brightness = 0.7
+	soft.Shadows = false
+	soft.Enabled = false
+	soft.Parent = lamp
+	CollectionService:AddTag(soft, "HollowNightLight")
 	local restLines, restBacks = restFrames(def)
 	return {
 		def = def,
 		nodes = nodes,
 		segs = segs,
 		spear = kitPart("Spear" .. index, "Spear", folder),
-		coreLinks = links,
-		coreBalls = balls,
-		coreShells = shells,
-		coreNight = nil,
-		wound = glow("Wound" .. index, SEAM, folder),
+		flesh = flesh,
+		fleshNight = nil,
+		wound = kitPart("Wound" .. index, "Flesh", folder),
 		pos = table.create(nodes, Vector3.zero),
 		dorsal = table.create(nodes, Vector3.yAxis),
 		tangents = table.create(nodes, Vector3.zAxis),
@@ -986,14 +880,15 @@ local function updateTail(
 			local sb = def.blade * gw * bladeAt(u) * (1 + 0.175 * j) -- big talons that stand well clear of the body
 			local ph = (rig.wavePhase + WAVE_LAG * (nodes - n) + side * 0.5) * math.pi * 2
 			local sw = math.sin(ph) * rig.waveAmp - 0.2 * striking -- fold back in a lunge
-			local base = P + L * (w * 0.36) + N * (w * (0.06 + 0.05 * j)) - T * (spacing * 0.05)
+			-- rooted on the sharp side edge
+			local base = P + L * (w * 0.42) + N * (w * (0.02 + 0.03 * j)) - T * (spacing * 0.05)
 			local out = L + N * (0.3 + 0.25 * j) + T * (0.2 - 0.12 * j + sw)
 			putKit(blade, base, out, T, Vector3.new(sb, sb, sb))
 		end
 		-- hooked dorsal spike on every other segment
 		local spike = seg.spike
 		if spike then
-			local base = P + N * (w * 0.4) - T * (spacing * 0.05)
+			local base = P + N * (w * 0.2) - T * (spacing * 0.05)
 			local ss = def.spike * gw * bladeAt(u)
 			putKit(spike, base, N * 0.9 - T * 0.2, T, Vector3.new(ss, ss, ss))
 		end
@@ -1019,15 +914,15 @@ local function updateTail(
 	-- 7. the flesh core: a Catmull-Rom curve through every node, from inside
 	-- the wound to just inside the spear collar
 	do
-		local links, balls, shells = tail.coreLinks, tail.coreBalls, tail.coreShells
-		if tail.coreNight ~= isNight then
-			tail.coreNight = isNight
-			local c = if isNight then CORE_NIGHT else CORE
-			for _, b in balls do
-				b.Color = c
-			end
-			for _, l in links do
-				l.Color = c
+		local flesh = tail.flesh
+		if tail.fleshNight ~= isNight then
+			tail.fleshNight = isNight
+			local strength = if isNight then GLOW_NIGHT else GLOW_DAY
+			for _, f in flesh do
+				local sa = f:FindFirstChildOfClass("SurfaceAppearance")
+				if sa then
+					sa.EmissiveStrength = strength
+				end
 			end
 		end
 		local k = 0
@@ -1052,27 +947,16 @@ local function updateTail(
 					)
 				local u = (i - 1 + t) / (nodes - 1)
 				-- slimmer than the plate's inner wall, thinnest where it leaves the wound
-				local r = W * widthAt(u) * 0.27 * (0.75 + 0.25 * smooth(u / 0.12))
-				k += 1
-				local ball = balls[k]
-				setSize(ball, Vector3.one * (2 * r * CORE_THIN))
-				table.insert(bulkParts, ball)
-				table.insert(bulkCFrames, CFrame.new(q))
+				local r = W * widthAt(u) * 0.38 * (0.75 + 0.25 * smooth(u / 0.12))
 				if prevQ then
-					local link = links[k - 1]
+					k += 1
 					local d = q - prevQ
 					local len = d.Magnitude
 					local rr = math.min(r, prevR)
-					setSize(link, Vector3.new(math.max(len, 0.01), 2 * rr * CORE_THIN, 2 * rr * CORE_THIN))
 					local x = if len > 1e-4 then d / len else Vector3.xAxis
-					local y = x:Cross(Vector3.yAxis)
-					y = if y.Magnitude > 1e-3 then y.Unit else x:Cross(Vector3.zAxis).Unit
-					table.insert(bulkParts, link)
-					table.insert(bulkCFrames, CFrame.fromMatrix((q + prevQ) * 0.5, x, y))
-					-- the hexagonal shell, rolled with the plates (dorsal corner up)
-					-- and a little long so neighbouring shells close up on a bend
+					-- rolled with the plates, and long enough that neighbours close up on a bend
 					local dn = tail.dorsal[i]:Lerp(tail.dorsal[i + 1], t)
-					putKit(shells[k - 1], (q + prevQ) * 0.5, x:Cross(dn), x, Vector3.new(2 * rr, math.max(len, 0.01) * 1.06, 2 * rr))
+					putKit(flesh[k], (q + prevQ) * 0.5, x:Cross(dn), x, Vector3.new(2 * rr, math.max(len, 0.01) * 1.25, 2 * rr))
 				end
 				prevQ = q
 				prevR = r
@@ -1082,7 +966,7 @@ local function updateTail(
 
 	-- 8. the wound this tail tears out of
 	local back, up = -tcf.LookVector, tcf.UpVector
-	put(tail.wound, anchor + back * 0.2, up, back, Vector3.new(0.75, 0.16, 0.8) * g)
+	putKit(tail.wound, anchor + back * 0.2, up:Cross(back), up, Vector3.new(1.1, 1.0, 0.8) * KAGUNE_SIZE * math.max(g, 0.02))
 end
 
 local function update(rig: Rig, root: BasePart, torso: BasePart, lower: BasePart, clock: number, dt: number)
