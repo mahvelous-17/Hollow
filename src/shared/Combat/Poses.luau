@@ -46,6 +46,10 @@ type Rig = {
 
 local Poses = {}
 
+-- Set by the movement animation (CharacterController.Locomotion). Runs first in the same step, so
+-- attack poses always stack on top of the walk, run or roll it wrote this frame.
+Poses.before = nil :: ((number) -> ())?
+
 local R = math.rad
 
 local function cfOf(j: { number }): CFrame
@@ -676,6 +680,9 @@ RunService.PreSimulation:Connect(function()
 	local t = now()
 	local dt = t - lastStep
 	lastStep = t
+	if Poses.before then
+		Poses.before(dt)
+	end
 	for model, rig in rigs do
 		local track = rig.track
 		if track then

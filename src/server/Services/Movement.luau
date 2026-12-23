@@ -5,7 +5,8 @@
 --   Movement.unlock(player, "Combat")
 --   Movement.setSpeed(player, "Hunger", 0.85)                -- nil clears
 -- The client predicts sprint and dodge for responsiveness; the server owns stamina, cooldowns,
--- i-frames and the replicated character attributes (Sprinting, Dodging, IFrameUntil).
+-- i-frames and the replicated character attributes (Sprinting, Dodging, IFrameUntil, and DodgeKind,
+-- DodgeDir and DodgeStart, which other clients use to draw the roll).
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -18,6 +19,7 @@ local Signal = require(Hollow:WaitForChild("Signal"))
 local PlayerState = require(script.Parent:WaitForChild("PlayerState"))
 
 local M = Config.Movement
+local DODGES = Config.Dodges
 
 export type LockSpec = { move: boolean?, jump: boolean?, sprint: boolean?, dodge: boolean? }
 
@@ -28,6 +30,7 @@ type PState = {
 	exhausted: boolean,
 	lastUse: number,
 	lastDodge: number,
+	dodgeCooldown: number,
 }
 
 local Movement = {}
@@ -38,7 +41,7 @@ local states: { [Player]: PState } = {}
 local function st(player: Player): PState
 	local s = states[player]
 	if not s then
-		s = { locks = {}, speeds = {}, sprinting = false, exhausted = false, lastUse = 0, lastDodge = -math.huge }
+		s = { locks = {}, speeds = {}, sprinting = false, exhausted = false, lastUse = 0, lastDodge = -math.huge, dodgeCooldown = 0 }
 		states[player] = s
 	end
 	return s
@@ -117,13 +120,19 @@ local function onSprint(player: Player, on: any)
 	Movement._setSprinting(player, on)
 end
 
-local function onDodge(player: Player, dir: any)
+local function onDodge(player: Player, dir: any, kind: any)
 	if not Net.allow(player, "Movement.Dodge", 4, 2) then
 		return
 	end
-	if not Net.isVector3(dir) then
+	if not Net.isVector3(dir) or type(kind) ~= "string" then
 		return
 	end
+	local spec = DODGES[kind]
+	local flat = Vector3.new(dir.X, 0, dir.Z)
+	if not spec or flat.Magnitude < 0.01 then
+		return
+	end
+	flat = flat.Unit
 	local char = player.Character
 	local s = st(player)
 	local now = os.clock()
@@ -132,21 +141,26 @@ local function onDodge(player: Player, dir: any)
 	if
 		not CharacterState.canAct(char)
 		or Movement.isLocked(player, "dodge")
-		or now - s.lastDodge < M.DodgeCooldown * 0.8
-		or stamina < M.DodgeCost
+		or now - s.lastDodge < s.dodgeCooldown * 0.85
+		or stamina < spec.Cost
 	then
 		Net.event("Movement", "DodgeDenied"):FireClient(player)
 		return
 	end
 	assert(char)
 	s.lastDodge = now
+	s.dodgeCooldown = spec.Cooldown
 	s.lastUse = now
-	PlayerState.add(player, "Stamina", -M.DodgeCost)
+	PlayerState.add(player, "Stamina", -spec.Cost)
 	local t = workspace:GetServerTimeNow()
+	char:SetAttribute("DodgeKind", kind)
+	char:SetAttribute("DodgeDir", flat)
+	char:SetAttribute("DodgeStart", t) -- last: observers read the two above when this changes
 	char:SetAttribute("Dodging", true)
-	char:SetAttribute("IFrameUntil", t + M.DodgeIFrames)
-	Movement.dodged:Fire(player, (dir :: Vector3).Unit)
-	task.delay(M.DodgeDuration, function()
+	char:SetAttribute("IFrameUntil", t + spec.IFrames)
+	Movement.dodged:Fire(player, flat)
+	-- Dodging ends with the i-frames: Combat treats it as invulnerable, and an attack may cancel the rest
+	task.delay(spec.IFrames, function()
 		if char.Parent then
 			char:SetAttribute("Dodging", false)
 		end

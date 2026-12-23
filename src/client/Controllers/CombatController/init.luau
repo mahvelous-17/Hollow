@@ -60,6 +60,7 @@ local readyAt: { [string]: number } = {} -- by move id
 local buffered: { kind: string, at: number }? = nil
 local lashHeld = false
 local rotateToken = 0
+local movement: any = nil -- foundation CharacterController, if present
 -- hits already shown for a victim that the server has not confirmed yet
 local predictedHits: { [Model]: { n: number, at: number } } = {}
 local function notePredicted(victim: Model)
@@ -161,6 +162,10 @@ local function pushBody(root: BasePart, velocity: Vector3, duration: number, hor
 end
 
 local function faceAim(hum: Humanoid, root: BasePart, aim: Vector3, holdFor: number)
+	if movement then
+		movement.face(aim, holdFor) -- the body swings round during the wind-up
+		return
+	end
 	rotateToken += 1
 	local token = rotateToken
 	hum.AutoRotate = false
@@ -391,10 +396,14 @@ local function tryAttack(kind: string): boolean
 	if not char or not hum or not root then
 		return false
 	end
-	if Deps.isStunned(char) or char:GetAttribute("Dodging") == true then
+	local t = os.clock()
+	if Deps.isStunned(char) then
 		return false
 	end
-	local t = os.clock()
+	if char:GetAttribute("Dodging") == true then
+		buffered = { kind = kind, at = t } -- comes out of the roll
+		return false
+	end
 	if t < cancelAt then
 		if cancelAt - t <= MarrowLash.INPUT_BUFFER then
 			buffered = { kind = kind, at = t }
@@ -646,6 +655,13 @@ function CombatController.init()
 		local ok, res = pcall(require, camModule)
 		if ok then
 			camera = res
+		end
+	end
+	local moveModule = controllers and controllers:FindFirstChild("CharacterController")
+	if moveModule and moveModule:IsA("ModuleScript") then
+		local ok, res = pcall(require, moveModule)
+		if ok then
+			movement = res
 		end
 	end
 	Fx.init(fxFolder, camera)

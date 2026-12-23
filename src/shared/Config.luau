@@ -4,11 +4,27 @@
 local Config = {}
 
 Config.Movement = {
-	WalkSpeed = 13, -- ~4.5 m/s
-	SprintSpeed = 25, -- ~8.8 m/s
-	SpeedRampUp = 0.35, -- seconds to reach sprint speed
-	SpeedRampDown = 0.25,
-	JumpPower = 50,
+	WalkSpeed = 13, -- the jog: ~4.5 m/s
+	SprintSpeed = 24, -- ~8.4 m/s
+	BackpedalMult = 0.78, -- moving away from a locked target
+
+	-- Weight. Speeds are studs/s, accelerations studs/s^2, turn rates rad/s.
+	Accel = 52, -- standing to jog in ~0.25 s
+	SprintAccel = 24, -- jog to sprint in ~0.45 s
+	Brake = 58, -- letting go of the stick
+	SprintBrake = 46, -- a sprint takes a few steps to stop
+	PivotBrake = 82, -- turning back on yourself: plant, then go
+	PivotAngle = 2.2, -- radians between heading and stick that count as turning back
+	TurnSlow = 13, -- turn rate standing or jogging slowly
+	TurnFast = 5, -- turn rate at full sprint, so sprints curve
+	AirAccel = 14, -- jumps are committed: little control in the air
+	AirTurn = 1.6,
+
+	-- Landing
+	LandSpeed = 60, -- falling faster than this is a hard landing (a flat jump lands at ~53)
+	LandHeavySpeed = 85,
+	LandRecover = 0.22, -- seconds of slow movement after a hard landing
+	LandHeavyRecover = 0.55,
 
 	StaminaMax = 100,
 	SprintDrain = 14, -- per second while sprinting and moving
@@ -17,42 +33,51 @@ Config.Movement = {
 	ExhaustedRegenDelay = 1.6, -- longer pause when you ran yourself dry
 	SprintMinToStart = 35, -- need this much to sprint again after running dry
 
-	DodgeCost = 22,
-	DodgeCooldown = 0.5,
-	DodgeDistance = 15,
-	DodgeDuration = 0.26,
-	DodgeIFrames = 0.28,
-	AirDodges = 1, -- dodges allowed before landing
+	TapTime = 0.2, -- roll/sprint key: shorter than this rolls, longer sprints
+	DodgeBuffer = 0.35, -- a dodge pressed this long before you may act still comes out
 }
 
+export type Dodge = { Cost: number, Duration: number, Distance: number, IFrames: number, Cooldown: number }
+
+-- IFrames is also when an attack may cancel the rest of the dodge. Cooldown is start to start.
+Config.Dodges = {
+	Roll = { Cost = 22, Duration = 0.7, Distance = 14, IFrames = 0.43, Cooldown = 0.72 },
+	Backstep = { Cost = 14, Duration = 0.48, Distance = 6.5, IFrames = 0.24, Cooldown = 0.56 },
+} :: { [string]: Dodge }
+
 Config.Camera = {
-	ShoulderOffset = Vector3.new(2.3, 0.9, 0), -- over the right shoulder
-	CombatShoulderOffset = Vector3.new(2.7, 1.0, 0),
-	OffsetLerp = 10, -- higher = snappier
-	Fov = 70,
-	SprintFov = 80,
-	FovLerp = 6,
+	ShoulderOffset = Vector3.new(0, 1.1, 0), -- centred behind the character, a little high
+	CombatShoulderOffset = Vector3.new(0, 1.9, 0), -- locked on: higher, to see past yourself
+	OffsetLerp = 6, -- higher = snappier
+	Fov = 66,
+	SprintFov = 71,
+	FovLerp = 3.5,
 	MinZoom = 6,
 	MaxZoom = 22,
-	DefaultZoom = 12,
-	SprintBob = 0.08, -- studs
-	SprintBobRate = 9, -- Hz-ish
-	SprintRoll = 1.2, -- degrees of lean into turns
+	DefaultZoom = 13,
+
+	-- the camera trails the body instead of being bolted to it
+	FollowRate = 8, -- higher = tighter
+	FollowRateY = 6,
+	FollowMax = 2.4, -- studs it may fall behind
+
+	MouseLook = true, -- mouse turns the camera without holding a button (Left Alt frees the cursor)
+	DriftDelay = 1.6, -- seconds without looking around before the camera swings behind you
+	DriftRate = 0.55, -- rad/s at most
+
+	LockRange = 55, -- studs to find a target
+	LockBreak = 75, -- studs at which the lock lets go
+	LockHidden = 2.5, -- seconds behind a wall before it lets go
+	LockRate = 7,
+	LockFlick = 130, -- pixels of quick mouse movement that switch target
 }
 
 Config.Keys = {
-	Sprint = { Enum.KeyCode.LeftShift, Enum.KeyCode.ButtonL3 },
-	Dodge = { Enum.KeyCode.Q, Enum.KeyCode.ButtonB },
-	CombatLock = { Enum.KeyCode.LeftControl, Enum.KeyCode.ButtonR3 },
-}
-
--- Animation ids. 0 = use the built-in procedural motion. Fill these in when the real anims are uploaded.
-Config.Animations = {
-	DodgeForward = 0,
-	DodgeBack = 0,
-	DodgeLeft = 0,
-	DodgeRight = 0,
-	Sprint = 0,
+	Sprint = { Enum.KeyCode.ButtonL3 }, -- hold
+	RollSprint = { Enum.KeyCode.LeftShift, Enum.KeyCode.ButtonB }, -- tap to roll, hold to sprint
+	Dodge = { Enum.KeyCode.Q }, -- roll at once
+	CombatLock = { Enum.KeyCode.LeftControl, Enum.UserInputType.MouseButton3, Enum.KeyCode.ButtonR3 },
+	FreeCursor = { Enum.KeyCode.LeftAlt },
 }
 
 return Config
