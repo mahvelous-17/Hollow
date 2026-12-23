@@ -18,15 +18,18 @@ C.Feed = {
 	SpareMorality = 20,
 }
 
--- The Butcher. Speeds are studs/s. Movement speeds: jog 13, sprint 25 (stamina ~7 s).
--- With the chase adrenaline (x1.15) you jog ~15 and sprint ~29: he is faster than your jog and
--- slower than your sprint, so managing stamina, loops, barriers and line-of-sight breaks is the
--- escape.
+-- The Butcher. Speeds are studs/s. His chase speed follows the player's movement config
+-- (ReplicatedStorage.Hollow.Config.Movement, read live): with the chase adrenaline (x1.15) he is
+-- a little faster than your jog and about three quarters of your sprint (jog 13 / sprint 25 gives
+-- ~16.4 to 21.5), so managing stamina, loops, barriers and line-of-sight breaks is the escape.
+-- ChaseSpeedMin/Max/Ratio are the fallback if that config is missing.
 C.Butcher = {
 	WalkSpeed = 9,
+	ChaseSprintRatio = 0.74, -- x your adrenaline sprint: his top chase speed (also x your observed top speed)
+	ChaseJogRatio = 1.1, -- x your adrenaline jog: his floor if you only jog for a long time
 	ChaseSpeedMin = 21.5,
 	ChaseSpeedMax = 21.5,
-	ChaseSpeedRatio = 0.85, -- x the player's observed top speed, clamped to min..max
+	ChaseSpeedRatio = 0.85, -- fallback: x the player's observed top speed, clamped to min..max
 	LungeRange = 11,
 	LungeBoost = 1.3,
 	LungeTime = 0.55,

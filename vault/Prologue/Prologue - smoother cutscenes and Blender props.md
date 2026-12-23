@@ -68,3 +68,9 @@ The movement work raised HipHeight 2.0 → 2.5, made the head smaller and higher
 ![[prologue-handback-new-body.jpg]]
 
 **Update (Dec 23, later):** the movement work was rolled back (players keep their own avatar size, jog 13, sprint 25). The Butcher's chase speed is back to 21.5 (ratio 0.85), the value tuned for sprint 25. The floor spawn spot and the hand-back camera pose stay: neither depends on body size (the old spot was already on the table after the 1.4x apartment scale).
+
+**Follow the player's body and speed (Dec 23):** so the opening survives future movement changes:
+- `PrologueService.placeInApartment` raycasts to the floor under SpawnPoint and stands the root at floor + HipHeight + half the root (R15; R6 adds the 2-stud legs), so any avatar size lands on the floor.
+- The Butcher reads `ReplicatedStorage.Hollow.Config.Movement` (WalkSpeed, SprintSpeed) live. His chase speed is your observed top speed x `ChaseSprintRatio` 0.74, clamped between your adrenaline jog x `ChaseJogRatio` 1.1 and your adrenaline sprint x 0.74 (jog 13 / sprint 25 gives 16.4 to 21.5). Old fixed numbers remain as a fallback.
+- The hand-back camera pose was already relative to the player's root.
+- Playtest with a classic avatar (HipHeight 2.0): spawn on Room.Floor, camera 10° down behind the player, Butcher chase 21.1 at the start, easing down while the player stood still.

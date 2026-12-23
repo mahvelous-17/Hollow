@@ -17,6 +17,20 @@ local TweenService = game:GetService("TweenService")
 local Config = require(ReplicatedStorage:WaitForChild("Hollow"):WaitForChild("Hunt"):WaitForChild("HuntConfig"))
 local B = Config.Butcher
 
+-- The player's jog and sprint, read live from ReplicatedStorage.Hollow.Config.Movement, so the
+-- chase stays fair whenever movement is retuned. nil if that config is missing.
+local function playerSpeeds(): (number?, number?)
+	local ok, jog, sprint = pcall(function()
+		local m = ReplicatedStorage:WaitForChild("Hollow"):FindFirstChild("Config")
+		local mv = m and (require(m :: ModuleScript) :: any).Movement
+		return mv and mv.WalkSpeed, mv and mv.SprintSpeed
+	end)
+	if ok and type(jog) == "number" and type(sprint) == "number" then
+		return jog, sprint
+	end
+	return nil, nil
+end
+
 local Butcher = {}
 Butcher.__index = Butcher
 
@@ -285,7 +299,8 @@ function Butcher.new(ctx: Ctx, cf: CFrame, parent: Instance)
 	self.alive = true
 	self.lastSeen = nil :: Vector3?
 	self.lastSeenAt = 0
-	self.topSpeed = 18
+	local _, sprint0 = playerSpeeds()
+	self.topSpeed = sprint0 and sprint0 * Config.Player.ChaseSpeedMult or 18 -- assume a full sprint until seen otherwise
 	self.nextSwing = 0
 	self.path = nil :: { PathWaypoint }?
 	self.pathGoal = nil :: Vector3?
@@ -447,6 +462,14 @@ function Butcher:_chaseSpeed(hrp: BasePart): number
 	local bursting = (self.ctx.player:GetAttribute("HuntBurstUntil") or 0) > workspace:GetServerTimeNow()
 	if not bursting and v < 45 then
 		self.topSpeed = math.max(self.topSpeed * 0.997, v)
+	end
+	local jog, sprint = playerSpeeds()
+	if jog and sprint then
+		-- faster than your (adrenaline) jog, slower than your (adrenaline) sprint
+		local mult = Config.Player.ChaseSpeedMult
+		local hi = sprint * mult * B.ChaseSprintRatio
+		local lo = math.min(jog * mult * B.ChaseJogRatio, hi)
+		return math.clamp(self.topSpeed * B.ChaseSprintRatio, lo, hi)
 	end
 	return math.clamp(self.topSpeed * B.ChaseSpeedRatio, B.ChaseSpeedMin, B.ChaseSpeedMax)
 end

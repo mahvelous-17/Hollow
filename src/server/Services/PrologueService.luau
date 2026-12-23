@@ -68,9 +68,23 @@ local function placeInApartment(character: Model)
 		return
 	end
 	local root = character:WaitForChild("HumanoidRootPart", 10) :: BasePart?
-	if root then
-		character:PivotTo(spawn.CFrame)
+	if not root then
+		return
 	end
+	-- stand this avatar's feet on the floor under the marker, whatever its size: root height is
+	-- floor + HipHeight + half the root (R15), so short and tall bodies all land on the floor
+	-- instead of dropping from (or clipping into) a fixed height
+	local hum = character:FindFirstChildOfClass("Humanoid")
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { character }
+	local hit = workspace:Raycast(spawn.Position + Vector3.new(0, 1, 0), Vector3.new(0, -12, 0), params)
+	local cf = spawn.CFrame
+	if hit and hum then
+		local lift = hum.RigType == Enum.HumanoidRigType.R15 and (hum.HipHeight + root.Size.Y / 2) or (root.Size.Y / 2 + 2 + hum.HipHeight)
+		cf = CFrame.new(spawn.Position.X, hit.Position.Y + lift + 0.05, spawn.Position.Z) * spawn.CFrame.Rotation
+	end
+	root.CFrame = cf
 end
 
 local function advanceFromIntro(player: Player)
