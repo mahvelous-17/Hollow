@@ -109,6 +109,7 @@ local WHIP_DELAY = 0.03 -- the middle of the tail trails the tip by this much
 local RECOVER_HOLD, RECOVER_HOLD_HEAVY = 0.09, 0.2 -- from contact to the start of the return
 local RECOVER_TIME, RECOVER_TIME_HEAVY = 0.5, 0.65 -- the return itself, per link
 local RECOVER_STAGGER = 0.1 -- the spear starts back this much later than the root
+local DEFLECT_CATCH, DEFLECT_TIME = 0.06, 0.28 -- a parried strike: held on the guard, then thrown back
 local BRAID_RADIUS = 2.64 * KAGUNE_SIZE -- Auger: how far each tail sits from the middle of the drill
 local BRAID_FROM = Vector3.new(5, 5, 0.5) -- where that line starts: over the right shoulder, in the player's view
 local ROLL_RATE = 14 -- how fast a plate's back settles to its aligned direction
@@ -339,6 +340,7 @@ type Tail = {
 	restBacks: { Vector3 },
 	-- the strike being played or recovered from, and the pose it started in
 	strike: Strike?,
+	deflectAt: number?, -- when a parry stopped its strike, until it is back at rest
 	fromDirs: { Vector3 },
 	fromLens: { number },
 	-- heading lag of each link (radians behind the body) and its world yaw speed
@@ -1126,6 +1128,7 @@ local function updateTail(
 	local current = rig.strike
 	if current and current ~= tail.strike and (current.move.wrap or pathFor(def, current.move)) then
 		tail.strike = current
+		tail.deflectAt = nil
 		for i = 1, links do
 			tail.fromDirs[i] = dirs[i]
 			tail.fromLens[i] = lens[i]
@@ -1166,7 +1169,15 @@ local function updateTail(
 			)
 		).Unit
 		local len = def.spacing
-		if strike then
+		if tail.deflectAt then
+			-- parried: from where the guard caught it, straight back to rest
+			local back = smooth((clock - tail.deflectAt - DEFLECT_CATCH) / DEFLECT_TIME)
+			dir = turnTo(tail.fromDirs[i], dir, back)
+			len = tail.fromLens[i] + (def.spacing - tail.fromLens[i]) * back
+			if i == links and back >= 1 then
+				tail.deflectAt = nil
+			end
+		elseif strike then
 			local back = smooth((lt - (strike.move.settleAt or strike.move.hitAt) - hold - RECOVER_STAGGER * u) / recover)
 			dir = turnTo(turnTo(tail.fromDirs[i], strikeDirs[i], blendIn), dir, back)
 			local fromLen = tail.fromLens[i]
@@ -1612,6 +1623,25 @@ function Myriad.erupt(model: Model, spot: Vector3, facing: Vector3, delay: numbe
 	end
 	jaw.cf = CFrame.lookAlong(spot, facing)
 	jaw.hitAt = os.clock() + delay
+end
+
+--- The strike was parried: each striking tail catches on the guard, then goes back to rest.
+function Myriad.deflect(model: Model)
+	local rig = rigs[model]
+	if not rig or rig.block then
+		return
+	end
+	rig.strike = nil
+	for _, tail in rig.tails do
+		if tail.strike then
+			tail.strike = nil
+			tail.deflectAt = os.clock()
+			for i = 1, tail.nodes - 1 do
+				tail.fromDirs[i] = tail.dirs[i]
+				tail.fromLens[i] = tail.lens[i]
+			end
+		end
+	end
 end
 
 function Myriad.freeze(model: Model, duration: number)
