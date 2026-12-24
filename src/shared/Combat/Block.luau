@@ -4,6 +4,9 @@
 	body, as in Carapace, for as long as the key is down. Every number is here, and
 	the few questions both sides ask about it.
 
+	A parry is a block raised just before a hit lands (tap or hold F): no damage, and
+	the attacker is stunned instead.
+
 	Character attributes, set by CombatService:
 	  Blocking     bool    the shell is closed
 	  BlockGuard   number  guard strength left right after the last blocked hit
@@ -22,6 +25,15 @@ local Block = {
 	REFILL_DELAY = 1.5, -- seconds after the last blocked hit
 	BREAK_STUN = 1.3,
 	READY_SHARE = 0.5, -- a broken guard can be raised again at this share
+
+	PARRY_WINDOW = 0.3, -- seconds before the hit that F may go down. A lash lands 0.2 s after it starts
+	-- a hit on a player waits this long, plus the time the swing took to reach their screen and
+	-- their answer takes to come back, for an F or dodge on its way
+	PARRY_GRACE = 0.05,
+	PARRY_GRACE_MAX = 0.25,
+	PARRY_COOLDOWN = 0.75, -- between tries, so mashing F does not work. A parry that lands resets it
+	PARRY_STUN = 1.1, -- for the attacker
+	PARRY_PUSH = 20, -- studs/s that throw the attacker back
 
 	CLOSE_TIME = 0.12, -- the look: shell closing and opening, seconds
 	OPEN_TIME = 0.32,
@@ -44,10 +56,10 @@ function Block.isBroken(model: Model, now: number): boolean
 	return model:GetAttribute("BlockBroken") == true and Block.guardOf(model, now) < Block.STRENGTH * Block.READY_SHARE
 end
 
---- True if the model is blocking and a hit coming from `from` lands on the shell.
-function Block.covers(model: Model, from: Vector3): boolean
+--- True if `from` lies in the arc in front of the model that a block covers.
+function Block.faces(model: Model, from: Vector3): boolean
 	local root = model:FindFirstChild("HumanoidRootPart") :: BasePart?
-	if model:GetAttribute("Blocking") ~= true or not root then
+	if not root then
 		return false
 	end
 	local look = root.CFrame.LookVector * Vector3.new(1, 0, 1)
@@ -56,6 +68,11 @@ function Block.covers(model: Model, from: Vector3): boolean
 		return true
 	end
 	return look.Unit:Dot(to.Unit) >= FRONT
+end
+
+--- True if the model is blocking and a hit coming from `from` lands on the shell.
+function Block.covers(model: Model, from: Vector3): boolean
+	return model:GetAttribute("Blocking") == true and Block.faces(model, from)
 end
 
 --- Size of the closed shell against its pose: it breathes, and shakes after a hit.

@@ -1,7 +1,7 @@
 --!strict
 -- Server side of sprint, dodge and stamina, plus movement locks for other systems.
 --   Movement.lock(player, "Intro")                          -- lock everything
---   Movement.lock(player, "Combat", { sprint = true, dodge = true })
+--   Movement.lock(player, "Combat", { sprint = true })
 --   Movement.unlock(player, "Combat")
 --   Movement.setSpeed(player, "Hunger", 0.85)                -- nil clears
 -- The client predicts sprint and dodge for responsiveness; the server owns stamina, cooldowns,
@@ -139,7 +139,7 @@ local function onDodge(player: Player, dir: any, kind: any)
 	local stamina = PlayerState.get(player, "Stamina")
 	-- small grace on the cooldown for network jitter
 	if
-		not CharacterState.canAct(char)
+		not CharacterState.canDodge(char, 0.12) -- the same leeway combat gives its next attack
 		or Movement.isLocked(player, "dodge")
 		or now - s.lastDodge < s.dodgeCooldown * 0.85
 		or stamina < spec.Cost
@@ -157,11 +157,12 @@ local function onDodge(player: Player, dir: any, kind: any)
 	char:SetAttribute("DodgeDir", flat)
 	char:SetAttribute("DodgeStart", t) -- last: observers read the two above when this changes
 	char:SetAttribute("Dodging", true)
-	char:SetAttribute("IFrameUntil", t + spec.IFrames)
+	local safe = char:GetAttribute("IFrameUntil") -- breaking free of a string gives longer safety than a dodge
+	char:SetAttribute("IFrameUntil", math.max(if type(safe) == "number" then safe else 0, t + spec.IFrames))
 	Movement.dodged:Fire(player, flat)
 	-- Dodging ends with the i-frames: Combat treats it as invulnerable, and an attack may cancel the rest
 	task.delay(spec.IFrames, function()
-		if char.Parent then
+		if char.Parent and char:GetAttribute("DodgeStart") == t then
 			char:SetAttribute("Dodging", false)
 		end
 	end)
@@ -198,7 +199,9 @@ function Movement.init()
 		added(p)
 	end
 	Players.PlayerRemoving:Connect(function(p)
-		states[p] = nil
+		task.defer(function() -- others may still unlock while the character goes
+			states[p] = nil
+		end)
 	end)
 end
 

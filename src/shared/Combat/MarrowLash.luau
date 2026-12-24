@@ -61,7 +61,7 @@ M.COMBO_WINDOW = 0.65 -- seconds after a lash's cancelAt to press the next one
 M.COMBO_RESET = 0.85 -- lockout after the finisher before Lash 1 again
 M.SKEWER_COOLDOWN = 6
 M.MARROW_LINGER = 6 -- NPC attackers only: the kagune retracts after this long without attacking
-M.DRAW_TIME = 1.6 -- seconds from pulling the kagune out (Q) until it can attack; the length of both growths
+M.DRAW_TIME = 1.6 -- seconds from pulling the kagune out (1) until it can attack; the length of both growths
 M.INPUT_BUFFER = 0.25
 M.SERVER_LEEWAY = 0.12 -- network jitter allowance on the server's busy check
 
@@ -229,6 +229,7 @@ M.Sounds = {
 	hitWet = { ids = { "rbxassetid://9114484243" }, volume = 0.35, pitch = { 1.0, 1.2 } },
 	slam = { ids = { "rbxassetid://9125484367" }, volume = 0.55, pitch = { 0.95, 1.05 } },
 	pierce = { ids = { "rbxassetid://9114484128" }, volume = 0.5, pitch = { 1.1, 1.25 } },
+	parry = { ids = { "rbxassetid://9119747138" }, volume = 0.6, pitch = { 1.1, 1.2 } },
 	emerge = { ids = { "rbxassetid://9113660936" }, volume = 0.45, pitch = { 0.6, 0.7 } },
 }
 

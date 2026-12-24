@@ -8,12 +8,14 @@ local function now(): number
 end
 CharacterState.now = now
 
-function CharacterState.hasIFrames(character: Model?): boolean
-	if not character then
-		return false
-	end
-	local t = character:GetAttribute("IFrameUntil")
+local function later(character: Model, name: string): boolean
+	local t = character:GetAttribute(name)
 	return type(t) == "number" and t > now()
+end
+
+-- Nothing hurts it: in the safe part of a dodge, or just spawned (SafeUntil, see PvPService).
+function CharacterState.hasIFrames(character: Model?): boolean
+	return character ~= nil and (later(character, "IFrameUntil") or later(character, "SafeUntil"))
 end
 
 function CharacterState.isStunned(character: Model?): boolean
@@ -32,7 +34,21 @@ function CharacterState.isDodging(character: Model?): boolean
 	return character ~= nil and character:GetAttribute("Dodging") == true
 end
 
--- True if the character may start a sprint, dodge or new action.
+-- True if the character may dodge or dash. Like canAct, but it also cuts short the recovery of an
+-- attack, from the moment its next attack could start (RecoverAt). `leeway` allows for network jitter.
+function CharacterState.canDodge(character: Model?, leeway: number?): boolean
+	local hum = character and character:FindFirstChildOfClass("Humanoid")
+	if not character or not hum or hum.Health <= 0 or CharacterState.isStunned(character) then
+		return false
+	end
+	if CharacterState.isAttacking(character) then
+		local at = character:GetAttribute("RecoverAt")
+		return type(at) == "number" and at <= now() + (leeway or 0)
+	end
+	return true
+end
+
+-- True if the character may start a sprint or a new action.
 function CharacterState.canAct(character: Model?): boolean
 	if not character then
 		return false

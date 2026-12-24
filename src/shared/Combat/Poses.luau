@@ -468,6 +468,42 @@ local unblock: { Key } = {
 	{ t = 0.32, joints = {} },
 }
 
+-- A parry: the guard is thrown open to one side, and the attacker reels back from it with
+-- the arms knocked wide for as long as they are stunned. Upper body only.
+local parry: { Key } = {
+	{ t = 0, joints = blockJoints },
+	{ t = 0.07, ease = "out", joints = {
+		Waist = { 6, -34, 0 }, Neck = { 0, 26, 0 },
+		RightShoulder = { 70, 20, 62 }, LeftShoulder = { 34, 0, -14 },
+		RightElbow = { 22, 0, 0 }, LeftElbow = { 84, 0, 0 },
+	} },
+	{ t = 0.2, ease = "sine", joints = {
+		Waist = { 4, -30, 0 }, Neck = { 0, 23, 0 },
+		RightShoulder = { 60, 16, 56 }, LeftShoulder = { 30, 0, -14 },
+		RightElbow = { 30, 0, 0 }, LeftElbow = { 80, 0, 0 },
+	} },
+	{ t = 0.46, joints = {} },
+}
+local reel: { Key } = {
+	{ t = 0, joints = {} },
+	{ t = 0.07, ease = "out", joints = {
+		Waist = { 30, 16, 0 }, Neck = { 20, -8, 0 },
+		RightShoulder = { -34, 0, 74 }, LeftShoulder = { -20, 0, -52 },
+		RightElbow = { 18, 0, 0 }, LeftElbow = { 34, 0, 0 },
+	} },
+	{ t = 0.4, ease = "sine", joints = {
+		Waist = { -16, 6, 0 }, Neck = { -20, 0, 0 },
+		RightShoulder = { 6, 0, 24 }, LeftShoulder = { 8, 0, -20 },
+		RightElbow = { 22, 0, 0 }, LeftElbow = { 26, 0, 0 },
+	} },
+	{ t = 0.85, ease = "sine", joints = {
+		Waist = { -20, -5, 0 }, Neck = { -24, 0, 0 },
+		RightShoulder = { 10, 0, 20 }, LeftShoulder = { 10, 0, -22 },
+		RightElbow = { 24, 0, 0 }, LeftElbow = { 24, 0, 0 },
+	} },
+	{ t = 1.1, joints = {} },
+}
+
 -- Myriad's pull-out: hunch over the pain, jerk as each arm tears through (0.24,
 -- 0.38, 0.5), then the weight of the arms opens the chest. Upper body only, so
 -- walking still works underneath.
@@ -547,6 +583,8 @@ local DATA: { [string]: { Key } } = {
 	Draw = draw,
 	Block = block,
 	Unblock = unblock,
+	Parry = parry,
+	Reel = reel,
 	Rest = { { t = 0, joints = {} }, { t = 0.12, joints = {} } },
 	Lash1 = lash1,
 	Lash2 = mirrorKeys(lash1),
@@ -577,7 +615,10 @@ local rigs: { [Model]: Rig } = {}
 local ID = CFrame.identity
 local BLEND_IN = 0.08
 local HITSTOP_CRAWL = 0.12
-local NEW_JOINT_POSES: { [string]: boolean } = { Draw = true, Block = true, Unblock = true }
+local NEW_JOINT_POSES: { [string]: boolean } = {
+	Draw = true, Block = true, Unblock = true, Parry = true, Reel = true,
+	Flinch = true, FlinchL = true, Knockdown = true, -- in a fight you have to see who was hit
+}
 local HITSTOP_RAMP = 0.08
 
 local function smooth01(x: number): number

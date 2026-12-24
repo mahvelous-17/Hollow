@@ -26,7 +26,7 @@ local LOOKS: { [string]: Look } = {
 	Hollow_CombatSkewer = { icon = "Skewer", size = 58, x = 236, y = 48, input = "Skewer", needsKagune = true },
 	Hollow_CombatGuard = { icon = "Carapace", size = 58, x = 222, y = 116, input = "Guard", needsKagune = true },
 	Hollow_KaguneBlock = { icon = "Block", size = 58, x = 158, y = 140, needsKagune = true },
-	Hollow_Dodge = { icon = "Dodge", size = 50, x = 92, y = 134 },
+	Hollow_Dash = { icon = "Dash", size = 50, x = 92, y = 134 },
 	Hollow_Sprint = { icon = "Sprint", size = 50, x = 36, y = 134 },
 	Hollow_ShiftLock = { icon = "Lock", size = 46, x = 36, y = 196 },
 	Hollow_KaguneDraw = { icon = "Draw", size = 46, x = 92, y = 196 },

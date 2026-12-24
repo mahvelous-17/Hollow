@@ -12,12 +12,18 @@
 	  server  -> Combat.Hit(attacker, victim, moveId, damage, killed, velocity, pos)
 	             to everyone (impact VFX, damage numbers, victim flinch/knockback).
 	  server  -> Combat.Erupt(attacker, spot, delay)  Burrow: where it comes up, and when
-	  client  -> Combat.Draw(out)  pull the kagune out or put it away (Q). A player can
+	  client  -> Combat.Draw(out)  pull the kagune out or put it away (1). A player can
 	             only attack while it is out (MarrowOut) and grown (MarrowReady).
 	  client  -> Combat.Block(on)  hold F: the kagune closes round the body (shared
 	             Combat/Block). Hits from the front are blocked until the guard breaks.
+	             F just before a hit lands parries it: no damage, the attacker is stunned.
 	  server  -> Combat.Reject(reason) to the attacker if a request was refused,
 	             so the client can drop its predicted pose.
+
+	Players against players (shared Combat/PvP has the rules and numbers):
+	  a swing also finds players where they were on the attacker's screen (Rewind), and
+	  a hit on a player waits a moment, at most Block.PARRY_GRACE_MAX, so that a parry or a
+	  dodge that was in time on their screen counts here too.
 
 	Other services can listen to hits (hunt, morality, suspicion):
 	  CombatService.onHit(function(info) ... end)  -> returns a disconnect function
@@ -35,6 +41,8 @@ local Hitbox = require(Shared:WaitForChild("Hitbox"))
 local Kits = require(Shared:WaitForChild("Kits"))
 local MarrowLash = require(Shared:WaitForChild("MarrowLash"))
 local MyriadMoves = require(Shared:WaitForChild("MyriadMoves"))
+local PvP = require(Shared:WaitForChild("PvP"))
+local Rewind = require(script:WaitForChild("Rewind"))
 
 local CombatService = {}
 
@@ -59,6 +67,12 @@ type State = {
 	marrowToken: number,
 	stunToken: number,
 	deathHook: boolean?, -- puts the kagune away when this character dies
+	parryAt: number, -- server time F went down, while it can still parry
+	parryReadyAt: number,
+	-- the string of hits this character is taking (PvP)
+	chainHits: number,
+	chainFrom: number,
+	chainUntil: number,
 }
 
 local states: { [Model]: State } = {}
@@ -90,6 +104,11 @@ local function stateOf(model: Model): State
 			moveToken = 0,
 			marrowToken = 0,
 			stunToken = 0,
+			parryAt = -math.huge,
+			parryReadyAt = 0,
+			chainHits = 0,
+			chainFrom = 0,
+			chainUntil = 0,
 		}
 		states[model] = s
 		model.Destroying:Once(function()
@@ -146,16 +165,26 @@ end
 local function lockForMove(player: Player?, on: boolean)
 	if player and Movement and Movement.lock then
 		if on then
-			Movement.lock(player, "Combat", { sprint = true, dodge = true })
+			Movement.lock(player, "Combat", { sprint = true }) -- CharacterState.canDodge rules dodges
 		else
 			Movement.unlock(player, "Combat")
 		end
 	end
 end
 
---- NPC attackers pull their kagune out by attacking and put it away a while later.
---- A player's only follows Combat.Draw.
+--- In the safe part of a dodge. The leeway forgives an attack or block that arrives just
+--- before the server's own clock ends it.
+local function evading(model: Model): boolean
+	local untilT = model:GetAttribute("IFrameUntil")
+	return model:GetAttribute("Dodging") == true and type(untilT) == "number" and untilT - Deps.now() > MarrowLash.SERVER_LEEWAY
+end
+
+--- NPC attackers pull their kagune out by attacking and put it away a while later, unless
+--- they look after it themselves (attribute KaguneStays). A player's only follows Combat.Draw.
 local function marrowOut(model: Model, s: State)
+	if model:GetAttribute("KaguneStays") == true then
+		return
+	end
 	s.marrowToken += 1
 	local token = s.marrowToken
 	model:SetAttribute("MarrowOut", true)
@@ -174,6 +203,19 @@ local function setBlocking(char: Model, player: Player?, on: boolean)
 	char:SetAttribute("Blocking", on)
 	setSpeed(player, char, if on then Block.SPEED else nil)
 	lockForMove(player, on)
+end
+
+--- Raise or drop an NPC's block. `tryParry` also starts its parry window. Returns whether
+--- it is up now.
+function CombatService.guard(npc: Model, on: boolean, tryParry: boolean?): boolean
+	local now = Deps.now()
+	if on and (Deps.isStunned(npc) or npc:GetAttribute("Attacking") == true or Block.isBroken(npc, now)) then
+		on = false
+	elseif on and tryParry then
+		stateOf(npc).parryAt = now
+	end
+	setBlocking(npc, nil, on)
+	return on
 end
 
 --- Take a blocked hit out of the guard. Returns true if that broke it.
@@ -222,6 +264,7 @@ function CombatService.stun(victim: Model, duration: number)
 	s.moveToken += 1 -- interrupts a move that has not reached its hit frame yet
 	s.combo = 0
 	s.guardMove = nil
+	s.parryAt = -math.huge
 	victim:SetAttribute("GuardUntil", nil)
 	local token = s.stunToken
 	local player = Players:GetPlayerFromCharacter(victim)
@@ -298,6 +341,45 @@ type Hit = { damage: number, stun: number, knockback: number, lift: number }
 
 local startMove: (Model, Player?, MarrowLash.Move, Vector3, boolean) -> ()
 
+--- Count a hit in the string a player is taking. Returns the share of its damage that
+--- lands and how long it may stun; at 0 the string is over and they break free.
+local function chain(victim: Model, stun: number): (number, number)
+	local s = stateOf(victim)
+	local now = Deps.now()
+	if now > s.chainUntil then
+		s.chainHits, s.chainFrom = 0, now
+	end
+	s.chainHits += 1
+	local allowed = math.clamp(s.chainFrom + PvP.MAX_STUN - now, 0, stun)
+	if allowed < 0.1 then
+		local stunned = victim:GetAttribute("StunnedUntil")
+		victim:SetAttribute("IFrameUntil", math.max(now, if type(stunned) == "number" then stunned else 0) + PvP.BREAK_FREE)
+		s.chainUntil = now
+		return PvP.falloff(s.chainHits), 0
+	end
+	s.chainUntil = now + allowed + PvP.CHAIN_GAP
+	return PvP.falloff(s.chainHits), allowed
+end
+
+--- The hit met a parry: nothing gets through, and the attacker is the one who is open.
+local function parry(attacker: Model, player: Player?, move: MarrowLash.Move, victim: Model, aimDir: Vector3)
+	local root = attacker:FindFirstChild("HumanoidRootPart") :: BasePart
+	local vroot = victim:FindFirstChild("HumanoidRootPart") :: BasePart
+	stateOf(victim).parryReadyAt = 0
+	local velocity = -flatUnit(vroot.Position - root.Position, aimDir) * Block.PARRY_PUSH
+	CombatService.stun(attacker, Block.PARRY_STUN)
+	if not player then
+		CombatService.push(attacker, velocity, 0.14, false)
+	end
+	HitRemote:FireAllClients(attacker, victim, move.id, 0, false, velocity, vroot.Position + Vector3.new(0, 0.8, 0), true, "parried")
+end
+
+--- How much sooner a player's hit lands here than the move says: their client started the
+--- move about this long before the server heard of it.
+local function headStart(player: Player): number
+	return math.clamp(Rewind.oneWay(player), 0, 0.1)
+end
+
 --- One damage frame of a move. `spot` is the ground point of a burrowing move.
 local function resolve(attacker: Model, player: Player?, move: MarrowLash.Move, blow: Hit, aimDir: Vector3, token: number, spot: Vector3?)
 	local s = stateOf(attacker)
@@ -315,22 +397,40 @@ local function resolve(attacker: Model, player: Player?, move: MarrowLash.Move, 
 	local victims = if spot
 		then Hitbox.queryAt(attacker, CFrame.new(spot) * move.hitbox.offset, move.hitbox.size, spot, spot + Vector3.new(0, 2, 0))
 		else Hitbox.query(attacker, aimDir, move.hitbox)
+	if player and not spot then
+		local eye = root.Position + Vector3.new(0, 1.5, 0)
+		for _, late in Rewind.query(player, attacker, Hitbox.frame(root, aimDir, move.hitbox), move.hitbox.size, eye, victims) do
+			-- someone who has just dashed clear is where they are, not where they were
+			local dodged = late:GetAttribute("DodgeStart")
+			if type(dodged) ~= "number" or Deps.now() - dodged > PvP.DODGE_CLEAR then
+				table.insert(victims, late)
+			end
+		end
+	end
 	if move.pull and #victims > 1 then
 		victims = { victims[1] } -- Skewer drags only the first body in line
 	end
 
-	for _, victim in victims do
+	local hitTime = Deps.now()
+	local function untouchable(victim: Model): boolean
+		return Deps.hasIFrames(victim) or victim:FindFirstChildOfClass("ForceField") ~= nil or not PvP.canHurt(attacker, victim)
+	end
+
+	local function land(victim: Model)
 		local hum = aliveHumanoid(victim)
 		local vroot = victim:FindFirstChild("HumanoidRootPart") :: BasePart?
-		if not hum or not vroot then
-			continue
+		if not hum or not vroot or not victim.Parent or not root.Parent or untouchable(victim) then
+			return
 		end
-		if Deps.hasIFrames(victim) then
-			continue
+		local dodged = victim:GetAttribute("DodgeStart")
+		if type(dodged) == "number" and dodged >= hitTime then
+			return -- they dodged while the hit waited for them, even if that is over by now
 		end
-		if victim:FindFirstChildOfClass("ForceField") then
-			continue
+		if hitTime - stateOf(victim).parryAt <= Block.PARRY_WINDOW and Block.faces(victim, root.Position) then
+			parry(attacker, player, move, victim, aimDir)
+			return
 		end
+		local victimPlayer = Players:GetPlayerFromCharacter(victim)
 
 		-- a closed shell takes the edge off the hit, and opens on whoever is near
 		local guarded = Kits.isGuarding(victim, Deps.now())
@@ -341,6 +441,16 @@ local function resolve(attacker: Model, player: Player?, move: MarrowLash.Move, 
 			then math.ceil(blow.damage * MyriadMoves.GUARD_DAMAGE)
 			elseif blocked then math.ceil(blow.damage * Block.DAMAGE)
 			else blow.damage
+		local stun = blow.stun
+		if player and victimPlayer then
+			local share = PvP.DAMAGE
+			if not shielded then
+				local left
+				left, stun = chain(victim, blow.stun)
+				share *= left
+			end
+			damage = math.max(1, math.round(damage * share))
+		end
 		hum:TakeDamage(damage)
 		local killed = hum.Health <= 0
 		local broke = blocked and spendGuard(victim, blow.damage * (if move.heavy then Block.HEAVY_COST else 1)) and not killed
@@ -371,10 +481,9 @@ local function resolve(attacker: Model, player: Player?, move: MarrowLash.Move, 
 
 		if broke then
 			CombatService.stun(victim, Block.BREAK_STUN)
-		elseif not killed and not shielded then
-			CombatService.stun(victim, blow.stun)
+		elseif not killed and not shielded and stun > 0 then
+			CombatService.stun(victim, stun)
 		end
-		local victimPlayer = Players:GetPlayerFromCharacter(victim)
 		if not victimPlayer and not shielded then
 			CombatService.push(victim, velocity, pushTime, move.heavy and not killed)
 		end
@@ -402,6 +511,21 @@ local function resolve(attacker: Model, player: Player?, move: MarrowLash.Move, 
 			startMove(victim, victimPlayer, MyriadMoves.Moves.Bristle, toward, true)
 			-- the shell still covers the body until it has burst
 			victim:SetAttribute("GuardUntil", Deps.now() + MyriadMoves.Moves.Bristle.hitAt + 0.05)
+		end
+	end
+
+	local early = if player then headStart(player) else 0
+	for _, victim in victims do
+		if untouchable(victim) then
+			continue
+		end
+		-- their F or dodge may still be on its way; someone stunned can do neither
+		local owner = Players:GetPlayerFromCharacter(victim)
+		local wait = if owner and not Deps.isStunned(victim) then math.min(Block.PARRY_GRACE + early + Rewind.oneWay(owner) * 2, Block.PARRY_GRACE_MAX) else 0
+		if wait > 1 / 60 then
+			task.delay(wait, land, victim)
+		else
+			land(victim)
 		end
 	end
 end
@@ -447,7 +571,7 @@ function CombatService.performMove(attacker: Model, kind: string, aimDir: Vector
 	if Deps.isStunned(attacker) then
 		return nil, "stunned"
 	end
-	if attacker:GetAttribute("Dodging") == true then
+	if evading(attacker) then
 		return nil, "dodging"
 	end
 	if attacker:GetAttribute("Blocking") == true then
@@ -516,7 +640,12 @@ function startMove(attacker: Model, player: Player?, move: MarrowLash.Move, aimD
 	local token = s.moveToken
 
 	local dir = flatUnit(aimDir, root.CFrame.LookVector)
+	attacker:SetAttribute("RecoverAt", s.busyUntil) -- a dodge may cut the move short from here
 	attacker:SetAttribute("Attacking", true)
+	-- attacking gives up the safety of a dodge or a fresh spawn
+	attacker:SetAttribute("Dodging", false)
+	attacker:SetAttribute("IFrameUntil", 0)
+	attacker:SetAttribute("SafeUntil", 0)
 	if not player then
 		marrowOut(attacker, s)
 	end
@@ -538,7 +667,7 @@ function startMove(attacker: Model, player: Player?, move: MarrowLash.Move, aimD
 	-- latency compensation: the client started this move ~one-way-ping ago
 	local comp = 0
 	if player and not forced then
-		comp = math.clamp(player:GetNetworkPing(), 0, 0.1)
+		comp = headStart(player)
 	end
 	local burrow, guard = move.burrow, move.guard
 	if burrow then
@@ -576,6 +705,25 @@ function startMove(attacker: Model, player: Player?, move: MarrowLash.Move, aimD
 	end)
 end
 
+--- A dodge the server accepted ends the block and what is left of the last attack.
+local function onDodged(player: Player)
+	local char = player.Character
+	if not char then
+		return
+	end
+	setBlocking(char, player, false)
+	if char:GetAttribute("Attacking") == true then
+		local s = stateOf(char)
+		s.moveToken += 1
+		s.busyUntil = 0
+		s.guardMove = nil
+		char:SetAttribute("GuardUntil", nil)
+		char:SetAttribute("Attacking", false)
+		setSpeed(player, char, nil)
+		lockForMove(player, false)
+	end
+end
+
 -- ------------------------------------------------------------------ lifecycle
 function CombatService.init()
 	local services = script.Parent
@@ -598,6 +746,11 @@ function CombatService.init()
 end
 
 function CombatService.start()
+	Rewind.start()
+	if Movement and Movement.dodged then
+		Movement.dodged:Connect(onDodged)
+	end
+
 	AttackRemote.OnServerEvent:Connect(function(player: Player, kind: any, aimDir: any)
 		if not Deps.allow(player, "Combat.Attack", 8) then
 			return
@@ -656,7 +809,7 @@ function CombatService.start()
 			elseif not aliveHumanoid(char) then "dead"
 			elseif Deps.isStunned(char) then "stunned"
 			elseif char:GetAttribute("Attacking") == true then "busy"
-			elseif char:GetAttribute("Dodging") == true then "dodging"
+			elseif evading(char) then "dodging"
 			elseif not wait then "sheathed"
 			elseif wait > MarrowLash.SERVER_LEEWAY then "drawing"
 			elseif Block.isBroken(char, now) then "broken"
@@ -665,12 +818,28 @@ function CombatService.start()
 			RejectRemote:FireClient(player, "Block", reason)
 			return
 		end
+		local s = stateOf(char)
+		if char:GetAttribute("Blocking") ~= true and now >= s.parryReadyAt then
+			s.parryAt = now
+			s.parryReadyAt = now + Block.PARRY_COOLDOWN
+		end
 		setBlocking(char, player, true)
 	end)
-	-- a character that goes without dying must not leave its slow walk behind
+	-- a character that goes (reset, or fell out of the world) must not leave its stun or slow walk
+	-- to the next one: its own timers stop with it
 	local function watch(player: Player)
 		player.CharacterRemoving:Connect(function(char)
 			setBlocking(char, player, false)
+			local s = states[char]
+			if s then
+				s.moveToken += 1
+				s.stunToken += 1
+			end
+			if Movement and Movement.unlock then
+				Movement.unlock(player, "Stun")
+				Movement.unlock(player, "Combat")
+				Movement.setSpeed(player, "Combat", nil)
+			end
 		end)
 	end
 	Players.PlayerAdded:Connect(watch)

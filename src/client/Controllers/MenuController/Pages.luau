@@ -129,7 +129,16 @@ function Pages.build.Status(page: Frame)
 	StateKeys.observe(player, "Money", function(v)
 		money.Text = "¥" .. Kit.comma(v)
 	end)
-	Kit.box({ Name = "End", Size = UDim2.fromOffset(1, 474) }, page)
+
+	heading("Player fights", 480, page)
+	local score = Kit.title("", 30, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromOffset(W, 474), Size = UDim2.fromOffset(300, 38), TextXAlignment = Enum.TextXAlignment.Right }, page)
+	local function refreshScore()
+		score.Text = `{Kit.comma(StateKeys.get(player, "Kills"))} WON, {Kit.comma(StateKeys.get(player, "Deaths"))} LOST`
+	end
+	refreshScore()
+	player:GetAttributeChangedSignal("Kills"):Connect(refreshScore)
+	player:GetAttributeChangedSignal("Deaths"):Connect(refreshScore)
+	Kit.box({ Name = "End", Size = UDim2.fromOffset(1, 522) }, page)
 end
 
 -- ------------------------------------------------------------------ kagune
@@ -224,18 +233,21 @@ end
 -- ------------------------------------------------------------------ controls
 local CONTROLS = {
 	{ "Fight" },
-	{ "Draw or put away the kagune", "Q", "D-pad ↓" },
+	{ "Draw or put away the kagune", "1", "D-pad ↓" },
 	{ "Switch kagune", "G", "D-pad ↑" },
 	{ "Combo (tap or hold)", "M1", "R2" },
 	{ "First ability", "E", "Y" },
 	{ "Second ability", "R", "L2" },
 	{ "Block (hold)", "F", "L1" },
+	{ "Parry (tap just before a hit)", "F", "L1" },
 	{ "Shiftlock", "Left Ctrl", "R3" },
 	{ "Move" },
-	{ "Sprint (hold)", "Shift", "B" },
-	{ "Dodge (tap)", "Shift", "B" },
+	{ "Dash", "Q", "B" },
+	{ "Sprint (hold)", "Shift", "L3" },
+	{ "Roll (tap)", "Shift", "" },
 	{ "Jump", "Space", "A" },
-	{ "Free the mouse", "Left Alt", "" },
+	{ "Turn the camera", "Hold M2", "Right stick" },
+	{ "Free the mouse in shiftlock", "Left Alt", "" },
 	{ "Menu", "M", "D-pad →" },
 }
 

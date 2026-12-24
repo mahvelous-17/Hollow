@@ -438,7 +438,9 @@ local function drawRibbon(sw: Swoosh, pts: { { p: Vector3, age: number, spd: num
 			if la > 1e-4 and lb > 1e-4 then
 				local turn = math.acos(math.clamp(a:Dot(b) / (la * lb), -1, 1))
 				if turn > 1e-3 then
-					maxW[k] = 1.6 * ((la + lb) * 0.5) / turn
+					-- never below the 0.01 minimum width: math.clamp errors when
+					-- max < min (a sharp turn between very short samples)
+					maxW[k] = math.max(1.6 * ((la + lb) * 0.5) / turn, 0.01)
 				end
 			end
 		end
@@ -550,6 +552,16 @@ function Fx.boostSwoosh(model: Model, amount: number)
 		if sw.model == model then
 			sw.boostT = now
 			sw.boostAmt = amount
+		end
+	end
+end
+
+--- Cut every live smear of `model` short: the swing was stopped, so it must not draw on.
+function Fx.endSwoosh(model: Model)
+	local now = os.clock()
+	for _, sw in swooshes do
+		if sw.model == model then
+			sw.untilT = math.min(sw.untilT, now)
 		end
 	end
 end

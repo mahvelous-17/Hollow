@@ -6,6 +6,7 @@
 -- Public API for other controllers:
 --   CameraController.shake(intensity, duration)
 --   CameraController.punchFov(deltaDegrees, duration)
+--   CameraController.loosen(studs)       -- a dash: the body gets ahead of the camera for a moment
 --   CameraController.setShiftLock(on)    -- the character faces where the camera looks
 --   CameraController.getShiftLockYaw()   -- the yaw to face, or nil when shiftlock is off
 --   CameraController.setScripted(on)     -- give the camera to a cutscene (CameraType Scriptable)
@@ -39,7 +40,7 @@ local punches: { { a: number, t: number, d: number } } = {}
 local shiftLock = false
 local lookYaw = 0 -- where the clean camera points
 local lookedAt = 0 -- last time the player turned the camera
-local cursorFree = false
+local cursorFree = false -- the player let the cursor out without leaving shiftlock
 local buttonsShown = false
 
 local rayParams = RaycastParams.new()
@@ -67,6 +68,12 @@ function CameraController.punchFov(delta: number, duration: number)
 	table.insert(punches, { a = delta, t = 0, d = math.max(duration, 0.01) })
 end
 
+local slack = 0
+--- Let the body run ahead of the camera by up to `studs` more; it catches up by itself.
+function CameraController.loosen(studs: number)
+	slack = math.max(slack, studs)
+end
+
 local bob, bobVel, tilt, tiltVel = 0, 0, 0, 0
 --- The view sinks and tips a touch under each step.
 function CameraController.footfall(weight: number, side: number)
@@ -82,6 +89,7 @@ end
 function CameraController.setShiftLock(on: boolean)
 	if shiftLock ~= on then
 		shiftLock = on
+		cursorFree = false
 		CameraController.shiftLockChanged:Fire(on)
 	end
 end
@@ -136,7 +144,11 @@ local function before(dt: number)
 	-- steer the clean camera; the default camera keeps whatever direction it finds
 	local pitch, yaw = cam.CFrame:ToOrientation()
 	local now = os.clock()
-	if UserInputService:GetMouseDelta().Magnitude > 0.5 or UserInputService.PreferredInput == Enum.PreferredInput.Touch then
+	if
+		UserInputService:GetMouseDelta().Magnitude > 0.5
+		or UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
+		or UserInputService.PreferredInput == Enum.PreferredInput.Touch
+	then
 		lookedAt = now
 	end
 	local newYaw = yaw
@@ -156,12 +168,13 @@ end
 
 -- ------------------------------------------------------------------ after the default camera
 local function updateCursor()
-	-- the mouse steers the view unless something needs a cursor
-	local free = cursorFree
+	-- only shiftlock holds the mouse. Without it the cursor is free and the default camera turns while
+	-- the right button is held
+	local free = not shiftLock
+		or cursorFree
 		or buttonsShown
 		or GuiService.MenuIsOpen
 		or UserInputService:GetFocusedTextBox() ~= nil
-		or not C.MouseLook
 		or UserInputService.PreferredInput ~= Enum.PreferredInput.KeyboardAndMouse
 	if not free then
 		UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
@@ -212,9 +225,10 @@ local function after(dt: number)
 	local kXZ, kY = 1 - math.exp(-C.FollowRate * dt), 1 - math.exp(-C.FollowRateY * dt)
 	t = (t :: Vector3) + (at - (t :: Vector3)) * Vector3.new(kXZ, kY, kXZ)
 	local lag = t - at
-	if lag.Magnitude > C.FollowMax then
-		lag = lag.Unit * C.FollowMax
+	if lag.Magnitude > C.FollowMax + slack then
+		lag = lag.Unit * (C.FollowMax + slack)
 	end
+	slack *= math.exp(-3 * dt)
 	trail = at + lag
 
 	offset = offset:Lerp(if shiftLock then C.ShiftLockOffset else C.ShoulderOffset, 1 - math.exp(-C.OffsetLerp * dt))
@@ -332,7 +346,7 @@ function CameraController.start()
 
 	ContextActionService:BindAction("Hollow_FreeCursor", function(_, state)
 		if state == Enum.UserInputState.Begin then
-			cursorFree = not cursorFree
+			cursorFree = shiftLock and not cursorFree
 		end
 		return Enum.ContextActionResult.Pass
 	end, false, table.unpack(Config.Keys.FreeCursor))
