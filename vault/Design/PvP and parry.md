@@ -57,8 +57,10 @@ Three test clients (Dec 24): one swing hits both players standing in a line, and
 
 Not checked: real internet lag, a real phone, more than three players.
 
+Round three (Dec 24), two clients: combo, kill, respawn and leaving mid-fight (counts as a loss) all still work. Fixed on the way: a character that vanished while stunned left the next one frozen; a dash cut the safety after breaking free short; a server shutdown counted as leaving a fight (this last one is not tested).
+
 ## How it reads
-On a parry the attacker's tendril stops, its red trail ends, and it springs back, with white sparks. A hit turns the body red instead. The parrying player also sees the attacker's health bar. Myriad's tails catch on the guard for a moment, then do the same.
+On a parry the attacker's tendril stops, its red trail ends, and it springs back, with white sparks. A hit turns the body red instead. The parrying player also sees the attacker's health bar. Myriad's tails catch on the guard for a moment, then do the same. A swing that is interrupted by a hit stops the same way, and no longer lunges its owner forward. The kagune parts have a dark base colour, so they are not grey while their textures load (set on the templates in MarrowKit and MyriadKit, in the place itself).
 
 ![[pvp_parry_frames.jpg]]
 Parry, seconds after the swing starts.

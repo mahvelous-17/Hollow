@@ -94,12 +94,16 @@ function PvPService.init()
 end
 
 function PvPService.start()
+	local closing = false -- a server that shuts down is nobody's loss
+	game:BindToClose(function()
+		closing = true
+	end)
 	Players.PlayerAdded:Connect(added)
 	for _, player in Players:GetPlayers() do
 		task.spawn(added, player)
 	end
 	Players.PlayerRemoving:Connect(function(player)
-		if inFight(player) then
+		if inFight(player) and not closing then
 			lost(player, true)
 		end
 		lastHit[player] = nil

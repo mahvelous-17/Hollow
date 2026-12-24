@@ -157,7 +157,8 @@ local function onDodge(player: Player, dir: any, kind: any)
 	char:SetAttribute("DodgeDir", flat)
 	char:SetAttribute("DodgeStart", t) -- last: observers read the two above when this changes
 	char:SetAttribute("Dodging", true)
-	char:SetAttribute("IFrameUntil", t + spec.IFrames)
+	local safe = char:GetAttribute("IFrameUntil") -- breaking free of a string gives longer safety than a dodge
+	char:SetAttribute("IFrameUntil", math.max(if type(safe) == "number" then safe else 0, t + spec.IFrames))
 	Movement.dodged:Fire(player, flat)
 	-- Dodging ends with the i-frames: Combat treats it as invulnerable, and an attack may cancel the rest
 	task.delay(spec.IFrames, function()
@@ -198,7 +199,9 @@ function Movement.init()
 		added(p)
 	end
 	Players.PlayerRemoving:Connect(function(p)
-		states[p] = nil
+		task.defer(function() -- others may still unlock while the character goes
+			states[p] = nil
+		end)
 	end)
 end
 

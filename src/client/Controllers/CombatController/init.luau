@@ -228,6 +228,16 @@ local function marrowFourth(layer: string, ...: any)
 end
 
 -- --------------------------------------------------------------- impact
+-- when each model's attack was last stopped short; the later beats of that attack check it
+local stoppedAt: { [Model]: number } = setmetatable({}, { __mode = "k" }) :: any
+
+--- A parry or a hit ends the attack of `model`: its kagune springs back and its trail ends.
+local function stopMove(model: Model)
+	stoppedAt[model] = os.clock()
+	kagune(model).deflect(model)
+	Fx.endSwoosh(model)
+end
+
 local function victimReact(victim: Model, move: MarrowLash.Move, crimson: boolean)
 	local name = if move.heavy then "Knockdown" elseif math.random() < 0.5 then "Flinch" else "FlinchL"
 	Poses.play(victim, name)
@@ -293,8 +303,7 @@ local function onParried(attacker: Model, victim: Model, move: MarrowLash.Move, 
 	Fx.sound("parry", pos)
 	MyriadAudio.guarded(pos)
 	kagune(victim).shudder(victim)
-	kagune(attacker).deflect(attacker)
-	Fx.endSwoosh(attacker)
+	stopMove(attacker)
 	Poses.play(victim, "Parry")
 	Poses.play(attacker, "Reel")
 	Poses.freeze(victim, 0.06)
@@ -402,10 +411,10 @@ local function predictHit(attacker: Model, move: MarrowLash.Move, aim: Vector3)
 end
 
 --- The extra beats of a Myriad move: a trail per tail, and the later hits.
-local function playMyriadExtras(attacker: Model, root: BasePart?, move: MarrowLash.Move, aim: Vector3, predicted: boolean)
+local function playMyriadExtras(attacker: Model, root: BasePart?, move: MarrowLash.Move, aim: Vector3, predicted: boolean, live: () -> boolean)
 	for _, smear in move.smears or {} do
 		task.delay(smear.from, function()
-			if attacker.Parent then
+			if live() then
 				Fx.swoosh(attacker, smear.side, Myriad.tip :: any, smear.to - smear.from, move.heavy)
 			end
 		end)
@@ -444,7 +453,11 @@ local function playMove(attacker: Model, moveId: string, aim: Vector3, predicted
 	kagune(attacker).strike(attacker, moveId)
 	local root = attacker:FindFirstChild("HumanoidRootPart") :: BasePart?
 
-	playMyriadExtras(attacker, root, move, aim, predicted)
+	local started = os.clock()
+	local function live(): boolean -- still going: not parried, nor hit out of it
+		return attacker.Parent ~= nil and (stoppedAt[attacker] or -math.huge) < started
+	end
+	playMyriadExtras(attacker, root, move, aim, predicted, live)
 
 	-- smooth smear that follows each swinging hook through the fast part of the swing
 	local swooshFrom = math.max(move.hitAt - 0.2, 0)
@@ -457,7 +470,7 @@ local function playMove(attacker: Model, moveId: string, aim: Vector3, predicted
 	end
 	local getTip = if myriad then Myriad.tip else Tendrils.tip
 	task.delay(swooshFrom, function()
-		if attacker.Parent then
+		if live() then
 			for side in (if move.smears or skewerVfx then {} else move.tendrils) do
 				if crimson then
 					task.defer(marrowFourth, "streak", attacker, side, move.hitAt - swooshFrom + 0.14)
@@ -476,7 +489,7 @@ local function playMove(attacker: Model, moveId: string, aim: Vector3, predicted
 	end)
 	if not voiced then
 		task.delay(move.sound.swingAt, function()
-			if root and root.Parent then
+			if root and root.Parent and live() then
 				Fx.sound(move.sound.swing, root)
 			end
 		end)
@@ -484,14 +497,14 @@ local function playMove(attacker: Model, moveId: string, aim: Vector3, predicted
 
 	if predicted and root and move.lunge > 0 then
 		task.delay(math.max(move.hitAt - 0.1, 0), function()
-			if root.Parent then
+			if root.Parent and live() then
 				pushBody(root, aim * move.lunge, 0.12, true)
 			end
 		end)
 	end
 
 	task.delay(math.max(move.hitAt - 0.06, 0), function()
-		if not root or not root.Parent then
+		if not root or not root.Parent or not live() then
 			return
 		end
 		local origin = CFrame.lookAt(root.Position, root.Position + Vector3.new(aim.X, 0, aim.Z))
@@ -874,6 +887,9 @@ local function onHit(attacker: Model, victim: Model, moveId: string, damage: num
 		Fx.shake(if block == "broken" then 0.6 else 0.12 + move.shake * 0.3, if block == "broken" then 0.35 else 0.15)
 	end
 
+	if not guarded then
+		stopMove(victim)
+	end
 	if victim == player.Character and not guarded then
 		local root = victim:FindFirstChild("HumanoidRootPart") :: BasePart?
 		if root and typeof(velocity) == "Vector3" then

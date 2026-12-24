@@ -825,10 +825,21 @@ function CombatService.start()
 		end
 		setBlocking(char, player, true)
 	end)
-	-- a character that goes without dying must not leave its slow walk behind
+	-- a character that goes (reset, or fell out of the world) must not leave its stun or slow walk
+	-- to the next one: its own timers stop with it
 	local function watch(player: Player)
 		player.CharacterRemoving:Connect(function(char)
 			setBlocking(char, player, false)
+			local s = states[char]
+			if s then
+				s.moveToken += 1
+				s.stunToken += 1
+			end
+			if Movement and Movement.unlock then
+				Movement.unlock(player, "Stun")
+				Movement.unlock(player, "Combat")
+				Movement.setSpeed(player, "Combat", nil)
+			end
 		end)
 	end
 	Players.PlayerAdded:Connect(watch)
