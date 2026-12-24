@@ -37,7 +37,7 @@ function Kits.cooldown(move: MarrowLash.Move): number
 end
 
 --- Seconds until a player's kagune can attack: 0 when it is ready, nil while it is
---- put away. The server sets both attributes when the player pulls it out (Q).
+--- put away. The server sets both attributes when the player pulls it out (1).
 function Kits.readyIn(model: Model, now: number): number?
 	if model:GetAttribute("MarrowOut") ~= true then
 		return nil

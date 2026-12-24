@@ -2,7 +2,7 @@
 -- Every per-player state value. The server (Services.PlayerState) owns them and
 -- mirrors them to Player attributes so clients can read and observe them.
 -- Adding a key = one line here.
-export type Key = "Hunger" | "Morality" | "Suspicion" | "Stamina" | "MaxStamina" | "Money" | "Rating"
+export type Key = "Hunger" | "Morality" | "Suspicion" | "Stamina" | "MaxStamina" | "Money" | "Rating" | "Kills" | "Deaths"
 
 export type Spec = { default: any, min: number?, max: number?, maxKey: string?, values: { string }? }
 
@@ -18,6 +18,8 @@ StateKeys.specs = {
 	MaxStamina = { default = 100, min = 50, max = 300 },
 	Money = { default = 0, min = 0, max = 1e12 },
 	Rating = { default = "E", values = StateKeys.RATINGS },
+	Kills = { default = 0, min = 0, max = 1e9 }, -- other players only (PvPService)
+	Deaths = { default = 0, min = 0, max = 1e9 },
 } :: { [string]: Spec }
 
 -- Read a value on either side.

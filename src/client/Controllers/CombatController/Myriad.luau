@@ -1589,7 +1589,7 @@ function Myriad.strike(model: Model, moveId: string)
 	local rig = getRig(model)
 	local now = os.clock()
 	rig.strike = { move = move, start = now, frozenFor = 0, freezeUntil = 0 }
-	-- an NPC's attack pulls it out; a player's is only out while the server says so (Q)
+	-- an NPC's attack pulls it out; a player's is only out while the server says so (1)
 	if not Players:GetPlayerFromCharacter(model) then
 		rig.predictedUntil = now + MarrowLash.MARROW_LINGER
 	end

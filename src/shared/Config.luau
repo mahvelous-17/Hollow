@@ -33,14 +33,17 @@ Config.Movement = {
 	ExhaustedRegenDelay = 1.6, -- longer pause when you ran yourself dry
 	SprintMinToStart = 35, -- need this much to sprint again after running dry
 
-	TapTime = 0.2, -- roll/sprint key: shorter than this rolls, longer sprints
+	TapTime = 0.2, -- roll/sprint key (Shift): shorter than this rolls, longer sprints
 	DodgeBuffer = 0.35, -- a dodge pressed this long before you may act still comes out
 }
 
 export type Dodge = { Cost: number, Duration: number, Distance: number, IFrames: number, Cooldown: number }
 
 -- IFrames is also when an attack may cancel the rest of the dodge. Cooldown is start to start.
+-- The dash is the quick one: further and faster than a roll, any direction, once per jump in the
+-- air, but it protects you for a third of the time. All dodges share one cooldown.
 Config.Dodges = {
+	Dash = { Cost = 18, Duration = 0.27, Distance = 15, IFrames = 0.15, Cooldown = 0.85 },
 	Roll = { Cost = 22, Duration = 0.72, Distance = 12.5, IFrames = 0.43, Cooldown = 0.74 },
 	Backstep = { Cost = 14, Duration = 0.48, Distance = 6.5, IFrames = 0.24, Cooldown = 0.56 },
 } :: { [string]: Dodge }
@@ -67,8 +70,8 @@ Config.Camera = {
 
 Config.Keys = {
 	Sprint = { Enum.KeyCode.ButtonL3 }, -- hold
-	RollSprint = { Enum.KeyCode.LeftShift, Enum.KeyCode.ButtonB }, -- tap to roll, hold to sprint
-	Dodge = {} :: { any }, -- roll at once: only the touch button (Q pulls the kagune out, see CombatController)
+	RollSprint = { Enum.KeyCode.LeftShift }, -- tap to roll, hold to sprint
+	Dash = { Enum.KeyCode.Q, Enum.KeyCode.ButtonB },
 	ShiftLock = { Enum.KeyCode.LeftControl, Enum.KeyCode.ButtonR3 }, -- press to turn on or off
 	FreeCursor = { Enum.KeyCode.LeftAlt }, -- let the cursor out during shiftlock
 }

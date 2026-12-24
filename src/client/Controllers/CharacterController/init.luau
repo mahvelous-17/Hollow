@@ -6,6 +6,8 @@
 -- API:  CharacterController.dodged:Connect(function(direction, kind) end)
 --       CharacterController.isSprinting()
 --       CharacterController.isDodging()
+--       CharacterController.isEvading()   -- the safe part of a dodge: no attack or block yet
+--       CharacterController.mayDodge      -- set by combat: false while an attack can't be cut short
 --       CharacterController.face(direction, seconds)   -- attacks: turn to a direction and hold it
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -27,6 +29,7 @@ local player = Players.LocalPlayer
 
 local CharacterController = {}
 CharacterController.dodged = Signal.new() :: Signal.Signal<Vector3, string>
+CharacterController.mayDodge = nil :: (() -> boolean)?
 
 local sprintRemote: RemoteEvent
 local dodgeRemote: RemoteEvent
@@ -44,6 +47,8 @@ local sprintToggle = false -- touch uses a toggle
 local needRepress = false -- after running dry, let go of sprint and press again
 local sprinting = false -- what we told the server
 local wantDodgeAt = -math.huge
+local wantDash = false -- the waiting dodge is a dash, not a roll
+local tired: () -> () = function() end -- flashes the stamina bar
 
 -- motion
 local speed = 0
@@ -58,6 +63,8 @@ local driving = false -- we called Humanoid:Move last frame
 type ActiveDodge = { kind: string, dir: Vector3, yaw: number, start: number, spec: Config.Dodge }
 local dodge: ActiveDodge? = nil
 local nextDodge = 0
+local thrust: LinearVelocity? = nil -- drives a dash: walking alone is too soft to start and stop that fast
+local airDashed = false
 
 local aimYaw = 0
 local aimUntil = 0
@@ -83,6 +90,10 @@ end
 -- Speed over a dodge, 0..1 in time. The roll carries through the tuck and settles as you stand up;
 -- the backstep is one push. Scaled so the area covers exactly Distance.
 local PROFILE: { [string]: (number) -> number } = {
+	-- full speed at once, held, then a short slide out of it
+	Dash = function(k)
+		return if k < 0.55 then 1 else 1 - 0.7 * ((k - 0.55) / 0.45) ^ 1.5
+	end,
 	Roll = function(k)
 		if k < 0.1 then
 			return 0.65 + 3.5 * k
@@ -139,31 +150,77 @@ local function wantsSprint(moving: boolean): boolean
 end
 
 -- ------------------------------------------------------------------ dodge
+local function endDodge()
+	dodge = nil
+	if thrust then
+		thrust:Destroy()
+		thrust = nil
+	end
+end
+
+local function push(velocity: Vector3)
+	local body = root :: BasePart
+	local lv = thrust
+	if not lv then
+		lv = Instance.new("LinearVelocity")
+		lv.Name = "Dash"
+		lv.Attachment0 = body:FindFirstChild("RootAttachment") :: Attachment
+		lv.RelativeTo = Enum.ActuatorRelativeTo.World
+		lv.ForceLimitMode = Enum.ForceLimitMode.PerAxis
+		-- in the air it also holds the height, so the dash goes where it points
+		lv.MaxAxesForce = Vector3.new(1, if grounded then 0 else 1, 1) * body.AssemblyMass * 3000
+		lv.Parent = body
+		thrust = lv
+	end
+	lv.VectorVelocity = velocity
+end
+
 -- Returns true when the press is spent (started, or can't be afforded).
 local function tryDodge(): boolean
 	if not hum or not root or not char then
 		return true
 	end
 	local now = os.clock()
-	if now < nextDodge or not grounded or not CharacterState.canAct(char) or attr("LockDodge") then
+	-- our own attack decides when it may be cut short; the server's Attacking arrives too late for that
+	local free = if CharacterController.mayDodge then CharacterController.mayDodge() else CharacterState.canDodge(char)
+	if now < nextDodge or not free or CharacterState.isStunned(char) or attr("LockDodge") then
+		return false
+	end
+	if not grounded and (not wantDash or airDashed) then
 		return false
 	end
 	local input = stick
-	local kind = if input.Magnitude > 0.1 then "Roll" else "Backstep"
+	local steering = input.Magnitude > 0.1
+	local kind = if wantDash then "Dash" elseif steering then "Roll" else "Backstep"
 	local spec = DODGES[kind]
 	if stamina() < spec.Cost then
+		tired()
 		return true
 	end
 	local _, facing = root.CFrame:ToOrientation()
-	local dir = if kind == "Roll" then input.Unit else -dirOf(facing)
+	local lockYaw = CameraController.getShiftLockYaw()
+	local dir, yaw
+	if kind == "Dash" then
+		-- where the stick points, or straight ahead; shiftlocked, the body keeps facing the target
+		dir = if steering then input.Unit else dirOf(lockYaw or facing)
+		yaw = lockYaw or yawOf(dir)
+		airDashed = not grounded
+	else
+		dir = if kind == "Roll" then input.Unit else -dirOf(facing)
+		yaw = if kind == "Roll" then yawOf(dir) else facing
+	end
 
+	endDodge()
 	nextDodge = now + spec.Cooldown
-	dodge = { kind = kind, dir = dir, yaw = if kind == "Roll" then yawOf(dir) else facing, start = now, spec = spec }
+	dodge = { kind = kind, dir = dir, yaw = yaw, start = now, spec = spec }
 	recoverUntil = 0
 	aimUntil = 0
 	pivoting = false
 	dodgeRemote:FireServer(dir, kind)
-	Locomotion.dodge(char, kind)
+	Locomotion.dodge(char, kind, dir)
+	if kind == "Dash" then
+		CameraController.punchFov(6, 0.28)
+	end
 	CharacterController.dodged:Fire(dir, kind)
 	return true
 end
@@ -172,12 +229,21 @@ function CharacterController.isDodging(): boolean
 	return dodge ~= nil
 end
 
+function CharacterController.isEvading(): boolean
+	local d = dodge
+	return d ~= nil and os.clock() - d.start < d.spec.IFrames
+end
+
 function CharacterController.isSprinting(): boolean
 	return sprinting
 end
 
 --- Turn quickly to `direction` and keep facing it. Used by attacks.
 function CharacterController.face(direction: Vector3, seconds: number)
+	if dodge and dodge.kind == "Dash" and not CharacterController.isEvading() then
+		endDodge() -- an attack out of a dash: the body turns to its target and keeps some of the speed
+		speed = math.min(speed, M.SprintSpeed)
+	end
 	aimYaw = yawOf(direction)
 	aimUntil = os.clock() + seconds
 end
@@ -229,7 +295,8 @@ local function step(dt: number)
 		hum.AutoRotate = true
 		hum.WalkSpeed = M.WalkSpeed
 		setSprinting(false)
-		speed, dodge, driving = 0, nil, false
+		endDodge()
+		speed, driving = 0, false
 		return
 	end
 	hum.AutoRotate = false
@@ -242,6 +309,9 @@ local function step(dt: number)
 		land()
 	end
 	grounded = not inAir
+	if grounded and not dodge then
+		airDashed = false
+	end
 
 	local locked = attr("LockMove") == true or CharacterState.isStunned(char)
 	setSprinting(not locked and dodge == nil and wantsSprint(moving))
@@ -255,7 +325,8 @@ local function step(dt: number)
 	hum.JumpHeight = if locked or dodge or attr("LockJump") or now < recoverUntil then 0 else baseJump
 	if locked then
 		-- stunned or in a scene: whatever locked us owns the body
-		speed, dodge, pivoting = 0, nil, false
+		endDodge()
+		speed, pivoting = 0, false
 		hum.WalkSpeed = 0
 		local _, y = root.CFrame:ToOrientation()
 		heading = y
@@ -272,14 +343,21 @@ local function step(dt: number)
 	if d then
 		local k = (now - d.start) / d.spec.Duration
 		if k >= 1 then
-			dodge = nil
-			d = nil
+			endDodge()
 			-- come out of it already moving if the stick is held
-			speed = if moving then M.WalkSpeed * 0.85 else M.WalkSpeed * 0.3
+			if d.kind == "Dash" then
+				speed = if not moving then M.WalkSpeed * 0.4 elseif sprintHeld or tapAt then M.SprintSpeed else M.WalkSpeed
+			else
+				speed = if moving then M.WalkSpeed * 0.85 else M.WalkSpeed * 0.3
+			end
+			d = nil
 		else
 			speed = PROFILE[d.kind](k) * PEAK[d.kind]
 			heading = yawOf(d.dir)
 			faceGoal, faceRate = d.yaw, 26
+			if d.kind == "Dash" then
+				push(d.dir * speed)
+			end
 		end
 	end
 
@@ -398,7 +476,9 @@ local function bindCharacter(c: Model)
 	hum = c:WaitForChild("Humanoid") :: Humanoid
 	root = c:WaitForChild("HumanoidRootPart") :: BasePart
 	assert(hum and root)
-	sprinting, dodge, pivoting, driving = false, nil, false, false
+	endDodge()
+	airDashed = false
+	sprinting, pivoting, driving = false, false, false
 	speed, fallSpeed, recoverUntil, aimUntil, nextDodge = 0, 0, 0, 0, 0
 	grounded = true
 	wantDodgeAt = -math.huge
@@ -419,6 +499,9 @@ function CharacterController.start()
 		needRepress = sprintHeld or tapAt ~= nil
 	end)
 	-- DodgeDenied (cooldown or stamina mismatch) needs no rollback: the roll plays out without i-frames
+	tired = function()
+		(require(script.Parent:WaitForChild("HUDController")) :: any).flash("Stamina")
+	end
 
 	local function press(name: string, keys: { any }, touch: string?, fn: (boolean, InputObject) -> ())
 		ContextActionService:BindAction(name, function(_, state, input)
@@ -451,17 +534,17 @@ function CharacterController.start()
 			needRepress = false
 		else
 			if tapAt and now - tapAt < M.TapTime then
-				wantDodgeAt = now
+				wantDodgeAt, wantDash = now, false
 			end
 			tapAt = nil
 		end
 	end)
-	press("Hollow_Dodge", Config.Keys.Dodge, "Dodge", function(down)
+	press("Hollow_Dash", Config.Keys.Dash, "Dash", function(down)
 		if down then
-			wantDodgeAt = os.clock()
+			wantDodgeAt, wantDash = os.clock(), true
 		end
 	end)
-	ContextActionService:SetPosition("Hollow_Dodge", UDim2.new(1, -170, 1, -100))
+	ContextActionService:SetPosition("Hollow_Dash", UDim2.new(1, -170, 1, -100))
 
 	UserInputService.WindowFocusReleased:Connect(function()
 		sprintHeld = false

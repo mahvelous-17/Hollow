@@ -1,0 +1,138 @@
+--!strict
+--[[
+	What a player sees of PvP besides the fight itself: the kill feed (top left), a banner when
+	they beat someone or are beaten, and a line above stamina while they are in a fight or safe
+	after spawning. Everything comes from the server (PvPService); nothing here decides anything.
+]]
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+
+local Net = require(ReplicatedStorage:WaitForChild("Hollow"):WaitForChild("Net"))
+local Ui = script.Parent.Parent:WaitForChild("Ui")
+local Art = require(Ui:WaitForChild("Art"))
+local Kit = require(Ui:WaitForChild("Kit"))
+local State = require(Ui:WaitForChild("State"))
+local Theme = require(Ui:WaitForChild("Theme"))
+
+local player = Players.LocalPlayer
+local C = Theme.Color
+local FEED_ROWS, FEED_TIME = 5, 6
+local BANNER_TIME = 2.6
+
+local PvPController = {}
+
+local rows: { Frame } = {}
+local feed: Frame
+local banner: Frame
+local bannerScale: UIScale
+local bannerSplash: ImageLabel
+local bannerTitle: TextLabel
+local bannerNote: TextLabel
+local bannerToken = 0
+local status: TextLabel
+
+local function build()
+	local root = Kit.root(Kit.gui("HollowPvP", 7), 0.72, true)
+
+	feed = Kit.box({ Name = "Feed", Position = UDim2.fromOffset(28, 14), Size = UDim2.fromOffset(360, 160) }, root)
+	Kit.column(feed, 4)
+	Kit.onDevice(function(device)
+		feed.Position = UDim2.fromOffset(28, if device == "Touch" then 176 else 14) -- under the vitals on touch
+	end)
+
+	banner = Kit.box({ Name = "Banner", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.26), Size = UDim2.fromOffset(620, 110), Visible = false }, root)
+	bannerScale = Kit.make("UIScale", {}, banner)
+	bannerSplash = Art.sprite("Bar", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.42), Size = UDim2.fromOffset(600, 74), ImageColor3 = C.Ink, ImageTransparency = 0.2 }, banner)
+	bannerTitle = Kit.title("", 38, { Position = UDim2.fromOffset(0, 20), Size = UDim2.new(1, 0, 0, 50), TextXAlignment = Enum.TextXAlignment.Center, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 2 }, banner)
+	bannerNote = Kit.text("", { Position = UDim2.fromOffset(0, 82), Size = UDim2.new(1, 0, 0, 22), TextXAlignment = Enum.TextXAlignment.Center, FontFace = Theme.Font.Bold, TextStrokeTransparency = 0.5, ZIndex = 2 }, banner)
+
+	status = Kit.text("", { Name = "Status", AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -100), Size = UDim2.fromOffset(300, 20), TextXAlignment = Enum.TextXAlignment.Center, FontFace = Theme.Font.Bold, TextStrokeColor3 = C.Ink, TextStrokeTransparency = 0.4 }, root)
+
+	State.menuChanged:Connect(function(open)
+		root.Visible = not open
+	end)
+end
+
+local function show(title: string, note: string, color: Color3)
+	bannerToken += 1
+	local token = bannerToken
+	bannerTitle.Text = string.upper(title)
+	bannerTitle.TextColor3 = C.Paper
+	bannerNote.Text = note
+	bannerSplash.ImageColor3 = color
+	banner.Visible = true
+	bannerScale.Scale = 1.25
+	Kit.tween(bannerScale, TweenInfo.new(0.25, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 })
+	task.delay(BANNER_TIME, function()
+		if token == bannerToken then
+			banner.Visible = false
+		end
+	end)
+end
+
+local function addRow(killer: string, victim: string, mine: boolean, left: boolean)
+	local row = Kit.box({ Name = "Row", LayoutOrder = math.floor(os.clock() * 1000), Size = UDim2.fromOffset(360, 26) }, feed)
+	Art.sprite("Panel", { Position = UDim2.fromOffset(-14, -3), Size = UDim2.fromOffset(380, 32), ImageColor3 = if mine then C.Red else C.Ink, ImageTransparency = 0.3 }, row)
+	local line = Kit.box({ Position = UDim2.fromOffset(4, 0), Size = UDim2.fromScale(1, 1), ZIndex = 2 }, row)
+	Kit.row(line, 6)
+	for i, part in { killer, if left then "chased off" else "beat", victim } do
+		Kit.text(part, { LayoutOrder = i, TextSize = 16, FontFace = if i == 2 then Theme.Font.Medium else Theme.Font.Heavy, TextColor3 = if i == 2 then C.Mute else C.Paper, TextStrokeTransparency = 0.6 }, line)
+	end
+	table.insert(rows, row)
+	if #rows > FEED_ROWS then
+		(table.remove(rows, 1) :: Frame):Destroy()
+	end
+	task.delay(FEED_TIME, function()
+		local i = table.find(rows, row)
+		if i then
+			table.remove(rows, i)
+			row:Destroy()
+		end
+	end)
+end
+
+local function onFeed(killer: string, victim: string, killerId: number, victimId: number, streak: number, left: boolean)
+	local me = player.UserId
+	addRow(killer, victim, killerId == me or victimId == me, left)
+	if killerId == me then
+		show(
+			if left then `{victim} ran` else `{victim} is down`,
+			if streak > 1 then `{streak} in a row` elseif left then "Leaving a fight counts as a loss." else "",
+			C.Red
+		)
+	elseif victimId == me then
+		show("You are down", `Beaten by {killer}`, C.Ink)
+	end
+end
+
+local function secondsLeft(holder: Instance?, name: string): number
+	local t = holder and holder:GetAttribute(name)
+	return if type(t) == "number" then t - Workspace:GetServerTimeNow() else 0
+end
+
+local function refreshStatus()
+	local safe = secondsLeft(player.Character, "SafeUntil")
+	local text, color = "", C.Paper
+	if safe > 0 then
+		text = `Safe for {math.ceil(safe)} s, or until you attack`
+	elseif secondsLeft(player, "InFightUntil") > 0 then
+		text, color = "In a fight", C.RedSoft
+	end
+	if status.Text ~= text then
+		status.Text, status.TextColor3 = text, color
+	end
+end
+
+function PvPController.init()
+	build()
+end
+
+function PvPController.start()
+	Net.event("PvP", "Feed").OnClientEvent:Connect(onFeed)
+	RunService.Heartbeat:Connect(refreshStatus)
+end
+
+return PvPController

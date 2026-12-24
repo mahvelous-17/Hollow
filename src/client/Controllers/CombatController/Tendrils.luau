@@ -1866,7 +1866,7 @@ function Tendrils.shudder(model: Model)
 end
 
 --- Play a strike path now. An NPC's strike also pulls the tendrils out; a player's
---- are only out while the server says so (Q).
+--- are only out while the server says so (1).
 function Tendrils.strike(model: Model, moveId: string)
 	local move = MarrowLash.Moves[moveId]
 	if not move then

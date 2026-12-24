@@ -666,6 +666,8 @@ Timing, size and damage are unchanged.
 - **Blood:** drops land on the ground behind you and fade after about 4 s (`Fx.bloodDrops`).
 - **Stutter:** the first pull-out after joining froze for about 0.1 to 0.2 s while the engine built the kit's materials. `warmUp` in `Myriad.luau` now draws each piece about a pixel wide for 3 s after joining, so that cost falls in the loading period.
 
+> **Keys changed since:** the kagune is on **1** and Q is a dash. See [[PvP and parry]].
+
 ### Q pulls the kagune out, and Marrow grows like wings (Dec 23)
 
 Aaron's ask: no kagune popping out on a click. Q pulls it out, Q puts it away.

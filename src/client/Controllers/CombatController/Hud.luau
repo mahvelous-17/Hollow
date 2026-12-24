@@ -30,7 +30,7 @@ local KEYS = {
 	Lash = { "M1", "R2" },
 	Skewer = { "E", "Y" },
 	Guard = { "R", "L2" },
-	Draw = { "Q", "D-pad ↓" },
+	Draw = { "1", "D-pad ↓" },
 	Block = { "F", "L1" },
 	Form = { "G", "D-pad ↑" },
 }

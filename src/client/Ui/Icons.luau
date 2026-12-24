@@ -3,7 +3,7 @@
 	Small line icons for controls; abilities have paintings, see Art. Drawn with Path2D, so they
 	stay sharp at every size and need no uploads.
 	Each icon is a list of strokes on a 24 x 24 grid; a stroke is x, y pairs.
-	Icons.new(parent, "Dodge", color, thickness) -> icon; icon.setColor(c), icon.setAlpha(transparency)
+	Icons.new(parent, "Dash", color, thickness) -> icon; icon.setColor(c), icon.setAlpha(transparency)
 ]]
 local Theme = require(script.Parent:WaitForChild("Theme"))
 
@@ -24,7 +24,7 @@ end
 local ICONS: { [string]: { { number } } } = {
 	Form = { arc(12, 12, 8.5, 200, 340, 9), { 20.4, 3.6, 20, 9, 14.8, 8.2 }, arc(12, 12, 8.5, 20, 160, 9), { 3.6, 20.4, 4, 15, 9.2, 15.8 } },
 	Sprint = { { 4, 5, 11, 12, 4, 19 }, { 12, 5, 19, 12, 12, 19 } },
-	Dodge = { arc(12, 12, 8, -200, 70, 14), { 9.6, 15.8, 14.8, 19.5, 11, 23 } },
+	Dash = { { 13, 4.5, 21, 12, 13, 19.5 }, { 5, 7, 11, 7 }, { 2, 12, 14, 12 }, { 5, 17, 11, 17 } },
 	Lock = { arc(12, 12, 6.5, 0, 360, 18), { 12, 1.5, 12, 7 }, { 12, 17, 12, 22.5 }, { 1.5, 12, 7, 12 }, { 17, 12, 22.5, 12 } },
 	Close = { { 5, 5, 19, 19 }, { 19, 5, 5, 19 } },
 	Menu = { { 4, 7, 20, 7 }, { 4, 12, 20, 12 }, { 4, 17, 20, 17 } },

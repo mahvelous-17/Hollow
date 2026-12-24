@@ -55,7 +55,7 @@ type Rig = {
 	dip: number, dipVel: number, drop: number,
 	guard: number, weight: number, hipYaw: number, seed: number,
 	bend: number, bendVel: number, bendS: number, bendSVel: number, -- the chest trailing the hips
-	dodge: { kind: string, start: number }?,
+	dodge: { kind: string, start: number, dir: Vector3? }?,
 	conns: { RBXScriptConnection },
 }
 
@@ -180,11 +180,57 @@ function Locomotion.puff(position: Vector3, count: number)
 end
 
 -- ------------------------------------------------------------------ events
---- Start the roll or backstep animation. The local player calls it when the key is pressed.
-function Locomotion.dodge(model: Model, kind: string)
+-- What a dash leaves behind: dust where the foot pushed off, a rush of air, and thin streaks.
+local function dashFx(rig: Rig, dir: Vector3)
+	local root = rig.root
+	if rig.grounded then
+		Locomotion.puff(root.Position - Vector3.new(0, rig.stand, 0) - dir, 9)
+	end
+	local s = root:FindFirstChild("HollowDash") :: Sound?
+	if not s then
+		local new = Instance.new("Sound")
+		new.Name = "HollowDash"
+		new.SoundId = "rbxassetid://9120972321"
+		new.Volume = 0.6
+		new.RollOffMode = Enum.RollOffMode.InverseTapered
+		new.RollOffMinDistance = 10
+		new.RollOffMaxDistance = 110
+		new.Parent = root
+		s = new
+	end
+	local rush = s :: Sound
+	rush.PlaybackSpeed = 0.82 + math.random() * 0.1
+	rush.TimePosition = 0
+	rush:Play()
+	for _, at in { Vector3.new(0.9, 1.1, 0), Vector3.new(-0.8, 0.2, 0), Vector3.new(0.3, -1.5, 0) } do
+		local a, b = Instance.new("Attachment"), Instance.new("Attachment")
+		a.Position, b.Position = at, at + Vector3.new(0, 0.16, 0)
+		local trail = Instance.new("Trail")
+		trail.Attachment0, trail.Attachment1 = a, b
+		trail.FaceCamera = true
+		trail.Lifetime = 0.16
+		trail.LightInfluence = 0.6
+		trail.Color = ColorSequence.new(Color3.fromRGB(226, 214, 208), Color3.fromRGB(150, 26, 40))
+		trail.Transparency = NumberSequence.new(0.45, 1)
+		trail.WidthScale = NumberSequence.new(1, 0)
+		a.Parent, b.Parent, trail.Parent = root, root, a
+		task.delay(DODGES.Dash.Duration, function()
+			trail.Enabled = false
+			task.wait(0.2)
+			a:Destroy()
+			b:Destroy()
+		end)
+	end
+end
+
+--- Start the dash, roll or backstep animation. The local player calls it when the key is pressed.
+function Locomotion.dodge(model: Model, kind: string, dir: Vector3?)
 	local rig = rigs[model]
 	if rig and DODGES[kind] then
-		rig.dodge = { kind = kind, start = os.clock() }
+		rig.dodge = { kind = kind, start = os.clock(), dir = dir }
+		if kind == "Dash" and dir then
+			dashFx(rig, dir)
+		end
 		if kind == "Roll" then
 			task.delay(DODGES.Roll.Duration * 0.3, function()
 				if rig.root.Parent and rig.grounded then
@@ -223,8 +269,9 @@ local function track(model: Model, isLocal: boolean)
 		if not isLocal then
 			table.insert(rig.conns, model:GetAttributeChangedSignal("DodgeStart"):Connect(function()
 				local kind = model:GetAttribute("DodgeKind")
+				local dir = model:GetAttribute("DodgeDir")
 				if type(kind) == "string" then
-					Locomotion.dodge(model, kind)
+					Locomotion.dodge(model, kind, if typeof(dir) == "Vector3" then dir else nil)
 				end
 			end))
 		end
@@ -522,13 +569,20 @@ local function animate(rig: Rig, dt: number, now: number)
 
 	-- ---- dodge progress
 	local dodge = rig.dodge
-	local rollW, stepW, k = 0, 0, 0
+	local rollW, stepW, dashW, k = 0, 0, 0, 0
+	local dashDir = Vector3.new(0, 0, -1)
 	if dodge then
 		k = (now - dodge.start) / DODGES[dodge.kind].Duration
 		if k >= 1 then
 			rig.dodge = nil
 		elseif dodge.kind == "Roll" then
 			rollW = smooth(k / 0.13) * (1 - smooth((k - 0.62) / 0.3))
+		elseif dodge.kind == "Dash" then
+			-- low, stretched along the ground and leaning the way it goes
+			dashW = smooth(k / 0.16) * (1 - smooth((k - 0.62) / 0.38))
+			dashDir = rootCF:VectorToObjectSpace(dodge.dir or rootCF.LookVector)
+			pelvis = (CFrame.new(0, -0.3 * L * dashW, 0) * pelvis.Rotation:Lerp(ID, dashW)) + pelvis.Position
+			pelvis *= CFrame.fromAxisAngle(up:Cross(dashDir).Unit, rad(26 * dashW))
 		else
 			stepW = sin(math.pi * clamp(k, 0, 1)) ^ 0.7
 			pelvis = pelvis + Vector3.new(0, -0.1 * L * stepW, 0)
@@ -604,6 +658,14 @@ local function animate(rig: Rig, dt: number, now: number)
 			-- backstep: push off, feet trail in front of the retreating body
 			local hop = sin(math.pi * clamp(k / 0.75, 0, 1))
 			target += Vector3.new(0, 0.1 * L * hop, -(if leg.side == 1 then 0.42 else 0.12) * L * stepW)
+		end
+
+		if dashW > 0 then
+			-- one leg drives under the body, the other is still pushing
+			local lead = leg.side == (if dashDir.X < -0.3 then -1 else 1)
+			local reach = dashDir * L * (if lead then 0.4 else -0.6)
+			target = target:Lerp(Vector3.new(x, rest.Y + (if lead then 0.16 else 0.2) * L + leg.ground * planted, 0) + reach, dashW)
+			pitch = mix(pitch, if lead then -8 else -42, dashW)
 		end
 
 		local tilt = ID
@@ -691,6 +753,10 @@ local function animate(rig: Rig, dt: number, now: number)
 			local hang = deg(late - dip / L * 30, 0, s * (math.abs(late) * 0.2 - dip / L * 40) + clamp(rig.bendSVel * 0.06, -12, 12))
 			out[side .. "Shoulder"] = out[side .. "Shoulder"]:Lerp(hang * rested[side .. "Shoulder"], arm)
 			out[side .. "Elbow"] = out[side .. "Elbow"]:Lerp(deg(math.abs(late) * 0.5, 0, 0) * rested[side .. "Elbow"], arm)
+		end
+		if dashW > 0 then -- arms swept back by the speed
+			out[side .. "Shoulder"] = out[side .. "Shoulder"]:Lerp(deg(-46, 0, s * 20), dashW)
+			out[side .. "Elbow"] = out[side .. "Elbow"]:Lerp(deg(26, 0, 0), dashW)
 		end
 		out[side .. "Wrist"] = deg(wrist, 0, 0)
 	end
