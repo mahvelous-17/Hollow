@@ -43,7 +43,7 @@ export type Dodge = { Cost: number, Duration: number, Distance: number, IFrames:
 -- The dash is the quick one: further and faster than a roll, any direction, once per jump in the
 -- air, but it protects you for a third of the time. All dodges share one cooldown.
 Config.Dodges = {
-	Dash = { Cost = 18, Duration = 0.27, Distance = 15, IFrames = 0.2, Cooldown = 0.85 },
+	Dash = { Cost = 18, Duration = 0.36, Distance = 18, IFrames = 0.2, Cooldown = 0.85 },
 	Roll = { Cost = 22, Duration = 0.72, Distance = 12.5, IFrames = 0.43, Cooldown = 0.74 },
 	Backstep = { Cost = 14, Duration = 0.48, Distance = 6.5, IFrames = 0.24, Cooldown = 0.56 },
 } :: { [string]: Dodge }
@@ -63,6 +63,7 @@ Config.Camera = {
 	FollowRate = 8, -- higher = tighter
 	FollowRateY = 6,
 	FollowMax = 2.4, -- studs it may fall behind
+	DashSlack = 2.6, -- this much more during a dash, so you see yourself shoot ahead
 
 	DriftDelay = 1.6, -- seconds without looking around before the camera swings behind you
 	DriftRate = 0.55, -- rad/s at most

@@ -16,7 +16,16 @@ Aaron's ask (Dec 23): a working PvP system with a parry, the kagune on 1, and a 
 | Sprint | hold Shift | L3 |
 
 ## Dash
-15 studs in 0.27 s in any direction, full speed on the first frame, untouchable for the first 0.2 s, 18 stamina, 0.85 s cooldown. Works once per jump in the air. It cuts the end of an attack short, and an attack cuts the end of the dash short. Numbers: `Config.Dodges.Dash`.
+18 studs in 0.36 s in any direction, untouchable for the first 0.2 s, 18 stamina, 0.85 s cooldown. Works once per jump in the air. It cuts the end of an attack short, and an attack cuts the end of the dash short. You can jump out of it after the untouchable part and keep the speed. Numbers: `Config.Dodges.Dash`.
+
+- **Speed:** full speed (~78 studs/s) from the first frame for 0.1 s, then it eases down to a run. Keep holding a direction and you run out of it; let go and it skids about 2 studs. The old dash dropped from 64 to 13 in 0.05 s, which felt like hitting a wall.
+- **Body:** a low lunge and a planted catch, with separate shapes for forward, sideways and back, mixed for diagonals (`LUNGE` and `CATCH` in `Locomotion`).
+- **Kagune:** both forms stream out behind the body and swing back up (`DASH_DRAG`, `DASH_BEND`).
+- **Camera:** falls up to 2.6 studs behind (`Config.Camera.DashSlack`), widens a little and leans to the side.
+- **Effects:** dust from the push-off and under the catching foot, a scuff and a rush of air. No lines, trails or afterimages.
+- **Other players' dashes:** the pose waits up to 0.25 s for their body to start moving, because the news of a dash arrives before the smoothed movement.
+
+![[dash_before_after.jpg]]
 
 ## Parry
 F must go down at most 0.3 s before the hit, with the attacker in front. No damage; the attacker is stunned for 1.1 s and thrown back a little, which is enough for a free combo. A try that catches nothing starts a 0.75 s cooldown, so mashing F does not work, but holding F still blocks. Numbers: `Combat/Block`.
@@ -24,7 +33,7 @@ F must go down at most 0.3 s before the hit, with the attacker in front. No dama
 A lash lands 0.2 s after it starts, so a parry is mostly a read of the rhythm. The slow fourth lash (0.38 s) is the easiest one to catch: block the first three, let go, and tap F again. If parrying proves too hard, raise `PARRY_WINDOW` first, then the lashes' `hitAt`.
 
 ![[pvp_parry_and_dash_poses.jpg]]
-*Top: parry, 0.08, 0.3 and 0.6 s after the hit. Bottom: dash, 0.06, 0.14 and 0.22 s in.*
+*Top: parry, 0.08, 0.3 and 0.6 s after the hit. The bottom row shows the old dash.*
 
 ## Aiming
 In shiftlock an attack goes where the camera looks. With a free camera it goes where you are walking, and if you stand still it turns to the closest target, the ones in front first. While you block with a free camera the body keeps turning to the closest target, because the block only covers the front.

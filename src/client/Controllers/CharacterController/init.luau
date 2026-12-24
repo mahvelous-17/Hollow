@@ -87,12 +87,15 @@ local function turnTo(yaw: number, goal: number, step: number): number
 	return yaw + math.clamp(wrap(goal - yaw), -step, step)
 end
 
+local DASH_OUT = 0.25 -- share of the dash's top speed left at its end
+local DASH_STEER = 4 -- rad/s the stick can bend it once it is no longer untouchable
+
 -- Speed over a dodge, 0..1 in time. The roll carries through the tuck and settles as you stand up;
 -- the backstep is one push. Scaled so the area covers exactly Distance.
 local PROFILE: { [string]: (number) -> number } = {
-	-- full speed at once, held, then a short slide out of it
+	-- everything in the first moment, then it eases out to about sprint speed
 	Dash = function(k)
-		return if k < 0.55 then 1 else 1 - 0.7 * ((k - 0.55) / 0.45) ^ 1.5
+		return if k < 0.28 then 1 else DASH_OUT + (1 - DASH_OUT) * (1 - (k - 0.28) / 0.72) ^ 2
 	end,
 	Roll = function(k)
 		if k < 0.1 then
@@ -219,7 +222,10 @@ local function tryDodge(): boolean
 	dodgeRemote:FireServer(dir, kind)
 	Locomotion.dodge(char, kind, dir)
 	if kind == "Dash" then
-		CameraController.punchFov(6, 0.28)
+		local right = workspace.CurrentCamera.CFrame.RightVector
+		CameraController.punchFov(9, 0.42)
+		CameraController.loosen(Config.Camera.DashSlack)
+		CameraController.footfall(1.5, -dir:Dot(right) * 1.6) -- the view sinks and leans with it
 	end
 	CharacterController.dodged:Fire(dir, kind)
 	return true
@@ -322,7 +328,9 @@ local function step(dt: number)
 		end
 	end
 
-	hum.JumpHeight = if locked or dodge or attr("LockJump") or now < recoverUntil then 0 else baseJump
+	-- a jump may carry on the speed of a dash once its safe part is over
+	local held = dodge ~= nil and (dodge.kind ~= "Dash" or CharacterController.isEvading())
+	hum.JumpHeight = if locked or held or attr("LockJump") or now < recoverUntil then 0 else baseJump
 	if locked then
 		-- stunned or in a scene: whatever locked us owns the body
 		endDodge()
@@ -342,19 +350,38 @@ local function step(dt: number)
 	local d = dodge
 	if d then
 		local k = (now - d.start) / d.spec.Duration
-		if k >= 1 then
+		if d.kind == "Dash" then
+			Locomotion.steering = moving
+			-- stopped by a wall: end it there instead of pushing on
+			if now - d.start > 0.07 and root.AssemblyLinearVelocity:Dot(d.dir) < speed * 0.2 then
+				endDodge()
+				speed = 0
+				d = nil
+			end
+		end
+		if not d then
+			-- already over
+		elseif k >= 1 then
 			endDodge()
 			-- come out of it already moving if the stick is held
 			if d.kind == "Dash" then
-				speed = if not moving then M.WalkSpeed * 0.4 elseif sprintHeld or tapAt then M.SprintSpeed else M.WalkSpeed
+				-- the speed left over runs out into the run, or into a short skid
+				speed = if moving then DASH_OUT * PEAK.Dash else M.WalkSpeed
 			else
 				speed = if moving then M.WalkSpeed * 0.85 else M.WalkSpeed * 0.3
 			end
 			d = nil
 		else
 			speed = PROFILE[d.kind](k) * PEAK[d.kind]
+			if d.kind == "Dash" and moving and now - d.start > d.spec.IFrames then
+				local bent = turnTo(yawOf(d.dir), yawOf(input), DASH_STEER * dt)
+				d.dir = dirOf(bent)
+				if not CameraController.getShiftLockYaw() then
+					d.yaw = bent
+				end
+			end
 			heading = yawOf(d.dir)
-			faceGoal, faceRate = d.yaw, 26
+			faceGoal, faceRate = d.yaw, (if d.kind == "Dash" then 40 else 26)
 			if d.kind == "Dash" then
 				push(d.dir * speed)
 			end

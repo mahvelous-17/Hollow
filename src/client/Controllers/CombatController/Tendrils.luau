@@ -90,6 +90,7 @@ local WRAP: { [string]: Wrap } = {
 	R = { radius = 1.95, turn = math.rad(545), from = 0.1, to = -1.9 },
 	L = { radius = 2.45, turn = math.rad(545), from = -1.7, to = 0.7 },
 }
+local DASH_DRAG, DASH_SINK = 5.5, 3.2 -- studs back and down that a dash pulls the hooks
 local WRAP_SLIM = 0.5 -- the thick root stretches thin as it winds round
 local WRAP_OVERLAP = 0.7 -- shorter links on the tight bends, or their ends stick out
 local WRAP_CURL = 2.9 -- the hook closes up against the shell
@@ -211,6 +212,7 @@ type Arm = {
 	nextDrip: number,
 	wasFast: boolean,
 	tipVel: Vector3,
+	sweep: Vector3, -- how far a dash drags the hook behind the body, studs
 	lastTip: Vector3?,
 	lastNormal: Vector3?,
 	-- hand-off blend: when a strike starts, changes or ends, the tip target eases
@@ -658,6 +660,7 @@ local function buildArm(side: Side, folder: Model): Arm
 		spinRate = 0.45,
 		curl = CLAW_CURL_IDLE,
 		tipVel = Vector3.zero,
+		sweep = Vector3.zero,
 		tension = 0,
 		drops = drops,
 		dropVel = table.create(DROPS, Vector3.zero),
@@ -1449,6 +1452,12 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 	local anchor = (tcf * CFrame.new(0.42 * s, 0.35, 0.22)).Position
 	local skin = (tcf * CFrame.new(0.42 * s, 0.35, 0.5)).Position
 	local tip = root.CFrame:PointToWorldSpace(tipLocal)
+	-- faster than any run: the tendrils stream out behind, then swing back up
+	local flat = root.AssemblyLinearVelocity * Vector3.new(1, 0, 1)
+	local rush = math.clamp((flat.Magnitude - 28) / 35, 0, 1) * (1 - sb) * (1 - rig.wrap)
+	local drag = if rush > 0 then -flat.Unit * (DASH_DRAG * rush) - Vector3.new(0, DASH_SINK * rush, 0) else Vector3.zero
+	arm.sweep = arm.sweep:Lerp(drag, 1 - math.exp(-dt * (if rush > 0 then 24 else 5)))
+	tip += arm.sweep
 	local back = -tcf.LookVector
 	local up = tcf.UpVector
 	local right = tcf.RightVector * s

@@ -18,6 +18,7 @@
 	forward, knee -X bends it, waist and root -X lean forward.
 ]]
 local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Hollow = ReplicatedStorage:WaitForChild("Hollow")
@@ -26,6 +27,8 @@ local Idle = require(script.Parent:WaitForChild("Idle"))
 local Strides = require(script.Parent:WaitForChild("Strides"))
 
 local DODGES = Config.Dodges
+local DASH_CATCH = 0.2 -- seconds into a dash when the foot comes down to catch it
+local DASH_SETTLE = 0.42 -- from there until the pose is gone; it outlasts the dash itself
 local VIEW_RANGE = 140 -- studs from the camera; further away the stock animation is fine
 local TAU = math.pi * 2
 local ID = CFrame.identity
@@ -61,6 +64,7 @@ type Rig = {
 
 local Locomotion = {}
 --- Called for each step the local player takes: weight 0..1, side 1 right or -1 left.
+Locomotion.steering = false -- the local player is holding a direction
 Locomotion.onStep = nil :: ((number, number) -> ())?
 
 local rigs: { [Model]: Rig } = {}
@@ -180,11 +184,56 @@ function Locomotion.puff(position: Vector3, count: number)
 end
 
 -- ------------------------------------------------------------------ events
--- What a dash leaves behind: dust where the foot pushed off, a rush of air, and thin streaks.
+local stepSound: (Rig) -> Sound
+
+local kick: ParticleEmitter? = nil
+--- Dust thrown along the ground in `dir`, by a foot that pushes off or skids.
+local function kickDust(position: Vector3, dir: Vector3, count: number, power: number)
+	local e = kick
+	if not e or not e.Parent then
+		local att = Instance.new("Attachment")
+		att.Name = "HollowKick"
+		att.Parent = workspace.Terrain
+		e = Instance.new("ParticleEmitter")
+		e.Texture = "rbxasset://textures/particles/smoke_main.dds"
+		e.Enabled = false
+		e.EmissionDirection = Enum.NormalId.Front
+		e.Color = ColorSequence.new(Color3.fromRGB(168, 162, 156))
+		e.LightInfluence = 1
+		e.Lifetime = NumberRange.new(0.3, 0.65)
+		e.Drag = 6
+		e.Acceleration = Vector3.new(0, 2, 0)
+		e.SpreadAngle = Vector2.new(12, 34)
+		e.Rotation = NumberRange.new(0, 360)
+		e.RotSpeed = NumberRange.new(-90, 90)
+		e.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.5), NumberSequenceKeypoint.new(0.3, 1.7), NumberSequenceKeypoint.new(1, 2.8) })
+		e.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.4), NumberSequenceKeypoint.new(0.4, 0.68), NumberSequenceKeypoint.new(1, 1) })
+		e.Parent = att
+		kick = e
+	end
+	local emitter = e :: ParticleEmitter
+	emitter.Speed = NumberRange.new(5 * power, 20 * power);
+	(emitter.Parent :: Attachment).WorldCFrame = CFrame.lookAlong(position + Vector3.new(0, 0.3, 0), (dir + Vector3.new(0, 0.18, 0)).Unit)
+	emitter:Emit(count)
+end
+
+-- What a dash leaves behind: dust thrown back by the push-off, a rush of air, and dust again
+-- under the foot that catches it.
 local function dashFx(rig: Rig, dir: Vector3)
 	local root = rig.root
+	local down = Vector3.new(0, rig.stand, 0)
 	if rig.grounded then
-		Locomotion.puff(root.Position - Vector3.new(0, rig.stand, 0) - dir, 9)
+		kickDust(root.Position - down - dir * 0.6, -dir, 22, 1)
+		local scuff = stepSound(rig)
+		scuff.Volume, scuff.PlaybackSpeed, scuff.TimePosition = 0.55, 0.62, 0
+		scuff:Play()
+	end
+	for i = 0, 2 do
+		task.delay(DASH_CATCH + 0.04 + i * 0.05, function()
+			if root.Parent and rig.grounded and rig.dodge and rig.dodge.kind == "Dash" then
+				kickDust(root.Position - down + dir * 1.1, dir, 4, 0.45)
+			end
+		end)
 	end
 	local s = root:FindFirstChild("HollowDash") :: Sound?
 	if not s then
@@ -202,26 +251,9 @@ local function dashFx(rig: Rig, dir: Vector3)
 	rush.PlaybackSpeed = 0.82 + math.random() * 0.1
 	rush.TimePosition = 0
 	rush:Play()
-	for _, at in { Vector3.new(0.9, 1.1, 0), Vector3.new(-0.8, 0.2, 0), Vector3.new(0.3, -1.5, 0) } do
-		local a, b = Instance.new("Attachment"), Instance.new("Attachment")
-		a.Position, b.Position = at, at + Vector3.new(0, 0.16, 0)
-		local trail = Instance.new("Trail")
-		trail.Attachment0, trail.Attachment1 = a, b
-		trail.FaceCamera = true
-		trail.Lifetime = 0.16
-		trail.LightInfluence = 0.6
-		trail.Color = ColorSequence.new(Color3.fromRGB(226, 214, 208), Color3.fromRGB(150, 26, 40))
-		trail.Transparency = NumberSequence.new(0.45, 1)
-		trail.WidthScale = NumberSequence.new(1, 0)
-		a.Parent, b.Parent, trail.Parent = root, root, a
-		task.delay(DODGES.Dash.Duration, function()
-			trail.Enabled = false
-			task.wait(0.2)
-			a:Destroy()
-			b:Destroy()
-		end)
-	end
 end
+
+local REMOTE_WAIT = 0.25 -- longest another player's dash pose waits for their body to move
 
 --- Start the dash, roll or backstep animation. The local player calls it when the key is pressed.
 function Locomotion.dodge(model: Model, kind: string, dir: Vector3?)
@@ -271,6 +303,12 @@ local function track(model: Model, isLocal: boolean)
 				local kind = model:GetAttribute("DodgeKind")
 				local dir = model:GetAttribute("DodgeDir")
 				if type(kind) == "string" then
+					-- the news arrives before the smoothed movement does: wait for the body to set off
+					local root = (rig :: Rig).root
+					local giveUp = os.clock() + REMOTE_WAIT
+					while kind == "Dash" and os.clock() < giveUp and root.AssemblyLinearVelocity.Magnitude < 35 do
+						RunService.PreAnimation:Wait()
+					end
 					Locomotion.dodge(model, kind, if typeof(dir) == "Vector3" then dir else nil)
 				end
 			end))
@@ -333,6 +371,57 @@ local REACH: { [string]: CFrame } = {
 	RightElbow = deg(28, 0, 0), LeftElbow = deg(36, 0, 0),
 }
 
+-- The dash is a lunge, then a catch: a foot plants ahead and the body sits back against the speed.
+-- Runners go straight from the lunge into their stride. Every shape is given for a dash forward, to
+-- the side and backward, and mixed by the direction. Lengths are in leg lengths, angles in degrees;
+-- `tilt` leans the way the dash goes, `lead` is the leg on that side.
+type Shape = {
+	tilt: number, chest: number, drop: number,
+	leadOut: number, leadUp: number, leadPitch: number,
+	trailOut: number, trailUp: number, trailPitch: number,
+	arm: number, armOut: number, elbow: number, -- both arms
+	split: number, -- arm on the far side minus arm on the near side
+}
+local LUNGE: { [string]: Shape } = {
+	Front = {
+		tilt = 46, chest = 16, drop = 0.3, leadOut = 0.5, leadUp = 0.34, leadPitch = -6,
+		trailOut = -0.95, trailUp = 0.26, trailPitch = -68, arm = -64, armOut = 16, elbow = 10, split = 22,
+	},
+	Side = {
+		tilt = 30, chest = 10, drop = 0.34, leadOut = 0.72, leadUp = 0.16, leadPitch = 0,
+		trailOut = -0.78, trailUp = 0.08, trailPitch = -22, arm = 6, armOut = 44, elbow = 34, split = -40,
+	},
+	Back = {
+		tilt = -24, chest = -22, drop = 0.42, leadOut = 0.62, leadUp = 0.2, leadPitch = -40,
+		trailOut = -0.86, trailUp = 0.14, trailPitch = 16, arm = 46, armOut = 30, elbow = 16, split = 44,
+	},
+}
+local CATCH: { [string]: Shape } = {
+	Front = {
+		tilt = 2, chest = 28, drop = 0.46, leadOut = 0.72, leadUp = 0, leadPitch = 8,
+		trailOut = -0.72, trailUp = 0.06, trailPitch = -48, arm = 4, armOut = 40, elbow = 34, split = 56,
+	},
+	Side = {
+		tilt = -14, chest = 8, drop = 0.36, leadOut = 0.66, leadUp = 0, leadPitch = 0,
+		trailOut = -0.3, trailUp = 0, trailPitch = -8, arm = 16, armOut = 38, elbow = 40, split = 30,
+	},
+	Back = {
+		tilt = -26, chest = -16, drop = 0.5, leadOut = 0.78, leadUp = 0.05, leadPitch = -38,
+		trailOut = -0.5, trailUp = 0, trailPitch = 0, arm = 30, armOut = 32, elbow = 34, split = 50,
+	},
+}
+local shape: Shape = table.clone(LUNGE.Front)
+--- Mix the shape of this moment into `shape`: `x`, `z` is the direction in body space, `catch` 0..1.
+local function shapeDash(x: number, z: number, catch: number)
+	local ahead = if z < 0 then "Front" else "Back"
+	local a, b = (LUNGE :: any)[ahead], (LUNGE :: any).Side
+	local c, d = (CATCH :: any)[ahead], (CATCH :: any).Side
+	local side = x * x / math.max(x * x + z * z, 1e-6)
+	for key in shape :: any do
+		(shape :: any)[key] = mix(mix(a[key], b[key], side), mix(c[key], d[key], side), catch)
+	end
+end
+
 -- ------------------------------------------------------------------ per frame
 -- When something else owns the body (sitting, climbing, swimming, emotes, death), let it.
 local FREE = {
@@ -362,7 +451,7 @@ end
 
 -- One step: scuff and thud, dust when sprinting, and a nudge for the local camera.
 local SCUFFS = { 9118598469, 9118598279, 9118598729, 9118597462 } -- Pro Sound Effects, free on the Creator Store
-local function stepSound(rig: Rig): Sound
+function stepSound(rig: Rig): Sound
 	local pick = math.random(#SCUFFS)
 	local found = rig.root:FindFirstChild("HollowStep" .. pick)
 	if found then
@@ -571,18 +660,25 @@ local function animate(rig: Rig, dt: number, now: number)
 	local dodge = rig.dodge
 	local rollW, stepW, dashW, k = 0, 0, 0, 0
 	local dashDir = Vector3.new(0, 0, -1)
+	local dashAxis = Vector3.new(-1, 0, 0) -- turning about this leans the way the dash goes
 	if dodge then
-		k = (now - dodge.start) / DODGES[dodge.kind].Duration
-		if k >= 1 then
+		local age = now - dodge.start
+		k = age / DODGES[dodge.kind].Duration
+		if k >= 1 and (dodge.kind ~= "Dash" or age >= DASH_CATCH + DASH_SETTLE) then
 			rig.dodge = nil
 		elseif dodge.kind == "Roll" then
 			rollW = smooth(k / 0.13) * (1 - smooth((k - 0.62) / 0.3))
 		elseif dodge.kind == "Dash" then
-			-- low, stretched along the ground and leaning the way it goes
-			dashW = smooth(k / 0.16) * (1 - smooth((k - 0.62) / 0.38))
+			-- whoever keeps running skips most of the catch
+			local stays = if rig.model == Players.LocalPlayer.Character and Locomotion.steering then 0.25 else 1
+			local lunge = smooth(age / 0.05) * (1 - smooth((age - DASH_CATCH) / 0.12))
+			local catch = smooth((age - DASH_CATCH) / 0.1) * (1 - smooth((age - DASH_CATCH - 0.14) / (DASH_SETTLE - 0.14))) * stays * (1 - air)
+			dashW = math.min(lunge + catch, 1)
 			dashDir = rootCF:VectorToObjectSpace(dodge.dir or rootCF.LookVector)
-			pelvis = (CFrame.new(0, -0.3 * L * dashW, 0) * pelvis.Rotation:Lerp(ID, dashW)) + pelvis.Position
-			pelvis *= CFrame.fromAxisAngle(up:Cross(dashDir).Unit, rad(26 * dashW))
+			dashAxis = up:Cross(dashDir).Unit
+			shapeDash(dashDir.X, dashDir.Z, catch / math.max(lunge + catch, 1e-3))
+			pelvis = pelvis.Rotation:Lerp(ID, dashW) + (pelvis.Position - Vector3.new(0, shape.drop * L * dashW, 0))
+			pelvis *= CFrame.fromAxisAngle(dashAxis, rad(shape.tilt * dashW))
 		else
 			stepW = sin(math.pi * clamp(k, 0, 1)) ^ 0.7
 			pelvis = pelvis + Vector3.new(0, -0.1 * L * stepW, 0)
@@ -661,11 +757,11 @@ local function animate(rig: Rig, dt: number, now: number)
 		end
 
 		if dashW > 0 then
-			-- one leg drives under the body, the other is still pushing
 			local lead = leg.side == (if dashDir.X < -0.3 then -1 else 1)
-			local reach = dashDir * L * (if lead then 0.4 else -0.6)
-			target = target:Lerp(Vector3.new(x, rest.Y + (if lead then 0.16 else 0.2) * L + leg.ground * planted, 0) + reach, dashW)
-			pitch = mix(pitch, if lead then -8 else -42, dashW)
+			local reach = dashDir * L * (if lead then shape.leadOut else shape.trailOut)
+			local height = (if lead then shape.leadUp else shape.trailUp) * L
+			target = target:Lerp(Vector3.new(x, rest.Y + height + leg.ground * planted, 0) + reach, dashW)
+			pitch = mix(pitch, if lead then shape.leadPitch else shape.trailPitch, dashW)
 		end
 
 		local tilt = ID
@@ -712,6 +808,12 @@ local function animate(rig: Rig, dt: number, now: number)
 		out.Neck = out.Neck:Lerp((chest * neck.r0):Inverse() * head * neck.r1, still)
 	end
 
+	if dashW > 0 then
+		-- the chest goes further than the hips, and the eyes stay on where you look
+		out.Waist = out.Waist:Lerp(CFrame.fromAxisAngle(dashAxis, rad(shape.chest)), dashW)
+		out.Neck = out.Neck:Lerp(CFrame.fromAxisAngle(dashAxis, rad(-0.8 * (shape.tilt + shape.chest))), dashW)
+	end
+
 	-- ---- arms: opposite the legs, elbows close up with speed
 	local amp = (15 + 17 * run + 20 * sprint) * moving
 	local elbow = mix(13 + 7 * moving, 72, run) + 14 * sprint
@@ -754,9 +856,11 @@ local function animate(rig: Rig, dt: number, now: number)
 			out[side .. "Shoulder"] = out[side .. "Shoulder"]:Lerp(hang * rested[side .. "Shoulder"], arm)
 			out[side .. "Elbow"] = out[side .. "Elbow"]:Lerp(deg(math.abs(late) * 0.5, 0, 0) * rested[side .. "Elbow"], arm)
 		end
-		if dashW > 0 then -- arms swept back by the speed
-			out[side .. "Shoulder"] = out[side .. "Shoulder"]:Lerp(deg(-46, 0, s * 20), dashW)
-			out[side .. "Elbow"] = out[side .. "Elbow"]:Lerp(deg(26, 0, 0), dashW)
+		if dashW > 0 then
+			local near = s == (if dashDir.X < -0.3 then -1 else 1)
+			local half2 = shape.split * (if near then -0.5 else 0.5)
+			out[side .. "Shoulder"] = out[side .. "Shoulder"]:Lerp(deg(shape.arm + half2, 0, s * (shape.armOut + half2 * 0.5)), dashW)
+			out[side .. "Elbow"] = out[side .. "Elbow"]:Lerp(deg(shape.elbow, 0, 0), dashW)
 		end
 		out[side .. "Wrist"] = deg(wrist, 0, 0)
 	end

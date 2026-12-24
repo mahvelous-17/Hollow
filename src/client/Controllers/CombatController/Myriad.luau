@@ -109,6 +109,7 @@ local WHIP_DELAY = 0.03 -- the middle of the tail trails the tip by this much
 local RECOVER_HOLD, RECOVER_HOLD_HEAVY = 0.09, 0.2 -- from contact to the start of the return
 local RECOVER_TIME, RECOVER_TIME_HEAVY = 0.5, 0.65 -- the return itself, per link
 local RECOVER_STAGGER = 0.1 -- the spear starts back this much later than the root
+local DASH_BEND = 1.1 -- how hard a dash bends the tips back, against a link's own direction of 1
 local DEFLECT_CATCH, DEFLECT_TIME = 0.06, 0.28 -- a parried strike: held on the guard, then thrown back
 local BRAID_RADIUS = 2.64 * KAGUNE_SIZE -- Auger: how far each tail sits from the middle of the drill
 local BRAID_FROM = Vector3.new(5, 5, 0.5) -- where that line starts: over the right shoulder, in the player's view
@@ -346,6 +347,7 @@ type Tail = {
 	-- heading lag of each link (radians behind the body) and its world yaw speed
 	lag: { number },
 	lagVel: { number },
+	sweep: Vector3, -- how a dash bends it back, in HumanoidRootPart space
 	tipPos: Vector3,
 	-- the pull-out
 	wait: number, -- seconds until this arm breaks out
@@ -656,6 +658,7 @@ local function buildTail(def: TailDef, index: number, folder: Model): Tail
 		fromLens = table.create(nodes - 1, def.spacing),
 		lag = table.create(nodes - 1, 0),
 		lagVel = table.create(nodes - 1, 0),
+		sweep = Vector3.zero,
 		tipPos = Vector3.zero,
 		wait = 0,
 		out = 0,
@@ -1155,6 +1158,11 @@ local function updateTail(
 			wrapPose(def, from, links, if move.id == "Block" then Block.squeeze(clock, rig.shudderAt) else 1)
 		end
 	end
+	-- faster than any run: the tails stream out behind the body
+	local flat = frame:VectorToObjectSpace(root.AssemblyLinearVelocity * Vector3.new(1, 0, 1))
+	local rush = math.clamp((flat.Magnitude - 28) / 35, 0, 1)
+	local drag = if rush > 0 then (-flat.Unit - Vector3.new(0, 0.35, 0)) * (DASH_BEND * rush) else Vector3.zero
+	tail.sweep = tail.sweep:Lerp(drag, 1 - math.exp(-dt * (if rush > 0 then 20 else 5)))
 	local swayW = clock * 1.1 + rig.phase + def.phase
 	local striking = 0 -- how much of the tail's middle belongs to the strike
 	for i = 1, links do
@@ -1167,6 +1175,7 @@ local function updateTail(
 				math.sin(swayW * 0.77 - u * 2.1 + 0.7) * sway.Y,
 				math.cos(swayW * 0.63 - u * 2.2) * sway.Z
 			)
+			+ tail.sweep * u
 		).Unit
 		local len = def.spacing
 		if tail.deflectAt then
