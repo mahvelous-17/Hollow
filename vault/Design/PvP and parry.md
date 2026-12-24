@@ -16,7 +16,7 @@ Aaron's ask (Dec 23): a working PvP system with a parry, the kagune on 1, and a 
 | Sprint | hold Shift | L3 |
 
 ## Dash
-18 studs in 0.36 s in any direction, untouchable for the first 0.2 s, 18 stamina, 0.85 s cooldown. Works once per jump in the air. It cuts the end of an attack short, and an attack cuts the end of the dash short. You can jump out of it after the untouchable part and keep the speed. Numbers: `Config.Dodges.Dash`.
+18 studs in 0.36 s in any direction, untouchable for the first 0.2 s, 18 stamina, 0.85 s cooldown. Works once per jump in the air, and you keep falling during it (Aaron, Dec 23). It cuts the end of an attack short, and an attack cuts the end of the dash short. You can jump out of it after the untouchable part and keep the speed. Numbers: `Config.Dodges.Dash`.
 
 - **Speed:** full speed (~78 studs/s) from the first frame for 0.1 s, then it eases down to a run. Keep holding a direction and you run out of it; let go and it skids about 2 studs. The old dash dropped from 64 to 13 in 0.05 s, which felt like hitting a wall.
 - **Body:** a low lunge and a planted catch, with separate shapes for forward, sideways and back, mixed for diagonals (`LUNGE` and `CATCH` in `Locomotion`).

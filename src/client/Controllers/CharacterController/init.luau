@@ -170,8 +170,8 @@ local function push(velocity: Vector3)
 		lv.Attachment0 = body:FindFirstChild("RootAttachment") :: Attachment
 		lv.RelativeTo = Enum.ActuatorRelativeTo.World
 		lv.ForceLimitMode = Enum.ForceLimitMode.PerAxis
-		-- in the air it also holds the height, so the dash goes where it points
-		lv.MaxAxesForce = Vector3.new(1, if grounded then 0 else 1, 1) * body.AssemblyMass * 3000
+		-- sideways only: gravity keeps pulling, so a dash in the air still falls
+		lv.MaxAxesForce = Vector3.new(1, 0, 1) * body.AssemblyMass * 3000
 		lv.Parent = body
 		thrust = lv
 	end
