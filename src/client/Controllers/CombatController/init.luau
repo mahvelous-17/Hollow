@@ -135,16 +135,20 @@ local function flat(v: Vector3): Vector3
 end
 
 --- Where an attack goes, with soft aim assist toward the best target in a cone. In shiftlock
---- that is where the camera looks; with a free camera, where the player is heading or facing.
+--- that is where the camera looks; with a free camera, where the player is heading. Standing
+--- still with a free camera, any target close by will do, the ones in front first.
 --- `all` looks for a target all round the body instead (blocking) and returns nil without one.
 local function computeAim(char: Model, root: BasePart, all: boolean?): Vector3?
 	local cam = Workspace.CurrentCamera
 	local hum = char:FindFirstChildOfClass("Humanoid")
 	local toward = root.CFrame.LookVector
+	local wide = all
 	if cam and (not camera or camera.isShiftLocked()) then
 		toward = cam.CFrame.LookVector
 	elseif hum and hum.MoveDirection.Magnitude > 0.1 then
 		toward = hum.MoveDirection
+	else
+		wide = true
 	end
 	local aim = flat(toward)
 	local params = OverlapParams.new()
@@ -163,8 +167,8 @@ local function computeAim(char: Model, root: BasePart, all: boolean?): Vector3?
 				local d = r.Position - root.Position
 				local dir = flat(d)
 				local dot = dir:Dot(aim)
-				if all or dot >= AIM_CONE then
-					local score = (if all then 0 else dot * 2) - d.Magnitude / AIM_RADIUS
+				if wide or dot >= AIM_CONE then
+					local score = (if all then 0 elseif wide then dot * 0.5 else dot * 2) - d.Magnitude / AIM_RADIUS
 					if score > bestScore then
 						bestScore = score
 						best = dir
@@ -1084,11 +1088,15 @@ function CombatController.start()
 	end
 	Players.PlayerAdded:Connect(watchPlayer)
 	-- NPC attackers (later: the Butcher) also use MarrowOut
-	CollectionService:GetInstanceAddedSignal("HollowCombatant"):Connect(function(m)
+	local function watchNpc(m: Instance)
 		if m:IsA("Model") then
 			watchCharacter(m)
 		end
-	end)
+	end
+	CollectionService:GetInstanceAddedSignal("HollowCombatant"):Connect(watchNpc)
+	for _, m in CollectionService:GetTagged("HollowCombatant") do
+		watchNpc(m)
+	end
 
 	RunService.Heartbeat:Connect(function()
 		local t = os.clock()

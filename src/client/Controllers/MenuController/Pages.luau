@@ -130,7 +130,7 @@ function Pages.build.Status(page: Frame)
 		money.Text = "¥" .. Kit.comma(v)
 	end)
 
-	heading("Players beaten", 480, page)
+	heading("Player fights", 480, page)
 	local score = Kit.title("", 30, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromOffset(W, 474), Size = UDim2.fromOffset(300, 38), TextXAlignment = Enum.TextXAlignment.Right }, page)
 	local function refreshScore()
 		score.Text = `{Kit.comma(StateKeys.get(player, "Kills"))} WON, {Kit.comma(StateKeys.get(player, "Deaths"))} LOST`

@@ -43,7 +43,7 @@ export type Dodge = { Cost: number, Duration: number, Distance: number, IFrames:
 -- The dash is the quick one: further and faster than a roll, any direction, once per jump in the
 -- air, but it protects you for a third of the time. All dodges share one cooldown.
 Config.Dodges = {
-	Dash = { Cost = 18, Duration = 0.27, Distance = 15, IFrames = 0.15, Cooldown = 0.85 },
+	Dash = { Cost = 18, Duration = 0.27, Distance = 15, IFrames = 0.2, Cooldown = 0.85 },
 	Roll = { Cost = 22, Duration = 0.72, Distance = 12.5, IFrames = 0.43, Cooldown = 0.74 },
 	Backstep = { Cost = 14, Duration = 0.48, Distance = 6.5, IFrames = 0.24, Cooldown = 0.56 },
 } :: { [string]: Dodge }
@@ -66,6 +66,20 @@ Config.Camera = {
 
 	DriftDelay = 1.6, -- seconds without looking around before the camera swings behind you
 	DriftRate = 0.55, -- rad/s at most
+}
+
+-- The sparring partner (Services.SparringService): a ghoul that fights back, for practising
+-- parries, dashes and combos alone.
+Config.Sparring = {
+	Enabled = true,
+	At = Vector3.new(16, 0, 36), -- on the street south of the spawn
+	Health = 160,
+	Notice = 20, -- studs. It only fights players whose kagune is out
+	Leash = 60, -- studs from its place before it gives up
+	Rest = { 0.9, 1.7 }, -- seconds between its strings of attacks
+	Beat = 0.5, -- seconds between the lashes of a string: steady, so it can be learned
+	BlockChance = 0.35, -- when it is attacked
+	ParryChance = 0.12,
 }
 
 Config.Keys = {

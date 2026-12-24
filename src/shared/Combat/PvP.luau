@@ -30,6 +30,7 @@ local PvP = {
 
 	-- A hit is judged against where the target was on the attacker's screen, up to this long ago.
 	REWIND_MAX = 0.25,
+	DODGE_CLEAR = 0.4, -- but not for this long after a dash or roll began: dashing out of reach works
 	SCREEN_DELAY = 0.1, -- other players are drawn about this much late, on top of the ping
 }
 

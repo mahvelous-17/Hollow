@@ -65,6 +65,8 @@ Adding a key = one line in `src/shared/StateKeys.luau`. Not persisted yet (DataS
 | StunnedUntil | Combat | number, server time. Blocks move, sprint, dodge |
 | SafeUntil | PvPService | number, server time. Just spawned, or broke out of a long stun string: nothing hurts it. Counts as i-frames in `CharacterState.hasIFrames`. Ends at its first attack |
 
+NPC fighters: tag the model `HollowCombatant`, attack with `CombatService.performMove(model, kind, dir)`, block or parry with `CombatService.guard(model, on, tryParry)`. With the attribute `KaguneStays` the NPC sets `MarrowOut` itself. `Services.SparringService` is the example.
+
 Player attributes from PvPService: `PvPSafe` (bool, in a story part: no PvP either way), `InFightUntil` (server time; leaving before then is a loss), `Streak`. `Kills` and `Deaths` are PlayerState keys.
 Time base everywhere: `workspace:GetServerTimeNow()`, never os.clock.
 Helpers: `ReplicatedStorage.Hollow.CharacterState` -> `hasIFrames(char)`, `isStunned(char)`, `canAct(char)`.
@@ -98,7 +100,7 @@ There is no Rojo server running on the shared machine yet, so Studio is updated 
 ## Movement feel (current numbers, see Config)
 - `Controllers.CharacterController` owns speed and heading: Jog 13, sprint 21 studs/s, with acceleration, braking and turn rates, so runs curve and turning back plants first. API: `dodged`, `isSprinting()`, `isDodging()`, `face(direction, seconds)`.
 - Sprint drains 14/s, regen 28/s after 0.9 s (1.6 s if you ran dry). Running dry stops the sprint until stamina reaches 35 and you press sprint again.
-- Dash (Q): 18 stamina, 15 studs in 0.27 s, i-frames 0.15 s, cooldown 0.85 s. Any direction, forward if none is held, once per jump in the air. It cuts an attack short from its cancel point, and an attack cuts the dash short after the i-frames. Numbers in `Config.Dodges`.
+- Dash (Q): 18 stamina, 15 studs in 0.27 s, i-frames 0.2 s, cooldown 0.85 s. Any direction, forward if none is held, once per jump in the air. It cuts an attack short from its cancel point, and an attack cuts the dash short after the i-frames. Numbers in `Config.Dodges`.
 - Roll: 22 stamina, 12.5 studs in 0.72 s, i-frames 0.43 s. With no direction held it is a backstep (14 stamina, 6.5 studs, i-frames 0.24 s). No air dodge.
 - Camera: centred behind the character, mouse always turns the view, drifts behind you slowly, FOV 66 -> 71 while sprinting. The cursor frees itself when a menu or button shows.
 - StarterPlayer.EnableMouseLockOption is off because Shift is sprint.

@@ -22,7 +22,7 @@
 
 	Players against players (shared Combat/PvP has the rules and numbers):
 	  a swing also finds players where they were on the attacker's screen (Rewind), and
-	  a hit on a player waits a moment, at most Block.PARRY_GRACE, so that a parry or a
+	  a hit on a player waits a moment, at most Block.PARRY_GRACE_MAX, so that a parry or a
 	  dodge that was in time on their screen counts here too.
 
 	Other services can listen to hits (hunt, morality, suspicion):
@@ -179,9 +179,12 @@ local function evading(model: Model): boolean
 	return model:GetAttribute("Dodging") == true and type(untilT) == "number" and untilT - Deps.now() > MarrowLash.SERVER_LEEWAY
 end
 
---- NPC attackers pull their kagune out by attacking and put it away a while later.
---- A player's only follows Combat.Draw.
+--- NPC attackers pull their kagune out by attacking and put it away a while later, unless
+--- they look after it themselves (attribute KaguneStays). A player's only follows Combat.Draw.
 local function marrowOut(model: Model, s: State)
+	if model:GetAttribute("KaguneStays") == true then
+		return
+	end
 	s.marrowToken += 1
 	local token = s.marrowToken
 	model:SetAttribute("MarrowOut", true)
@@ -200,6 +203,19 @@ local function setBlocking(char: Model, player: Player?, on: boolean)
 	char:SetAttribute("Blocking", on)
 	setSpeed(player, char, if on then Block.SPEED else nil)
 	lockForMove(player, on)
+end
+
+--- Raise or drop an NPC's block. `tryParry` also starts its parry window. Returns whether
+--- it is up now.
+function CombatService.guard(npc: Model, on: boolean, tryParry: boolean?): boolean
+	local now = Deps.now()
+	if on and (Deps.isStunned(npc) or npc:GetAttribute("Attacking") == true or Block.isBroken(npc, now)) then
+		on = false
+	elseif on and tryParry then
+		stateOf(npc).parryAt = now
+	end
+	setBlocking(npc, nil, on)
+	return on
 end
 
 --- Take a blocked hit out of the guard. Returns true if that broke it.
@@ -378,7 +394,11 @@ local function resolve(attacker: Model, player: Player?, move: MarrowLash.Move, 
 	if player and not spot then
 		local eye = root.Position + Vector3.new(0, 1.5, 0)
 		for _, late in Rewind.query(player, attacker, Hitbox.frame(root, aimDir, move.hitbox), move.hitbox.size, eye, victims) do
-			table.insert(victims, late)
+			-- someone who has just dashed clear is where they are, not where they were
+			local dodged = late:GetAttribute("DodgeStart")
+			if type(dodged) ~= "number" or Deps.now() - dodged > PvP.DODGE_CLEAR then
+				table.insert(victims, late)
+			end
 		end
 	end
 	if move.pull and #victims > 1 then
@@ -490,7 +510,7 @@ local function resolve(attacker: Model, player: Player?, move: MarrowLash.Move, 
 		end
 		-- their F or dodge may still be on its way; someone stunned can do neither
 		local owner = Players:GetPlayerFromCharacter(victim)
-		local wait = if owner and not Deps.isStunned(victim) then math.clamp(owner:GetNetworkPing() * 2, 0, Block.PARRY_GRACE) else 0
+		local wait = if owner and not Deps.isStunned(victim) then math.min(Block.PARRY_GRACE + owner:GetNetworkPing() * 2, Block.PARRY_GRACE_MAX) else 0
 		if wait > 1 / 60 then
 			task.delay(wait, land, victim)
 		else

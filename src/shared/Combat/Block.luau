@@ -27,7 +27,9 @@ local Block = {
 	READY_SHARE = 0.5, -- a broken guard can be raised again at this share
 
 	PARRY_WINDOW = 0.3, -- seconds before the hit that F may go down. A lash lands 0.2 s after it starts
-	PARRY_GRACE = 0.16, -- most a hit on a player waits for their F or dodge to arrive over the network
+	-- a hit on a player waits this long, plus twice their ping, for an F or dodge on its way
+	PARRY_GRACE = 0.05,
+	PARRY_GRACE_MAX = 0.2,
 	PARRY_COOLDOWN = 0.75, -- between tries, so mashing F does not work. A parry that lands resets it
 	PARRY_STUN = 1.1, -- for the attacker
 	PARRY_PUSH = 20, -- studs/s that throw the attacker back
