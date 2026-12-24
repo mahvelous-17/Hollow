@@ -293,11 +293,7 @@ local function onParried(attacker: Model, victim: Model, move: MarrowLash.Move, 
 	Fx.sound("parry", pos)
 	MyriadAudio.guarded(pos)
 	kagune(victim).shudder(victim)
-	if isMyriad(attacker) then
-		Myriad.freeze(attacker, 0.12) -- its tails follow set curves, so they only catch on the guard
-	else
-		Tendrils.deflect(attacker)
-	end
+	kagune(attacker).deflect(attacker)
 	Fx.endSwoosh(attacker)
 	Poses.play(victim, "Parry")
 	Poses.play(attacker, "Reel")

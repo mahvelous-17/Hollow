@@ -53,10 +53,12 @@ Simulated lag (Dec 24), 80 ms each way, against a scripted swing: presses 0 to 0
 
 Phone layout (Dec 24): mocked up in Studio at 844 x 390 and 667 x 375. On touch the win banner is smaller and sits right of the vitals and the menu button, and the kill feed keeps 3 rows instead of 5.
 
-Not checked: real internet lag, a real phone, more than two players.
+Three test clients (Dec 24): one swing hits both players standing in a line, and two on one works.
+
+Not checked: real internet lag, a real phone, more than three players.
 
 ## How it reads
-On a parry the attacker's tendril stops, its red trail ends, and it springs back, with white sparks. A hit turns the body red instead. The parrying player also sees the attacker's health bar. Myriad's tails only catch for a moment, because they follow set curves.
+On a parry the attacker's tendril stops, its red trail ends, and it springs back, with white sparks. A hit turns the body red instead. The parrying player also sees the attacker's health bar. Myriad's tails catch on the guard for a moment, then do the same.
 
 ![[pvp_parry_frames.jpg]]
 Parry, seconds after the swing starts.
