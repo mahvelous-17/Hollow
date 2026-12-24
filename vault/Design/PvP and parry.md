@@ -44,7 +44,23 @@ All in `Combat/PvP`.
 - Wins, losses and a streak are kept. Kill feed top left, banner for the two players. Nothing is paid out yet; `PvPService.beaten` is there for rewards.
 
 ## Fairness over the network
-The server decides everything. A swing also checks where the target was on the attacker's screen, at most 0.25 s ago. A hit on a player waits 0.05 s plus twice their ping, at most 0.2 s, so that a parry or dash that was in time on their own screen counts. Someone who has just dashed is judged where they are now, so dashing out of reach works.
+The server decides everything. A swing also checks where the target was on the attacker's screen, at most 0.25 s ago. A hit on a player waits 0.05 s plus their round trip and the attacker's one-way delay, at most 0.25 s, so that a parry or dash that was in time on their own screen counts. Someone who has just dashed is judged where they are now, so dashing out of reach works. A dash that starts while the hit is still waiting always gets away. Other players never shield someone from a swing.
 
 ## Checked
-Two test clients in Studio (Dec 23): full combo 26 damage, parry and riposte, breaking free after a 3 s stun string, story and spawn safety, kill and feed, leaving in a fight. With one client pressing 0 to 0.2 s after it saw a swing, all 5 parries counted, and all 6 dashes (0 to 0.15 s) got away. The sparring partner was fought with both kagune forms, and the gamepad buttons were pressed one by one. Not checked: real internet lag, phones, more than two players.
+Two test clients in Studio (Dec 23): full combo 26 damage, parry and riposte, breaking free after a 3 s stun string, story and spawn safety, kill and feed, leaving in a fight. With one client pressing 0 to 0.2 s after it saw a swing, all 5 parries counted, and all 6 dashes (0 to 0.15 s) got away. The sparring partner was fought with both kagune forms, and the gamepad buttons were pressed one by one.
+
+Simulated lag (Dec 24), 80 ms each way, against a scripted swing: presses 0 to 0.2 s after seeing it all parried (5 of 5) or dashed clear (5 of 5); at 0.35 s both were too late and got hit.
+
+Phone layout (Dec 24): mocked up in Studio at 844 x 390 and 667 x 375. On touch the win banner is smaller and sits right of the vitals and the menu button, and the kill feed keeps 3 rows instead of 5.
+
+Not checked: real internet lag, a real phone, more than two players.
+
+## How it reads
+On a parry the attacker's tendril stops, its red trail ends, and it springs back, with white sparks. A hit turns the body red instead. The parrying player also sees the attacker's health bar. Myriad's tails only catch for a moment, because they follow set curves.
+
+![[pvp_parry_frames.jpg]]
+Parry, seconds after the swing starts.
+
+![[pvp_hit_frames.jpg]]
+The same swing landing.
+

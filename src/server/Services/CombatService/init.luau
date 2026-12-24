@@ -374,6 +374,12 @@ local function parry(attacker: Model, player: Player?, move: MarrowLash.Move, vi
 	HitRemote:FireAllClients(attacker, victim, move.id, 0, false, velocity, vroot.Position + Vector3.new(0, 0.8, 0), true, "parried")
 end
 
+--- How much sooner a player's hit lands here than the move says: their client started the
+--- move about this long before the server heard of it.
+local function headStart(player: Player): number
+	return math.clamp(Rewind.oneWay(player), 0, 0.1)
+end
+
 --- One damage frame of a move. `spot` is the ground point of a burrowing move.
 local function resolve(attacker: Model, player: Player?, move: MarrowLash.Move, blow: Hit, aimDir: Vector3, token: number, spot: Vector3?)
 	local s = stateOf(attacker)
@@ -415,6 +421,10 @@ local function resolve(attacker: Model, player: Player?, move: MarrowLash.Move, 
 		local vroot = victim:FindFirstChild("HumanoidRootPart") :: BasePart?
 		if not hum or not vroot or not victim.Parent or not root.Parent or untouchable(victim) then
 			return
+		end
+		local dodged = victim:GetAttribute("DodgeStart")
+		if type(dodged) == "number" and dodged >= hitTime then
+			return -- they dodged while the hit waited for them, even if that is over by now
 		end
 		if hitTime - stateOf(victim).parryAt <= Block.PARRY_WINDOW and Block.faces(victim, root.Position) then
 			parry(attacker, player, move, victim, aimDir)
@@ -504,13 +514,14 @@ local function resolve(attacker: Model, player: Player?, move: MarrowLash.Move, 
 		end
 	end
 
+	local early = if player then headStart(player) else 0
 	for _, victim in victims do
 		if untouchable(victim) then
 			continue
 		end
 		-- their F or dodge may still be on its way; someone stunned can do neither
 		local owner = Players:GetPlayerFromCharacter(victim)
-		local wait = if owner and not Deps.isStunned(victim) then math.min(Block.PARRY_GRACE + owner:GetNetworkPing() * 2, Block.PARRY_GRACE_MAX) else 0
+		local wait = if owner and not Deps.isStunned(victim) then math.min(Block.PARRY_GRACE + early + Rewind.oneWay(owner) * 2, Block.PARRY_GRACE_MAX) else 0
 		if wait > 1 / 60 then
 			task.delay(wait, land, victim)
 		else
@@ -656,7 +667,7 @@ function startMove(attacker: Model, player: Player?, move: MarrowLash.Move, aimD
 	-- latency compensation: the client started this move ~one-way-ping ago
 	local comp = 0
 	if player and not forced then
-		comp = math.clamp(player:GetNetworkPing(), 0, 0.1)
+		comp = headStart(player)
 	end
 	local burrow, guard = move.burrow, move.guard
 	if burrow then

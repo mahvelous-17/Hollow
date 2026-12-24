@@ -19,13 +19,17 @@ local Theme = require(Ui:WaitForChild("Theme"))
 
 local player = Players.LocalPlayer
 local C = Theme.Color
-local FEED_ROWS, FEED_TIME = 5, 6
+local FEED_ROWS, FEED_ROWS_TOUCH, FEED_TIME = 5, 3, 6 -- fewer on touch, to stay off the thumbstick
 local BANNER_TIME = 2.6
+-- on touch the banner is smaller and starts right of the vitals and the menu button
+local BANNER_TOUCH = { scale = 0.6, left = 555, y = 72, note = 27 }
 
 local PvPController = {}
 
 local rows: { Frame } = {}
 local feed: Frame
+local gui: ScreenGui
+local root: Frame
 local banner: Frame
 local bannerScale: UIScale
 local bannerSplash: ImageLabel
@@ -35,7 +39,8 @@ local bannerToken = 0
 local status: TextLabel
 
 local function build()
-	local root = Kit.root(Kit.gui("HollowPvP", 7), 0.72, true)
+	gui = Kit.gui("HollowPvP", 7)
+	root = Kit.root(gui, 0.72, true)
 
 	feed = Kit.box({ Name = "Feed", Position = UDim2.fromOffset(28, 14), Size = UDim2.fromOffset(360, 160) }, root)
 	Kit.column(feed, 4)
@@ -56,6 +61,20 @@ local function build()
 	end)
 end
 
+--- Puts the banner where nothing is covered on this device, and returns its size there.
+local function placeBanner(): number
+	if Kit.device() ~= "Touch" then
+		bannerNote.TextSize = Theme.Text.Body
+		banner.Position = UDim2.fromScale(0.5, 0.26)
+		return 1
+	end
+	local width = root.Size.X.Scale * gui.AbsoluteSize.X -- of the screen, in layout points
+	local half = banner.Size.X.Offset / 2 * BANNER_TOUCH.scale
+	banner.Position = UDim2.fromOffset(math.max(width / 2, BANNER_TOUCH.left + half), BANNER_TOUCH.y)
+	bannerNote.TextSize = BANNER_TOUCH.note -- the smaller banner would make it unreadable
+	return BANNER_TOUCH.scale
+end
+
 local function show(title: string, note: string, color: Color3)
 	bannerToken += 1
 	local token = bannerToken
@@ -64,8 +83,9 @@ local function show(title: string, note: string, color: Color3)
 	bannerNote.Text = note
 	bannerSplash.ImageColor3 = color
 	banner.Visible = true
-	bannerScale.Scale = 1.25
-	Kit.tween(bannerScale, TweenInfo.new(0.25, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 })
+	local size = placeBanner()
+	bannerScale.Scale = size * 1.25
+	Kit.tween(bannerScale, TweenInfo.new(0.25, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = size })
 	task.delay(BANNER_TIME, function()
 		if token == bannerToken then
 			banner.Visible = false
@@ -82,7 +102,7 @@ local function addRow(killer: string, victim: string, mine: boolean, left: boole
 		Kit.text(part, { LayoutOrder = i, TextSize = 16, FontFace = if i == 2 then Theme.Font.Medium else Theme.Font.Heavy, TextColor3 = if i == 2 then C.Mute else C.Paper, TextStrokeTransparency = 0.6 }, line)
 	end
 	table.insert(rows, row)
-	if #rows > FEED_ROWS then
+	if #rows > (if Kit.device() == "Touch" then FEED_ROWS_TOUCH else FEED_ROWS) then
 		(table.remove(rows, 1) :: Frame):Destroy()
 	end
 	task.delay(FEED_TIME, function()

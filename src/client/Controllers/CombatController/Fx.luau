@@ -556,6 +556,16 @@ function Fx.boostSwoosh(model: Model, amount: number)
 	end
 end
 
+--- Cut every live smear of `model` short: the swing was stopped, so it must not draw on.
+function Fx.endSwoosh(model: Model)
+	local now = os.clock()
+	for _, sw in swooshes do
+		if sw.model == model then
+			sw.untilT = math.min(sw.untilT, now)
+		end
+	end
+end
+
 -- --------------------------------------------------------------- ring burst
 --- Thin neon ring that expands and dissolves, facing the camera. Built from arc
 --- segments, so it needs no texture.

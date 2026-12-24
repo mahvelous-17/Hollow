@@ -293,7 +293,12 @@ local function onParried(attacker: Model, victim: Model, move: MarrowLash.Move, 
 	Fx.sound("parry", pos)
 	MyriadAudio.guarded(pos)
 	kagune(victim).shudder(victim)
-	kagune(attacker).freeze(attacker, 0.12)
+	if isMyriad(attacker) then
+		Myriad.freeze(attacker, 0.12) -- its tails follow set curves, so they only catch on the guard
+	else
+		Tendrils.deflect(attacker)
+	end
+	Fx.endSwoosh(attacker)
 	Poses.play(victim, "Parry")
 	Poses.play(attacker, "Reel")
 	Poses.freeze(victim, 0.06)
@@ -312,6 +317,7 @@ local function onParried(attacker: Model, victim: Model, move: MarrowLash.Move, 
 		end
 		Fx.shake(0.7, 0.3)
 	elseif victim == player.Character then
+		Fx.healthBar(attacker) -- who is open, and how much they have left
 		ShiftlockIcon.hit("heavy")
 		Fx.shake(0.35, 0.18)
 		Fx.punchFov(4, 0.2)

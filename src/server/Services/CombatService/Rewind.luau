@@ -56,11 +56,22 @@ local function positionAt(char: Model, t: number): Vector3?
 	return nil
 end
 
+--- Seconds a message takes between this player and the server (GetNetworkPing is there and back).
+function Rewind.oneWay(player: Player): number
+	return player:GetNetworkPing() / 2
+end
+
 --- Players inside the box as `attacker` saw them, except those already in `found`.
 function Rewind.query(attacker: Player, char: Model, cf: CFrame, size: Vector3, eye: Vector3, found: { Model }): { Model }
-	local ago = math.clamp(attacker:GetNetworkPing() + PvP.SCREEN_DELAY, 0, PvP.REWIND_MAX)
+	local ago = math.clamp(Rewind.oneWay(attacker) + PvP.SCREEN_DELAY, 0, PvP.REWIND_MAX)
 	local half = size / 2 + Vector3.one * BODY
 	local out: { Model } = {}
+	local bodies: { Instance } = {} -- only the world blocks a swing, not whoever stands between
+	for _, p in Players:GetPlayers() do
+		if p.Character then
+			table.insert(bodies, p.Character)
+		end
+	end
 	for _, other in Players:GetPlayers() do
 		local body = other.Character
 		local hum = body and body:FindFirstChildOfClass("Humanoid")
@@ -74,7 +85,7 @@ function Rewind.query(attacker: Player, char: Model, cf: CFrame, size: Vector3, 
 		end
 		local params = RaycastParams.new()
 		params.FilterType = Enum.RaycastFilterType.Exclude
-		params.FilterDescendantsInstances = { char, body } :: { Instance }
+		params.FilterDescendantsInstances = bodies
 		params.RespectCanCollide = true
 		if not Workspace:Raycast(eye, pos - eye, params) then
 			table.insert(out, body)

@@ -1882,6 +1882,15 @@ function Tendrils.strike(model: Model, moveId: string)
 	rig.auraUntil = now + move.endAt + 0.25
 end
 
+--- The strike was parried: it ends here, and the tendril springs back instead of following through.
+function Tendrils.deflect(model: Model)
+	local rig = rigs[model]
+	if rig then
+		rig.strike = nil
+		rig.recoverUntil = 0
+	end
+end
+
 function Tendrils.freeze(model: Model, duration: number)
 	local rig = rigs[model]
 	local strike = rig and rig.strike
