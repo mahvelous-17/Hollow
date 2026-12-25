@@ -6,10 +6,11 @@
 	ReplicatedStorage.Hollow.Combat.MarrowKit:
 	  Root    the muscle that leaves the back, ending in a torn sheath
 	  Strand  one braided cord (used three times)
-	  Hook    neck and hook, so the horn grows out of the flesh
+	  Hook    neck and hook, so the horn grows out of the flesh (upper pair)
+	  Fork    neck and two parting claws, on the same bones (lower pair)
 	  Wound   the torn mound on the back (no bones)
 
-	Root, Strand and Hook are skinned meshes, straight along Y with their bones on
+	Root, Strand, Hook and Fork are skinned meshes, straight along Y with their bones on
 	the axis and weights linear between neighbouring bones. So:
 	  * a tendril is posed by putting every bone on its curve; it bends and
 	    stretches as one surface, with no seams between segments
@@ -25,8 +26,9 @@ local Lighting = game:GetService("Lighting")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local MarrowKit = {}
-local USE_BUTTERFLY_WINGS = game:GetService("RunService"):IsStudio() and game:GetService("RunService"):IsClient() and game:GetService("Players").LocalPlayer.UserId == 207476289
+local USE_BUTTERFLY_WINGS = false
 local Wings = if USE_BUTTERFLY_WINGS then require(script.Parent.ButterflyWings) else nil
+MarrowKit.ARMS = if Wings then 2 else 4 -- the wings take the place of the lower pair
 
 local TAU = math.pi * 2
 
@@ -36,18 +38,18 @@ local STRAND_STATIONS, STRAND_FROM, STRAND_TO = 15, 0.2, 0.86
 local NECK_STATIONS, NECK_FROM, NECK_TO = 5, 0.74, 0.97
 local HOOK_AT = { 0.06, 0.13, 0.22, 0.32, 0.43, 0.55, 0.68, 0.82, 1 }
 local BRAID_TURNS = 1.7
-local ROOT_HALF_WIDTH = 0.641 -- printed by the build
+local ROOT_HALF_WIDTH = 0.963 -- printed by the build
 
 -- ---- look
 local USE_MARROW_ROOT_TAPER = true
 local USE_MARROW_TIGHT_BRAID = true
-local CORD_OFFSET = 0.27 -- how far the cords run from the braid's axis
+local CORD_OFFSET = 0.3 -- how far the cords run from the braid's axis
 local HOOK_LEN = 3.3
 local HOOK_BEND = 1.25 -- above 1 the curl tightens toward the point
 local HOOK_ROLL = 0.35
-local GLOW_DAY, GLOW_NIGHT, GLOW_RAW = 0.6, 2.2, 5 -- light in the clefts; raw while it grows
+local GLOW_DAY, GLOW_NIGHT, GLOW_RAW = 0.6, 1.5, 5 -- light in the clefts; raw while it grows
 local HOOK_RAW = 7 -- a new hook glows like living flesh until it hardens
-local HOOK_NIGHT = 0.9 -- an ember in the horn, or it is lost against a black sky
+local HOOK_NIGHT = 3 -- an ember in the horn, or it is lost against a black sky
 local HOOK_BUD = 0.42 -- size of the hook when it breaks the skin
 
 type Piece = {
@@ -62,6 +64,7 @@ type Piece = {
 
 export type Kit = {
 	side: string,
+	sign: number, -- 1 right, -1 left
 	root: Piece,
 	cords: { Piece },
 	hook: Piece,
@@ -80,7 +83,6 @@ export type Kit = {
 export type FrameAt = (t: number) -> (Vector3, Vector3, Vector3, Vector3)
 
 export type Pose = {
-	side: string,
 	clock: number,
 	dt: number,
 	phase: number,
@@ -140,12 +142,13 @@ local function piece(template: Instance, name: string, parent: Instance): Piece
 	}
 end
 
---- Clones one tendril's parts into `parent`, or nil if the templates are missing.
+--- Clones one tendril's parts (side "R", "L", "LowR" or "LowL") into `parent`, or nil if the templates are missing.
 function MarrowKit.build(side: string, parent: Instance): Kit?
 	local source = folder()
 	local root = source and source:FindFirstChild("Root")
 	local strand = source and source:FindFirstChild("Strand")
-	local hook = source and source:FindFirstChild("Hook")
+	local low = side:sub(1, 3) == "Low"
+	local hook = source and ((if low then source:FindFirstChild("Fork") else nil) or source:FindFirstChild("Hook"))
 	local wound = source and source:FindFirstChild("Wound")
 	if not (root and strand and hook and wound) then
 		if not missing then
@@ -159,6 +162,7 @@ function MarrowKit.build(side: string, parent: Instance): Kit?
 	w.Parent = parent
 	local kit: Kit = {
 		side = side,
+		sign = if side:sub(-1) == "R" then 1 else -1,
 		root = piece(root, "Root" .. side, parent),
 		cords = {},
 		hook = piece(hook, "Hook" .. side, parent),
@@ -266,7 +270,7 @@ function MarrowKit.pose(kit: Kit, frameAt: FrameAt, o: Pose, parts: { BasePart }
 
 	-- cords: they are held by the root and the neck, so they wring against each
 	-- other in between instead of turning on the spot
-	local sign = if kit.side == "R" then 1 else -1
+	local sign = kit.sign
 	local wring = 0.3 * math.sin(o.clock * 0.7 + o.phase) + sign * 1.5 * o.striking * math.min(o.speed / 80, 1)
 	kit.twist += (wring - kit.twist) * (1 - math.exp(-o.dt * (if o.striking > 0.5 then 9 else 3)))
 	-- while it grows, only the hook end is out: take the thickest part, and make up
@@ -282,7 +286,7 @@ function MarrowKit.pose(kit: Kit, frameAt: FrameAt, o: Pose, parts: { BasePart }
 			local ang = (k - 1) / 3 * TAU + q * BRAID_TURNS * TAU + kit.twist * free
 			local out = n * math.cos(ang) + b * math.sin(ang)
 			-- Ease back to the original spacing at the sheath and hook.
-			local radius = if USE_MARROW_TIGHT_BRAID then CORD_OFFSET + (0.235 - CORD_OFFSET) * free else CORD_OFFSET
+			local radius = if USE_MARROW_TIGHT_BRAID then CORD_OFFSET + (0.275 - CORD_OFFSET) * free else CORD_OFFSET
 			local off = radius * math.max(math.sin(math.pi * q), 0) ^ 0.65 * o.unfurl(t) * o.girth(t)
 			off *= 1 + free * (0.07 * math.sin(o.clock * 1.7 + k * 2.1 + q * 5) + 2.5 * (o.swell(t) - 1))
 			cordAt[i], cordOut[i] = at + out * off, out
@@ -353,20 +357,20 @@ function MarrowKit.pose(kit: Kit, frameAt: FrameAt, o: Pose, parts: { BasePart }
 end
 
 --- The torn mound. `skin` is the point where the root leaves the back, facing out
---- along `back`; `grown` 0..1, `strain` 0..1 while the flesh bulges before it tears.
+--- along `back`; `size` 1 = as built; `grown` 0..1, `strain` 0..1 while the flesh bulges before it tears.
 function MarrowKit.poseWound(kit: Kit, skin: Vector3, right: Vector3, up: Vector3, back: Vector3, grown: number, strain: number,
-	clock: number, phase: number, parts: { BasePart }, cframes: { CFrame })
+	clock: number, phase: number, size: number, parts: { BasePart }, cframes: { CFrame })
 	if Wings and kit.wing then Wings.pose(kit.wing, right, up, back) end
 	local throb = 1 + 0.035 * math.sin(clock * 2.2 + phase)
 	local bulge = strain * (1 + 0.12 * math.sin(clock * 24 + phase))
 	local flat = math.max(grown * (0.75 + 0.25 * (1 - strain)), 0.05)
-	local scale = Vector3.new(flat * (1 - 0.35 * strain), math.max(grown * throb * (1 + 0.9 * bulge), 0.05), flat)
+	local scale = Vector3.new(flat * (1 - 0.35 * strain), math.max(grown * throb * (1 + 0.9 * bulge), 0.05), flat) * size
 	if (scale - kit.woundScale).Magnitude > 0.012 then
 		kit.woundScale = scale
 		kit.wound.Size = kit.woundSize * scale
 	end
 	-- part axes: Y out of the back, Z up. The long vessels run down and a little outward; under strain the ridge follows the shoulder blade
-	local lean = if kit.side == "R" then 1 else -1
+	local lean = kit.sign
 	local cf = CFrame.fromMatrix(skin, -right, back) * CFrame.Angles(0, lean * (0.18 + 0.2 * strain), 0)
 	table.insert(parts, kit.wound)
 	table.insert(cframes, cf * CFrame.new(kit.woundCentre * kit.woundScale))

@@ -730,3 +730,41 @@ Checked in Studio with one player: idle, growth, Q pressed again halfway through
 | Wound | 117107651148394 | 81579698344674 | 87804878897620 | 104387583129662 | 91604358439302 | |
 
 The Wound template needs a `Center` attribute, the middle of the mesh in the part's axes: (-0.0485, 0.1, -0.2245).
+
+### Marrow v3: four arms (Dec 25)
+
+Aaron asked for a four-armed default kagune, with every part detailed and textured. It is Hollow's own design, not a copy of an anime kagune: braided cords, bone spurs, and two kinds of tip.
+
+![[kagune_marrow4_day.jpg]]
+![[kagune_marrow4_close.jpg]]
+![[kagune_marrow4_claws.jpg]]
+![[kagune_marrow4_front.jpg]]
+
+- **Upper pair:** leaves the shoulder blades, rises, ends in a barbed **hook**. **Lower pair:** leaves the small of the back, arches out past the hips, ends in a **fork** of two parting claws.
+- **Detail is shape, not paint.** The muscle bundles, the grooves between them, the spurs, the horn's channels and barbs are in the game mesh. Vertex columns run along the bundles and wind with them (`columns`, `winding` in `blender/marrow_kit.py`), so grooves stay clean at few triangles. The baked maps add the fibres, veins, tendon and wear on top.
+- Two rows of spurs on the root, because the mesh is not mirrored: one row faces the camera on the right arms, the other on the left arms.
+
+| Part | Triangles | Model | Colour | Normal | Rough | Glow | Metal |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Root | 4512 | 115839834184176 | 87765530795675 | 131750774034976 | 118398025392942 | 119551665020248 | |
+| Strand (x3) | 2320 | 119946164193264 | 99221121220031 | 71341029359663 | 73827283954609 | 102575902289474 | |
+| Hook | 4720 | 120711402510778 | 101329062766046 | 125831352136094 | 106459297952322 | 71400095684073 | 98555577286044 |
+| Fork | 4848 | 115772539780490 | 120443144462544 | 120465503535275 | 80621432907771 | 110950269482199 | 105778021544456 |
+
+About 75k triangles for one player with all four arms and wounds (the two-armed one was about 23k). The wound is unchanged.
+
+**Code** (`Tendrils.luau`): everything that differs between the arms is one row in `ARMS`: where it leaves the back, when it tears out, its curve, its place in the block.
+
+- **Growth:** the arms tear out one after another (0.24 to 0.5 s) and are done within `DRAW_TIME`.
+- **Attacks:** `MarrowLash` paths are still written for the upper pair. The lower arm of the same side follows 0.045 s later on a lower, wider line (`lowPath`). Damage, timing and hitboxes did not change.
+- **Block:** the two arms of a side run in parallel, one above the other, so the cage now covers head to feet.
+- `Tendrils.tip(model, "R" | "L")` still means the upper hooks, so the hit effects did not change.
+
+![[kagune_marrow4_growth.jpg]]
+![[kagune_marrow4_strikes.jpg]]
+![[kagune_marrow4_block.jpg]]
+![[kagune_marrow4_night.jpg]]
+
+**Going back to two arms:** `ServerStorage.MarrowKit_two_arm_backup` in the place holds the old parts and the three old scripts. In git, revert the commit that added this section.
+
+**Checked** in Studio with one player: growth, M1 chain (all four hits, 38 damage), Skewer, block, dash, switching to Myriad and Lantern Moth, day and night. No script errors, 60 fps (median 16.7 ms, p99 18.6 ms, idle). Not checked: phones, several Marrow players at once.
