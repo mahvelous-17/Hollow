@@ -23,12 +23,45 @@ Aaron asked for smoother combat, with GPO and Project Slayers as the reference f
 | Body | Attack poses play on every R15 avatar. | `Combat/Poses` |
 | Camera | Less shake on light hits, with a small lean that alternates sides. | `CombatController` |
 
-Damage, hit timing, stun and hitboxes did not change. General numbers are in `Config.Movement` (`Strike...`), per-move numbers in `MarrowLash`, `MyriadMoves` and `LanternMoves`.
+In that first round damage, hit timing, stun and hitboxes did not change. General numbers are in `Config.Movement` (`Strike...`), per-move numbers in `MarrowLash`, `MyriadMoves` and `LanternMoves`.
 
 ![[combat_feel_myriad_poses.jpg]]
 *The body through one Myriad chain, a frame every 0.13 s.*
 
-## Checked and not checked
+## Round two: air combo and breakout (Dec 25)
+
+Aaron asked to study both games and move closer to them. What the sources say, next to what Hollow had:
+
+| Mechanic | GPO | Project Slayers | Hollow before |
+|---|---|---|---|
+| Launch out of an M1 combo | Hold Space, the 4th M1 goes up and the 5th slams down | Space during the attack | nothing |
+| Getting out of a combo | none found | a gauge fills while you are hit, then Q | only the automatic break after 3 s |
+| Timed block | stuns the attacker, about 2 s | long stun | parry on F, 1.1 s |
+| Block breaks | yes | yes | yes |
+| Dash cancels | yes | yes, and a dash timed through an attack stuns briefly | dash cancel, no stun |
+
+Sources, all written by fans, so treat the numbers as rough: [GPO slang](https://grand-piece-online.fandom.com/wiki/Abbreviations_%26_Slang), [Project Slayers PvP](https://en.namu.wiki/w/Project%20Slayers/PvP), [Project Slayers combos](https://projectslayer.top/en/mechanics/project-slayers-combos), [Project Slayers 2](https://en.namu.wiki/w/Project%20Slayers%202). The first two rows were the biggest gaps, so those were built. The moves, poses and effects are our own.
+
+**Air combo.** Hold jump during the third hit. The fourth M1 becomes a Rise, and if it lands both fighters go 8.5 studs up and hang there for 0.95 s. The next M1 is a Drop that throws the target into the road. A Rise that misses or is blocked lifts nobody and ends the combo, like a finisher. Jump does not jump during an attack, and it has to be let go before the next jump.
+
+| Kagune | Rise (6 damage) | Drop |
+|---|---|---|
+| Marrow Lash | Uproot | Hammerfall, 12 |
+| Myriad | Breach | Collapse, 11 |
+| Lantern Moth | Updraft | Cinderfall, 12 |
+
+**Breakout.** Every hit a player takes fills a meter, 10 hits for a full one. With a full meter, the dash key in the middle of a combo ends the stun, gives 0.7 s of safety, throws the attacker about 8 studs back and stuns them for 0.45 s. That empties the meter, and so does dying. It does not help against a parry or a broken guard. The line above stamina says when it is ready.
+
+Numbers: `launch`, `slam` and `AIR_TIME` with the moves, `BREAKOUT_...` in `Combat/PvP`. The sparring partner ends about a third of its strings in the air (`Config.Sparring.AirChance`).
+
+![[combat_air_combo.jpg]]
+*Frozen frames, 0, 0.1, 0.25, 0.42 and 0.5 s after the Rise lands. Top to bottom: Marrow Lash (its last frame is outside the picture), Myriad, Lantern Moth.*
+
+Checked with one player: the air combo with all three kagunes, a Rise into empty air, a Rise into a block, being launched and slammed by the sparring partner, and breaking out in mid-air. Not checked: two real players, real network lag, phones.
+
+Left for later: a longer parry stun like GPO's, and a reward for a dash timed through an attack.
+
+## Round one: checked and not checked
 
 - Checked with one player: M1 chains of all three kagunes, a miss while walking, a jump attack, Skewer's pull, dash cancel, block cancel, and trading hits with the sparring partner.
 - Not checked: two real players, real network lag, phones.

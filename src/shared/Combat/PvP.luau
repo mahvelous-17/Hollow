@@ -10,6 +10,8 @@
 	                       grounds the Lantern Moth, and leaving the game counts as a loss
 	  Streak       number  players beaten since the last death
 	Character attribute:
+	  Breakout     number  0..1. Fills with every hit a player takes. Full: Q while a combo has them
+	                       stunned breaks out of it
 	  SafeUntil    number  server time. Just spawned: nothing hurts it. Ends at its first attack
 ]]
 
@@ -25,6 +27,12 @@ local PvP = {
 	MAX_STUN = 3,
 	CHAIN_GAP = 0.5, -- seconds out of stun that end the string
 	BREAK_FREE = 0.7,
+
+	-- Breaking out by hand: a full meter and Q, once per meter (CombatService)
+	BREAKOUT_HITS = 10, -- hits taken that fill it: about two full combos
+	BREAKOUT_STUN = 0.45, -- for the one who was attacking
+	BREAKOUT_PUSH = 40, -- studs/s, for Push.PARRY_TIME
+	BREAKOUT_REACH = 16, -- further away than this the attacker is left alone
 
 	SPAWN_SAFE = 4,
 	FIGHT_TIME = 12, -- after the last hit given or taken

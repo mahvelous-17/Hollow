@@ -12,6 +12,8 @@ Aaron's ask (Dec 23): a working PvP system with a parry, the kagune on 1, and a 
 | Dash | Q | B |
 | Parry | tap F as the hit comes | L1 |
 | Block | hold F | L1 |
+| Air combo | hold Space during the third M1 | A |
+| Break out of a combo | Q with a full meter | B |
 | Roll | tap Shift | none |
 | Sprint | hold Shift | L3 |
 
@@ -39,13 +41,14 @@ A lash lands 0.2 s after it starts, so a parry is mostly a read of the rhythm. T
 In shiftlock an attack goes where the camera looks. With a free camera it goes where you are walking, and if you stand still it turns to the closest target, the ones in front first. While you block with a free camera the body keeps turning to the closest target, because the block only covers the front.
 
 ## Sparring partner
-A masked ghoul stands on the street south of the spawn, so fights can be practised alone. Walk up with the kagune out and it fights with the same moves as a player: strings of two to four lashes on a steady 0.5 s beat, a Skewer from range, and sometimes a block or a parry. Put the kagune away or walk off and it goes home and heals. Players in the story are left alone. Numbers and the on/off switch: `Config.Sparring`.
+A masked ghoul stands on the street south of the spawn, so fights can be practised alone. Walk up with the kagune out and it fights with the same moves as a player: strings of two to four lashes on a steady 0.5 s beat, sometimes one that ends in an air combo, a Skewer from range, and sometimes a block or a parry. Put the kagune away or walk off and it goes home and heals. Players in the story are left alone. Numbers and the on/off switch: `Config.Sparring`.
 
 ![[pvp_kill_feed_sparring.jpg]]
 
 ## Rules between players
 All in `Combat/PvP`.
 - Players do 80% damage to each other. Each hit of a string does 8% less than the one before, down to 40%.
+- 10 hits taken fill the breakout meter: Q then ends the combo you are in and throws the attacker off. See [[Combat feel]].
 - After 3 s of being stunlocked a player breaks free with 0.7 s of safety, however many people are hitting them.
 - 4 s of safety after spawning. Attacking ends it.
 - No PvP during the story: Intro, Apartment, Hunt and Chase.

@@ -316,6 +316,79 @@ local skewer: { Key } = {
 	{ t = 0.66, ease = "inout", joints = {} },
 }
 
+-- the air combo: heave up with the target, arch over it, throw everything down
+local rise: { Key } = {
+	{ t = 0, joints = {} },
+	{ t = 0.1, joints = {
+		Root = { -8, 0, 0, 0, -0.9, 0 }, Waist = { -24, 0, 0 }, Neck = { 20, 0, 0 },
+		RightShoulder = { -30, 0, 22 }, LeftShoulder = { -30, 0, -22 }, RightElbow = { 30, 0, 0 }, LeftElbow = { 30, 0, 0 },
+		RightHip = { 46, 0, 0 }, RightKnee = { -74, 0, 0 }, LeftHip = { 40, 0, 0 }, LeftKnee = { -72, 0, 0 },
+	} },
+	{ t = 0.22, ease = "out", joints = {
+		Root = { 8, 0, 0, 0, 0.1, -0.1 }, Waist = { 18, 0, 0 }, Neck = { 4, 0, 0 },
+		RightShoulder = { 150, 0, 16 }, LeftShoulder = { 150, 0, -16 }, RightElbow = { 14, 0, 0 }, LeftElbow = { 14, 0, 0 },
+		RightHip = { 34, 0, 0 }, RightKnee = { -58, 0, 0 }, LeftHip = { -14, 0, 0 }, LeftKnee = { -22, 0, 0 },
+	} },
+	{ t = 0.4, ease = "sine", joints = {
+		Root = { 6, 0, 0 }, Waist = { 14, 0, 0 }, Neck = { -4, 0, 0 },
+		RightShoulder = { 120, 0, 34 }, LeftShoulder = { 120, 0, -34 }, RightElbow = { 24, 0, 0 }, LeftElbow = { 24, 0, 0 },
+		RightHip = { 30, 0, 0 }, RightKnee = { -52, 0, 0 }, LeftHip = { -8, 0, 0 }, LeftKnee = { -30, 0, 0 },
+	} },
+	{ t = 0.75, joints = {} },
+}
+local drop: { Key } = {
+	{ t = 0, joints = {} },
+	{ t = 0.12, joints = {
+		Root = { 12, 0, 0 }, Waist = { 30, 0, 0 }, Neck = { -20, 0, 0 },
+		RightShoulder = { 172, 0, 20 }, LeftShoulder = { 172, 0, -20 }, RightElbow = { 30, 0, 0 }, LeftElbow = { 30, 0, 0 },
+		RightHip = { -14, 0, 0 }, RightKnee = { -60, 0, 0 }, LeftHip = { -20, 0, 0 }, LeftKnee = { -66, 0, 0 },
+	} },
+	{ t = 0.22, ease = "back", joints = {
+		Root = { -12, 0, 0, 0, 0, -0.2 }, Waist = { -32, 0, 0 }, Neck = { 22, 0, 0 },
+		RightShoulder = { 40, 0, 10 }, LeftShoulder = { 40, 0, -10 }, RightElbow = { 6, 0, 0 }, LeftElbow = { 6, 0, 0 },
+		RightHip = { 48, 0, 0 }, RightKnee = { -50, 0, 0 }, LeftHip = { 26, 0, 0 }, LeftKnee = { -64, 0, 0 },
+	} },
+	{ t = 0.44, ease = "sine", joints = {
+		Root = { -8, 0, 0 }, Waist = { -24, 0, 0 }, Neck = { 18, 0, 0 },
+		RightShoulder = { 32, 0, 16 }, LeftShoulder = { 32, 0, -16 },
+		RightHip = { 40, 0, 0 }, RightKnee = { -48, 0, 0 }, LeftHip = { 20, 0, 0 }, LeftKnee = { -52, 0, 0 },
+	} },
+	{ t = 0.68, joints = {} },
+}
+-- the one who is carried up: thrown back and limp until they come down
+local launched: { Key } = {
+	{ t = 0, joints = {} },
+	{ t = 0.08, ease = "out", joints = {
+		Root = { 14, 0, 0 }, Waist = { 26, 6, 0 }, Neck = { 28, 0, 0 },
+		RightShoulder = { -30, 0, 40 }, LeftShoulder = { -36, 0, -34 },
+		RightHip = { 30, 0, 0 }, LeftHip = { 14, 0, 0 }, RightKnee = { -30, 0, 0 }, LeftKnee = { -44, 0, 0 },
+	} },
+	{ t = 0.4, ease = "sine", joints = {
+		Root = { 22, 0, 0 }, Waist = { 20, -4, 0 }, Neck = { 24, 0, 0 },
+		RightShoulder = { 24, 0, 52 }, LeftShoulder = { 14, 0, -58 }, RightElbow = { 26, 0, 0 }, LeftElbow = { 20, 0, 0 },
+		RightHip = { 38, 0, 0 }, LeftHip = { 22, 0, 0 }, RightKnee = { -36, 0, 0 }, LeftKnee = { -50, 0, 0 },
+	} },
+	{ t = 0.95, ease = "linear", joints = {
+		Root = { 18, 0, 0 }, Waist = { 14, 0, 0 }, Neck = { 18, 0, 0 },
+		RightShoulder = { 30, 0, 44 }, LeftShoulder = { 26, 0, -48 }, RightElbow = { 24, 0, 0 }, LeftElbow = { 20, 0, 0 },
+		RightHip = { 30, 0, 0 }, LeftHip = { 20, 0, 0 }, RightKnee = { -34, 0, 0 }, LeftKnee = { -40, 0, 0 },
+	} },
+	{ t = 1.15, joints = {} },
+}
+-- breaking out of a combo: everything thrown open
+local breakout: { Key } = {
+	{ t = 0, joints = {} },
+	{ t = 0.07, ease = "out", joints = {
+		Waist = { 26, 0, 0 }, Neck = { 16, 0, 0 },
+		RightShoulder = { -14, 0, 84 }, LeftShoulder = { -14, 0, -84 }, RightElbow = { 14, 0, 0 }, LeftElbow = { 14, 0, 0 },
+	} },
+	{ t = 0.24, ease = "sine", joints = {
+		Waist = { 20, 0, 0 }, Neck = { 12, 0, 0 },
+		RightShoulder = { -8, 0, 70 }, LeftShoulder = { -8, 0, -70 }, RightElbow = { 20, 0, 0 }, LeftElbow = { 20, 0, 0 },
+	} },
+	{ t = 0.5, joints = {} },
+}
+
 local flinch: { Key } = {
 	{ t = 0, joints = {} },
 	{
@@ -682,6 +755,14 @@ local DATA: { [string]: { Key } } = {
 	Pirouette = pirouette,
 	Scalestorm = scalestorm,
 	LastLight = lastLight,
+	Uproot = rise,
+	Breach = rise,
+	Updraft = rise,
+	Hammerfall = drop,
+	Collapse = drop,
+	Cinderfall = drop,
+	Launched = launched,
+	Breakout = breakout,
 	Flinch = flinch,
 	FlinchL = mirrorKeys(flinch),
 	Knockdown = knockdown,

@@ -4,13 +4,15 @@
 
 	Inputs (ContextActionService, "Hollow_" names):
 	  Hollow_CombatLash    M1 / R2 / touch   tap or hold for the 4-hit chain
+	                       with jump held on the 4th: the air combo, a rise and then a slam
 	  Hollow_CombatSkewer  E  / Y  / touch   thrust + drag, 6 s cooldown
 	  Hollow_CombatGuard   R  / L2 / touch   Myriad only: armoured guard, 10 s cooldown
 	  Hollow_KaguneDraw    1  / D-pad down / touch   pull the kagune out, again to put it away
 	  Hollow_KaguneBlock   F  / L1 / touch   hold: the kagune closes round the body (Combat/Block)
 	                                         pressed just before a hit lands: a parry
 The dash (Q) and roll are in CharacterController. A dash cuts an attack short from its
-cancel point, and an attack cuts a dash short once it is no longer untouchable.
+cancel point, and an attack cuts a dash short once it is no longer untouchable. Pressed
+in the middle of someone's combo it breaks out, if the meter is full (PvP.BREAKOUT_HITS).
 	What each input does depends on the kagune form (shared Combat/Kits). Only Draw
 	brings the kagune out: while it is away the attacks do nothing at all, and they
 	wait until it has finished growing (Kits.readyIn).
@@ -66,12 +68,15 @@ local FormRemote: RemoteEvent
 local EruptRemote: RemoteEvent
 local DrawRemote: RemoteEvent
 local BlockRemote: RemoteEvent
+local BreakoutRemote: RemoteEvent
 
 -- local timeline (os.clock)
 local cancelAt = 0
 local comboIdx = 0
 local lastLashCancel = -math.huge
 local finisherLock = 0
+local airUntil = 0 -- our Rise has landed: the next lash is the Drop, until then
+local rising = false -- a Rise is out and has not landed yet
 local readyAt: { [string]: number } = {} -- by move id
 local buffered: { kind: string, at: number }? = nil
 local lashHeld = false
@@ -236,10 +241,45 @@ local function stopMove(model: Model)
 end
 
 local function victimReact(victim: Model, move: MarrowLash.Move, crimson: boolean)
-	local name = if move.heavy then "Knockdown" elseif math.random() < 0.5 then "Flinch" else "FlinchL"
+	local name = if move.launch then "Launched" elseif move.heavy then "Knockdown" elseif math.random() < 0.5 then "Flinch" else "FlinchL"
 	Poses.play(victim, name)
 	Poses.freeze(victim, move.hitstop)
 	if not crimson then Fx.hitFlash(victim, move.heavy) end
+end
+
+--- The target of a Drop meets the road.
+local function crash(victim: Model, vroot: BasePart)
+	local chars: { Instance } = { victim, fxFolder }
+	for _, p in Players:GetPlayers() do
+		if p.Character then
+			table.insert(chars, p.Character)
+		end
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = chars
+	params.RespectCanCollide = true
+	local ground = Workspace:Raycast(vroot.Position, Vector3.new(0, -40, 0), params)
+	if not ground then
+		return
+	end
+	task.delay(math.max(ground.Distance - 3, 0) / Push.SLAM_SPEED, function()
+		Fx.slam(ground.Position)
+		Fx.sound("slam", ground.Position)
+		local cam = Workspace.CurrentCamera
+		if cam and (cam.CFrame.Position - ground.Position).Magnitude < 60 then
+			Fx.shake(0.5, 0.3)
+		end
+	end)
+end
+
+--- Our Rise has a target: go up with it.
+local function riseWith(root: BasePart, move: MarrowLash.Move)
+	if rising then
+		rising = false
+		airUntil = os.clock() + MarrowLash.AIR_TIME
+		Push.hover(root, move.launch :: number, MarrowLash.AIR_TIME)
+	end
 end
 
 local leanSide = 1
@@ -264,6 +304,14 @@ local function impactAt(attacker: Model, victim: Model, move: MarrowLash.Move, a
 			Fx.shake(move.shake * 0.8, 0.15)
 		end
 		return
+	end
+	if move.launch then
+		Fx.airRing(pos - Vector3.new(0, 2, 0), Vector3.yAxis, 1.5, 6, 7, 0.3)
+		if mine and from then
+			riseWith(from, move)
+		end
+	elseif move.slam then
+		crash(victim, vroot)
 	end
 	local skewerVfx = USE_SKEWER_VFX and move.id == "Skewer" and isMarrow(attacker)
 	local crimson = skewerVfx or (move.id == "Lash4" and isMarrow(attacker))
@@ -325,7 +373,7 @@ local function onParried(attacker: Model, victim: Model, move: MarrowLash.Move, 
 		end
 	end)
 	if attacker == player.Character then
-		cancelAt, comboIdx, buffered = 0, 0, nil
+		cancelAt, comboIdx, buffered, airUntil = 0, 0, nil, 0
 		if movement then
 			movement.endStrike()
 		end
@@ -492,7 +540,7 @@ local function playMove(attacker: Model, moveId: string, aim: Vector3, predicted
 			for side in (if move.smears or skewerVfx or form == "Lantern" then {} else move.tendrils) do
 				if crimson then
 					task.defer(marrowFourth, "streak", attacker, side, move.hitAt - swooshFrom + 0.14)
-				elseif marrow and (moveId == "Lash1" or moveId == "Lash2" or moveId == "Lash3") then
+				elseif marrow and moveId ~= "Lash4" and moveId ~= "Skewer" then
 					marrowSwoosh(attacker, side, getTip, move.hitAt - swooshFrom + 0.14, move.heavy)
 				else
 					Fx.swoosh(attacker, side, getTip :: any, move.hitAt - swooshFrom + 0.14, move.heavy)
@@ -553,7 +601,7 @@ local function playMove(attacker: Model, moveId: string, aim: Vector3, predicted
 		end
 		-- the smear flares at the contact frame, hit or miss
 		if not crimson and not skewerVfx then Fx.boostSwoosh(attacker, if move.heavy then 1.3 else 0.9) end
-		if move.heavy and not move.smears then
+		if move.heavy and not move.smears and not move.slam then
 			local slamPos = (CFrame.lookAt(root.Position, root.Position + aim) * CFrame.new(0, -2.5, -8)).Position
 			if crimson and isMarrow(attacker) then
 				task.defer(marrowFourth, "rupture", slamPos, aim, attacker)
@@ -675,6 +723,13 @@ local function toggleDraw()
 	DrawRemote:FireServer(out)
 end
 
+--- Whether the jump button is down: on the keyboard, a gamepad or the screen.
+local function jumpHeld(hum: Humanoid): boolean
+	return UserInputService:IsKeyDown(Enum.KeyCode.Space)
+		or UserInputService:IsGamepadButtonDown(Enum.UserInputType.Gamepad1, Enum.KeyCode.ButtonA)
+		or (UserInputService.TouchEnabled and hum.Jump)
+end
+
 local function tryAttack(kind: string): boolean
 	local char, hum, root = myChar()
 	if not char or not hum or not root then
@@ -711,7 +766,12 @@ local function tryAttack(kind: string): boolean
 
 	local kit = Kits.of(char)
 	local moveId: string
-	if kind == "Lash" then
+	local asked = kind -- what the server is told
+	if kind == "Lash" and t < airUntil then
+		moveId = kit.Drop
+	elseif kind == "Lash" and comboIdx == 3 and t <= lastLashCancel + MarrowLash.COMBO_WINDOW and jumpHeld(hum) and char:GetAttribute("Flight") == nil then
+		moveId, asked = kit.Rise, "Rise"
+	elseif kind == "Lash" then
 		if t < finisherLock then
 			if finisherLock - t <= MarrowLash.INPUT_BUFFER then
 				buffered = { kind = kind, at = t }
@@ -742,6 +802,13 @@ local function tryAttack(kind: string): boolean
 	if kind == "Lash" then
 		lastLashCancel = cancelAt
 	end
+	if move.launch or move.slam then
+		comboIdx = 4 -- the last mark on the HUD
+	end
+	if move.slam then
+		Push.hover(root, 0, move.hitAt + 0.1) -- stay up until it has landed
+	end
+	airUntil, rising = 0, move.launch ~= nil
 	if comboIdx == 4 then
 		finisherLock = t + move.endAt + MarrowLash.COMBO_RESET
 	end
@@ -753,7 +820,7 @@ local function tryAttack(kind: string): boolean
 	if movement then
 		movement.strike(aim, move, target)
 	end
-	AttackRemote:FireServer(kind, aim)
+	AttackRemote:FireServer(asked, aim)
 	playMove(char, moveId, aim, true)
 	Hud.setCombo(comboIdx)
 	Hud.pulse(kind)
@@ -917,17 +984,60 @@ local function onHit(attacker: Model, victim: Model, moveId: string, damage: num
 	if victim == player.Character and not guarded then
 		local root = victim:FindFirstChild("HumanoidRootPart") :: BasePart?
 		if root and typeof(velocity) == "Vector3" then
+			if airUntil > 0 then
+				Push.fall(root) -- hit out of our own air combo
+			end
 			Push.apply(root, velocity, Push.time(move))
+			if move.slam then
+				Push.slam(root)
+			elseif move.launch and not killed then
+				Push.hover(root, move.launch, MarrowLash.AIR_TIME)
+			end
 		end
 		Fx.shake(move.shake * 1.2, 0.3)
 		-- getting hit cancels our own move locally too (the server already did)
 		if movement then
 			movement.endStrike()
 		end
-		cancelAt = 0
+		cancelAt, airUntil = 0, 0
 		comboIdx = 0
 		buffered = nil
 		Hud.setCombo(0)
+	end
+end
+
+--- Someone broke out of a combo; `by` is the attacker they threw off, if one was near.
+local function onBreakout(char: Model, by: Model?, velocity: Vector3)
+	local root = typeof(char) == "Instance" and char:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not root then
+		return
+	end
+	Poses.play(char, "Breakout")
+	kagune(char).shudder(char)
+	Fx.shockRing(root.Position, Vector3.yAxis, 1.5, 11, 0.26)
+	Fx.slam(root.Position - Vector3.new(0, 2.5, 0), true)
+	Fx.sound("parry", root.Position)
+	Fx.sound("swingHeavy", root.Position)
+	if by then
+		stopMove(by)
+		Poses.play(by, "Reel")
+	end
+	if char == player.Character then
+		Push.fall(root)
+		Fx.shake(0.5, 0.25)
+		Fx.punchFov(6, 0.25)
+	elseif by and by == player.Character then
+		cancelAt, comboIdx, buffered, airUntil = 0, 0, nil, 0
+		if movement then
+			movement.endStrike()
+		end
+		Hud.setCombo(0)
+		local mine = by:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if mine then
+			Push.fall(mine)
+			Push.apply(mine, velocity, Push.PARRY_TIME)
+		end
+		Fx.shake(0.7, 0.3)
 	end
 end
 
@@ -947,12 +1057,12 @@ local function onReject(kind: string, _reason: string)
 	if movement then
 		movement.endStrike()
 	end
-	if kind == "Lash" then
-		comboIdx = 0
+	if kind == "Lash" or kind == "Rise" then
+		comboIdx, airUntil = 0, 0
 		lastLashCancel = -math.huge
 		Hud.setCombo(0)
 	end
-	if kind ~= "Lash" and _reason ~= "cooldown" and player.Character then
+	if (kind == "Skewer" or kind == "Guard") and _reason ~= "cooldown" and player.Character then
 		-- the server never started the move, so its cooldown is not running either
 		local kit = Kits.of(player.Character)
 		local id = if kind == "Guard" then kit.Guard else kit.Skewer
@@ -1001,7 +1111,7 @@ local function watchPlayer(p: Player)
 	p.CharacterAdded:Connect(function(c)
 		watchCharacter(c)
 		if p == player then
-			cancelAt, comboIdx, finisherLock = 0, 0, 0
+			cancelAt, comboIdx, finisherLock, airUntil = 0, 0, 0, 0
 			table.clear(readyAt)
 			refreshKit()
 			buffered = nil
@@ -1028,6 +1138,7 @@ function CombatController.init()
 	EruptRemote = Deps.event("Combat", "Erupt")
 	DrawRemote = Deps.event("Combat", "Draw")
 	BlockRemote = Deps.event("Combat", "Block")
+	BreakoutRemote = Deps.event("Combat", "Breakout")
 
 	local controllers = script.Parent
 	local camModule = controllers and controllers:FindFirstChild("CameraController")
@@ -1047,8 +1158,20 @@ function CombatController.init()
 			end
 			movement.dodged:Connect(function()
 				-- the dash or roll ends our attack (the server does the same)
-				cancelAt = 0
+				cancelAt, airUntil = 0, 0
+				local _, _, root = myChar()
+				if root then
+					Push.fall(root)
+				end
 			end)
+			movement.stunnedDash = function()
+				local char = player.Character
+				if char and (char:GetAttribute("Breakout") or 0) >= 1 then
+					BreakoutRemote:FireServer()
+					return true
+				end
+				return false
+			end
 		end
 	end
 	Fx.init(fxFolder, camera)
@@ -1137,6 +1260,7 @@ function CombatController.start()
 	HitRemote.OnClientEvent:Connect(onHit)
 	RejectRemote.OnClientEvent:Connect(onReject)
 	EruptRemote.OnClientEvent:Connect(onErupt)
+	BreakoutRemote.OnClientEvent:Connect(onBreakout)
 
 	for _, p in Players:GetPlayers() do
 		watchPlayer(p)
@@ -1166,7 +1290,7 @@ function CombatController.start()
 				drawQueuedAt = -math.huge
 				toggleDraw()
 			end
-		elseif t >= cancelAt and t >= finisherLock then
+		elseif t >= cancelAt and (t >= finisherLock or t < airUntil) then
 			if buffered then
 				tryAttack(buffered.kind)
 			elseif lashHeld and not (movement and movement.isDodging()) then -- a held button lets a dash finish

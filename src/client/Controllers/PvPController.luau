@@ -1,8 +1,8 @@
 --!strict
 --[[
 	What a player sees of PvP besides the fight itself: the kill feed (top left), a banner when
-	they beat someone or are beaten, and a line above stamina while they are in combat or safe
-	after spawning. Everything comes from the server (PvPService); nothing here decides anything.
+	they beat someone or are beaten, and a line above stamina while they are in combat, safe
+	after spawning, or able to break out of a combo. Everything comes from the server (PvPService); nothing here decides anything.
 ]]
 
 local Players = game:GetService("Players")
@@ -13,6 +13,7 @@ local Workspace = game:GetService("Workspace")
 local Hollow = ReplicatedStorage:WaitForChild("Hollow")
 local Net = require(Hollow:WaitForChild("Net"))
 local PvP = require(Hollow:WaitForChild("Combat"):WaitForChild("PvP"))
+local CharacterState = require(Hollow:WaitForChild("CharacterState"))
 local Ui = script.Parent.Parent:WaitForChild("Ui")
 local Art = require(Ui:WaitForChild("Art"))
 local Kit = require(Ui:WaitForChild("Kit"))
@@ -142,6 +143,17 @@ local function refreshStatus()
 		text = `Safe for {math.ceil(safe)} s, or until you attack`
 	elseif PvP.inCombat(player) then
 		text, color = `In combat  {math.ceil(secondsLeft(player, "InFightUntil"))}`, C.RedSoft
+	end
+	local char = player.Character
+	local meter = char and char:GetAttribute("Breakout")
+	if type(meter) == "number" and meter >= 1 and safe <= 0 then
+		local device = Kit.device()
+		local key = if device == "Touch" then "Dash" elseif device == "Gamepad" then "B" else "Q"
+		if CharacterState.isStunned(char) then
+			text, color = `{key}  Break out!`, C.Paper
+		else
+			text = if text == "" then "Breakout ready" else `{text}   ·   Breakout ready`
+		end
 	end
 	if status.Text ~= text then
 		status.Text, status.TextColor3 = text, color

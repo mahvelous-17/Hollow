@@ -111,6 +111,7 @@ Config.Sparring = {
 	Beat = 0.5, -- seconds between the lashes of a string: steady, so it can be learned
 	BlockChance = 0.35, -- when it is attacked
 	ParryChance = 0.12,
+	AirChance = 0.35, -- of its strings that end in an air combo
 }
 
 Config.Keys = {

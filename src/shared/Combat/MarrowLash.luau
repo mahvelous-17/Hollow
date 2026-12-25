@@ -54,6 +54,8 @@ export type Move = {
 	burrow: { lockAt: number, seek: { size: Vector3, offset: CFrame }, reach: number }?,
 	guard: { from: number, to: number }?, -- hits taken in this window are blocked
 	wrap: boolean?, -- the tails coil round the body
+	launch: number?, -- a hit carries both fighters this many studs up, to go on in the air
+	slam: boolean?, -- a hit throws the target straight down
 }
 
 local M = {}
@@ -61,6 +63,9 @@ local M = {}
 M.ABILITY_NAME = "Marrow Lash"
 M.COMBO_WINDOW = 0.65 -- seconds after a lash's cancelAt to press the next one
 M.COMBO_RESET = 0.7 -- lockout after the finisher before Lash 1 again
+-- Air combo: hold jump during the third hit and the fourth is the form's Rise instead of its
+-- finisher. If it lands, both hang in the air for AIR_TIME and the next M1 is its Drop.
+M.AIR_TIME = 0.95
 M.SKEWER_COOLDOWN = 6
 M.MARROW_LINGER = 6 -- NPC attackers only: the kagune retracts after this long without attacking
 M.DRAW_TIME = 1.6 -- seconds from pulling the kagune out (1) until it can attack; the length of both growths
@@ -127,7 +132,68 @@ local skewer_R: { Waypoint } = {
 	{ t = 0.66, pos = v(2.8, 6.2, 0.6) },
 }
 
+-- Uproot: both arms rake up from the road.
+local rise_R: { Waypoint } = {
+	{ t = 0.00, pos = v(2.8, 6.2, 0.6) },
+	{ t = 0.09, pos = v(5.0, 0.2, 3.0) },
+	{ t = 0.15, pos = v(3.6, -1.6, -6.0) },
+	{ t = 0.21, pos = v(1.6, 2.6, -9.8) },
+	{ t = 0.27, pos = v(1.4, 9.0, -7.5) },
+	{ t = 0.34, pos = v(2.0, 11.8, -3.0) },
+	{ t = 0.52, pos = v(2.8, 6.2, 0.6) },
+}
+
+-- Hammerfall: both come down on whoever hangs in front.
+local drop_R: { Waypoint } = {
+	{ t = 0.00, pos = v(2.4, 10.5, -1.0) },
+	{ t = 0.09, pos = v(2.6, 12.0, 3.0) },
+	{ t = 0.16, pos = v(1.8, 10.8, -4.5) },
+	{ t = 0.22, pos = v(1.0, 0.8, -9.0) },
+	{ t = 0.30, pos = v(1.0, -3.0, -6.5) },
+	{ t = 0.62, pos = v(2.8, 6.2, 0.6) },
+}
+
 M.Moves = {
+	Uproot = {
+		id = "Uproot",
+		hitAt = 0.21,
+		cancelAt = 0.4,
+		endAt = 0.52,
+		damage = 6,
+		stun = 1.1,
+		knockback = 0,
+		lift = 0,
+		pull = 6,
+		launch = 8.5,
+		heavy = false,
+		level = 2,
+		hitbox = { size = v(11, 9, 11), offset = CFrame.new(0, 0.5, -5.5) },
+		hitstop = 0.07,
+		shake = 0.4,
+		step = 2.6,
+		moveSpeed = 0.4,
+		tendrils = { R = rise_R, L = mirror(rise_R) },
+		sound = { swing = "swingHeavy", swingAt = 0.14, hit = "hit" },
+	} :: Move,
+	Hammerfall = {
+		id = "Hammerfall",
+		hitAt = 0.22,
+		cancelAt = 0.48,
+		endAt = 0.64,
+		damage = 12,
+		stun = 0.9,
+		knockback = 12,
+		lift = 0,
+		slam = true,
+		heavy = true,
+		hitbox = { size = v(11, 14, 12), offset = CFrame.new(0, -1, -5.5) },
+		hitstop = 0.1,
+		shake = 0.6,
+		step = 1.5,
+		moveSpeed = 0.3,
+		tendrils = { R = drop_R, L = mirror(drop_R) },
+		sound = { swing = "swingHeavy", swingAt = 0.13, hit = "slam" },
+	} :: Move,
 	Lash1 = {
 		id = "Lash1",
 		hitAt = 0.19,

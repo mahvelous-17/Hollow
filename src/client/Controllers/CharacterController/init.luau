@@ -35,6 +35,7 @@ local player = Players.LocalPlayer
 local CharacterController = {}
 CharacterController.dodged = Signal.new() :: Signal.Signal<Vector3, string>
 CharacterController.mayDodge = nil :: (() -> boolean)?
+CharacterController.stunnedDash = nil :: (() -> boolean)? -- the dash key, pressed while stunned
 
 local sprintRemote: RemoteEvent
 local dodgeRemote: RemoteEvent
@@ -74,6 +75,7 @@ local airDashed = false
 
 type Strike = { aim: Vector3, move: any, start: number, target: BasePart?, step: number }
 local strike: Strike? = nil -- the attack that is moving us
+local jumpSpent = false -- the jump key went into an air combo: it has to come up before the next jump
 local walk = Vector3.zero -- during it: what the player's own steps add, and the glide on top
 local glide = 0
 
@@ -281,6 +283,7 @@ function CharacterController.strike(aim: Vector3, move: any, target: BasePart?)
 		reach = math.clamp(gap, reach, reach * M.StrikeReach) -- strikeVelocity stops it short of the target
 	end
 	strike = { aim = aim, move = move, start = os.clock(), target = target, step = reach }
+	jumpSpent = jumpSpent or move.launch ~= nil
 	pivoting = false
 end
 
@@ -408,7 +411,9 @@ local function step(dt: number)
 
 	-- a jump may carry on the speed of a dash once its safe part is over
 	local held = dodge ~= nil and (dodge.kind ~= "Dash" or CharacterController.isEvading())
-	hum.JumpHeight = if locked or held or flying or attr("LockJump") or now < recoverUntil then 0 else baseJump
+	-- during an attack the jump key picks the air combo (CombatController) instead of jumping
+	jumpSpent = jumpSpent and hum.Jump
+	hum.JumpHeight = if locked or held or flying or strike or jumpSpent or attr("LockJump") or now < recoverUntil then 0 else baseJump
 	if locked then
 		-- stunned or in a scene: whatever locked us owns the body
 		endDodge()
@@ -725,6 +730,9 @@ function CharacterController.start()
 	end)
 	press("Hollow_Dash", Config.Keys.Dash, "Dash", function(down)
 		if down then
+			if CharacterState.isStunned(player.Character) and CharacterController.stunnedDash and CharacterController.stunnedDash() then
+				return -- it broke out of a combo instead
+			end
 			wantDodgeAt, wantDash = os.clock(), true
 		end
 	end)

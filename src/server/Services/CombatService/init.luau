@@ -71,6 +71,9 @@ type State = {
 	deathHook: boolean?, -- puts the kagune away when this character dies
 	parryAt: number, -- server time F went down, while it can still parry
 	parryReadyAt: number,
+	airUntil: number, -- a Rise has landed: the next lash is the Drop, until then
+	comboedUntil: number, -- stunned by hits until then (a parry or a broken guard does not count)
+	comboedBy: Model?,
 	-- the string of hits this character is taking (PvP)
 	chainHits: number,
 	chainFrom: number,
@@ -89,10 +92,12 @@ local FormRemote: RemoteEvent
 local EruptRemote: RemoteEvent
 local DrawRemote: RemoteEvent
 local BlockRemote: RemoteEvent
+local BreakoutRemote: RemoteEvent
 
 local Movement: any = nil
 
-local VALID_KIND = { Lash = true, Skewer = true, Guard = true }
+-- Rise: a lash with jump held, which only counts as the fourth of a chain
+local VALID_KIND = { Lash = true, Rise = true, Skewer = true, Guard = true }
 
 -- ------------------------------------------------------------------ helpers
 local function stateOf(model: Model): State
@@ -109,6 +114,8 @@ local function stateOf(model: Model): State
 			stunToken = 0,
 			parryAt = -math.huge,
 			parryReadyAt = 0,
+			airUntil = 0,
+			comboedUntil = 0,
 			chainHits = 0,
 			chainFrom = 0,
 			chainUntil = 0,
@@ -272,6 +279,7 @@ function CombatService.stun(victim: Model, duration: number)
 	s.stunToken += 1
 	s.moveToken += 1 -- interrupts a move that has not reached its hit frame yet
 	s.combo = 0
+	s.airUntil = 0
 	s.guardMove = nil
 	s.parryAt = -math.huge
 	victim:SetAttribute("GuardUntil", nil)
@@ -304,6 +312,48 @@ function CombatService.stun(victim: Model, duration: number)
 			end
 		end
 	end)
+end
+
+--- Let a player go before their stun is over.
+local function unstun(char: Model, player: Player)
+	stateOf(char).stunToken += 1
+	char:SetAttribute("StunnedUntil", 0)
+	if Movement and Movement.unlock then
+		Movement.unlock(player, "Stun")
+	end
+end
+
+--- Q in the middle of a combo, with a full meter: out of it, and the attacker is thrown off.
+local function breakOut(player: Player)
+	local char = player.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local meter = char and char:GetAttribute("Breakout")
+	if not char or not root or not aliveHumanoid(char) or type(meter) ~= "number" or meter < 1 then
+		return
+	end
+	local s = stateOf(char)
+	local now = Deps.now()
+	if not Deps.isStunned(char) or now > s.comboedUntil then
+		return
+	end
+	char:SetAttribute("Breakout", 0)
+	s.comboedUntil, s.chainUntil = 0, 0
+	unstun(char, player)
+	char:SetAttribute("IFrameUntil", now + PvP.BREAK_FREE)
+
+	local by, velocity = s.comboedBy, Vector3.zero
+	local theirs = by and by:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if by and theirs and aliveHumanoid(by) and (theirs.Position - root.Position).Magnitude < PvP.BREAKOUT_REACH then
+		velocity = flatUnit(theirs.Position - root.Position, -root.CFrame.LookVector) * PvP.BREAKOUT_PUSH
+		CombatService.stun(by, PvP.BREAKOUT_STUN)
+		if not Players:GetPlayerFromCharacter(by) then
+			Push.fall(theirs)
+			CombatService.push(by, velocity, Push.PARRY_TIME, false)
+		end
+	else
+		by = nil
+	end
+	BreakoutRemote:FireAllClients(char, by, velocity)
 end
 
 --- Push a model `velocity * duration` studs (see Push: fast at first, then it eases out).
@@ -483,9 +533,27 @@ local function resolve(attacker: Model, player: Player?, move: MarrowLash.Move, 
 			CombatService.stun(victim, Block.BREAK_STUN)
 		elseif not killed and not shielded and stun > 0 then
 			CombatService.stun(victim, stun)
+			local vs = stateOf(victim)
+			vs.comboedUntil, vs.comboedBy = Deps.now() + stun, attacker
+		end
+		if victimPlayer and not shielded and not killed then
+			local meter = victim:GetAttribute("Breakout")
+			victim:SetAttribute("Breakout", math.min(math.round((if type(meter) == "number" then meter else 0) * PvP.BREAKOUT_HITS + 1) / PvP.BREAKOUT_HITS, 1))
 		end
 		if not victimPlayer and not shielded then
 			CombatService.push(victim, velocity, pushTime, move.heavy and not killed)
+			if move.slam then
+				Push.slam(vroot)
+			elseif move.launch and not killed then
+				Push.hover(vroot, move.launch, MarrowLash.AIR_TIME)
+			end
+		end
+		if move.launch and not shielded then
+			-- it landed: both are in the air, and the next lash is the Drop
+			s.airUntil = Deps.now() + MarrowLash.AIR_TIME
+			if not player then
+				Push.hover(root, move.launch, MarrowLash.AIR_TIME)
+			end
 		end
 
 		local hitPos = vroot.Position + Vector3.new(0, 0.8, 0)
@@ -593,7 +661,15 @@ function CombatService.performMove(attacker: Model, kind: string, aimDir: Vector
 
 	local kit = Kits.of(attacker)
 	local moveId: string
-	if kind == "Lash" then
+	if kind == "Lash" and now <= s.airUntil + MarrowLash.SERVER_LEEWAY then
+		moveId = kit.Drop
+	elseif kind == "Rise" then
+		-- in the air already (or flying) there is nothing to rise from
+		if s.combo ~= 3 or now > s.lastLashCancel + MarrowLash.COMBO_WINDOW + MarrowLash.SERVER_LEEWAY or attacker:GetAttribute("Flight") ~= nil then
+			return nil, "combo"
+		end
+		moveId = kit.Rise
+	elseif kind == "Lash" then
 		if now + MarrowLash.SERVER_LEEWAY < s.finisherLock then
 			return nil, "busy"
 		end
@@ -617,7 +693,11 @@ function CombatService.performMove(attacker: Model, kind: string, aimDir: Vector
 	if cooldown > 0 then
 		s.readyAt[moveId] = now + cooldown
 	end
-	if kind == "Lash" then
+	s.airUntil = 0
+	if moveId == kit.Rise or moveId == kit.Drop then
+		s.finisherLock = now + move.endAt + MarrowLash.COMBO_RESET
+		s.combo = 0
+	elseif kind == "Lash" then
 		s.lastLashCancel = now + move.cancelAt
 		if s.combo == #kit.chain then
 			s.finisherLock = now + move.endAt + MarrowLash.COMBO_RESET
@@ -715,6 +795,7 @@ local function cutShort(char: Model, player: Player)
 		local s = stateOf(char)
 		s.moveToken += 1
 		s.busyUntil = 0
+		s.airUntil = 0
 		s.guardMove = nil
 		char:SetAttribute("GuardUntil", nil)
 		char:SetAttribute("Attacking", false)
@@ -751,6 +832,7 @@ function CombatService.init()
 	EruptRemote = Deps.event("Combat", "Erupt")
 	DrawRemote = Deps.event("Combat", "Draw")
 	BlockRemote = Deps.event("Combat", "Block")
+	BreakoutRemote = Deps.event("Combat", "Breakout")
 end
 
 function CombatService.start()
@@ -795,6 +877,12 @@ function CombatService.start()
 			return
 		end
 		setDrawn(char, hum, out)
+	end)
+
+	BreakoutRemote.OnServerEvent:Connect(function(player: Player)
+		if Deps.allow(player, "Combat.Breakout", 5) then
+			breakOut(player)
+		end
 	end)
 
 	BlockRemote.OnServerEvent:Connect(function(player: Player, on: any)

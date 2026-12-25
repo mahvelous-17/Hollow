@@ -9,6 +9,9 @@
 	    Undertow   the low tail hooks the legs and drags the target a step closer
 	    Drumbeat   three stabs, one tail after another
 	    Auger      all three tails twist into one drill and ram straight ahead
+	  Air combo (jump held)
+	    Breach     every tail comes up from below at once and lifts the target
+	    Collapse   they fold over it and bring it down
 	  E  Burrow    the tails dive into the ground and come up as a closing jaw
 	               under the nearest target ahead. The cracks show where; step off.
 	  R  Carapace  the tails wrap round the body. A hit in that window does a fifth
@@ -146,6 +149,59 @@ M.Moves = {
 		low = { at(0, 0, -0.4, -11), at(0.12, 6, 1.5, -2), at(0.21, 3.6, 5.4, 4.6), at(0.29, 2.2, 3, -5.5), at(0.36, 0, 0.9, -12), at(0.44, 0, 0.8, -13) },
 		smears = {}, -- the drill itself is the picture
 		sound = { swing = "swingHeavy", swingAt = 0.22, hit = "slam" },
+	} :: Move,
+
+	Breach = {
+		id = "Breach",
+		hitAt = 0.22,
+		cancelAt = 0.4,
+		endAt = 0.54,
+		damage = 6,
+		stun = 1.1,
+		knockback = 0,
+		lift = 0,
+		pull = 6,
+		launch = 8.5,
+		heavy = false,
+		level = 2,
+		hitbox = box(11, 9, 12, 0, 0.5, -6),
+		hitstop = 0.07,
+		shake = 0.4,
+		step = 2.4,
+		moveSpeed = 0.4,
+		tendrils = {
+			R = { at(0, 5.8, 4.2, -4.5), at(0.1, 6.5, -0.4, 1), at(0.16, 4.2, -2, -7), at(0.22, 1.4, 2, -10.5), at(0.28, 1.2, 8.5, -8.5), at(0.35, 2.2, 10.8, -5) },
+			L = { at(0, -4.6, 3.4, -6), at(0.1, -6.5, -0.4, 1), at(0.16, -4.2, -2, -7), at(0.22, -1.4, 2, -10.5), at(0.28, -1.2, 8.5, -8.5), at(0.35, -2.2, 10.8, -5) },
+		},
+		low = { at(0, 0, -0.4, -11), at(0.1, 0, -1.8, -2), at(0.22, 0, -1, -10), at(0.3, 0, 5.5, -10.5) },
+		smears = { { side = "R", from = 0.08, to = 0.34 }, { side = "L", from = 0.08, to = 0.34 } },
+		sound = { swing = "swingHeavy", swingAt = 0.13, hit = "hit" },
+	} :: Move,
+
+	Collapse = {
+		id = "Collapse",
+		hitAt = 0.23,
+		cancelAt = 0.5,
+		endAt = 0.66,
+		damage = 11,
+		stun = 0.9,
+		knockback = 12,
+		lift = 0,
+		slam = true,
+		heavy = true,
+		level = 3,
+		hitbox = box(11, 14, 12, 0, -1, -5.5),
+		hitstop = 0.1,
+		shake = 0.55,
+		step = 1.5,
+		moveSpeed = 0.3,
+		tendrils = {
+			R = { at(0, 2.2, 10.8, -5), at(0.1, 3.4, 11.5, 2), at(0.17, 2.4, 9.5, -6), at(0.23, 0.9, 0.4, -10), at(0.31, 0.9, -2.2, -8.5) },
+			L = { at(0, -2.2, 10.8, -5), at(0.1, -3.4, 11.5, 2), at(0.17, -2.4, 9.5, -6), at(0.23, -0.9, 0.4, -10), at(0.31, -0.9, -2.2, -8.5) },
+		},
+		low = { at(0, 0, 5.5, -9), at(0.12, 0, 7, -2), at(0.23, 0, 0, -11.5), at(0.31, 0, -2, -10) },
+		smears = { { side = "R", from = 0.08, to = 0.34 }, { side = "L", from = 0.08, to = 0.34 } },
+		sound = { swing = "swingHeavy", swingAt = 0.13, hit = "slam" },
 	} :: Move,
 
 	Burrow = {
