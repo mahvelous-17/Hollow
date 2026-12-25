@@ -11,6 +11,7 @@
 --       CharacterController.face(direction, seconds)   -- attacks: turn to a direction and hold it
 --       CharacterController.strike(aim, move, target)  -- attacks: slow down and glide into the hit
 --       CharacterController.endStrike()                -- the attack was stopped
+-- Flying (T, Lantern Moth) is in the Flight child module; attacks and the dash work in the air too.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -24,6 +25,8 @@ local CharacterState = require(Hollow:WaitForChild("CharacterState"))
 local Signal = require(Hollow:WaitForChild("Signal"))
 local CameraController = require(script.Parent:WaitForChild("CameraController"))
 local Locomotion = require(script:WaitForChild("Locomotion"))
+local Flight = require(script:WaitForChild("Flight"))
+local Kits = require(Hollow:WaitForChild("Combat"):WaitForChild("Kits"))
 
 local M = Config.Movement
 local DODGES = Config.Dodges
@@ -49,6 +52,7 @@ local sprintToggle = false -- touch uses a toggle
 local needRepress = false -- after running dry, let go of sprint and press again
 local sprinting = false -- what we told the server
 local wantDodgeAt = -math.huge
+local sinkHeld = false -- flying: go down
 local wantDash = false -- the waiting dodge is a dash, not a roll
 local tired: () -> () = function() end -- flashes the stamina bar
 
@@ -143,9 +147,12 @@ local function setSprinting(on: boolean)
 	sprintRemote:FireServer(on)
 end
 
+local function holdsSprint(): boolean
+	return sprintHeld or sprintToggle or (tapAt ~= nil and os.clock() - tapAt >= M.TapTime)
+end
+
 local function wantsSprint(moving: boolean): boolean
-	local held = sprintHeld or sprintToggle or (tapAt ~= nil and os.clock() - tapAt >= M.TapTime)
-	if not held or needRepress or not moving or strike then
+	if not holdsSprint() or Flight.mode() or needRepress or not moving or strike then
 		return false
 	end
 	-- shiftlocked, only running forward is a sprint: sideways and backward are a jog
@@ -366,6 +373,8 @@ local function step(dt: number)
 		hum.WalkSpeed = M.WalkSpeed
 		setSprinting(false)
 		endDodge()
+		Flight.stop()
+		CameraController.rushing = false
 		strike = nil
 		speed, driving = 0, false
 		return
@@ -373,8 +382,12 @@ local function step(dt: number)
 	hum.AutoRotate = false
 
 	-- airborne and landing
-	local inAir = hum.FloorMaterial == Enum.Material.Air
-	if inAir then
+	local touching = hum.FloorMaterial ~= Enum.Material.Air
+	local flying = char ~= nil and Flight.check(char)
+	local inAir = flying or not touching
+	if flying then
+		fallSpeed, airDashed = 0, false
+	elseif inAir then
 		fallSpeed = math.max(fallSpeed, -root.AssemblyLinearVelocity.Y)
 	elseif not grounded then
 		land()
@@ -395,10 +408,12 @@ local function step(dt: number)
 
 	-- a jump may carry on the speed of a dash once its safe part is over
 	local held = dodge ~= nil and (dodge.kind ~= "Dash" or CharacterController.isEvading())
-	hum.JumpHeight = if locked or held or attr("LockJump") or now < recoverUntil then 0 else baseJump
+	hum.JumpHeight = if locked or held or flying or attr("LockJump") or now < recoverUntil then 0 else baseJump
 	if locked then
 		-- stunned or in a scene: whatever locked us owns the body
 		endDodge()
+		Flight.stop()
+		CameraController.rushing = false
 		strike = nil
 		speed, pivoting = 0, false
 		hum.WalkSpeed = 0
@@ -478,6 +493,8 @@ local function step(dt: number)
 			if speed > 0.1 then
 				heading = yawOf(v)
 			end
+		elseif flying then
+			pivoting = false -- Flight.step below
 		elseif not grounded then
 			pivoting = false
 			if moving then
@@ -541,14 +558,43 @@ local function step(dt: number)
 			faceGoal, faceRate = lockYaw, 30
 		elseif moving and not pivoting then
 			faceGoal = heading
-			faceRate = if grounded then M.TurnSlow else M.AirTurn * 2
+			faceRate = if flying then 7 elseif grounded then M.TurnSlow else M.AirTurn * 2
 		end
 	end
+
+	local rushing = false
+	if flying then
+		local s = strike
+		rushing = moving and not d and not s and holdsSprint() and Flight.mode() == "Fly"
+		local v, landed = Flight.step(root, {
+			stick = input * mult,
+			up = hum.Jump,
+			down = sinkHeld,
+			fast = rushing,
+			strike = if s then dirOf(heading) * speed else nil,
+			target = if s then s.target else nil,
+			dash = if d then d.dir * speed else nil,
+			touching = touching,
+		}, dt)
+		if not d and not s then
+			speed = Vector2.new(v.X, v.Z).Magnitude
+			if speed > 1 then
+				heading = yawOf(v)
+			end
+		end
+		if landed then
+			grounded = true
+			speed = math.min(speed, M.SprintSpeed)
+			CameraController.footfall(1.4, 0)
+			Locomotion.puff(root.Position - Vector3.new(0, hum.HipHeight + root.Size.Y / 2, 0), 5)
+		end
+	end
+	CameraController.rushing = rushing
 
 	-- running into a wall should not store up speed
 	local v = root.AssemblyLinearVelocity
 	local actual = Vector3.new(v.X, 0, v.Z).Magnitude
-	if not d and speed > M.WalkSpeed and actual < speed * 0.4 then
+	if not d and not flying and speed > M.WalkSpeed and actual < speed * 0.4 then
 		speed = approach(speed, M.WalkSpeed, 90 * dt)
 	end
 
@@ -573,6 +619,37 @@ local function step(dt: number)
 	end
 end
 
+-- ------------------------------------------------------------------ flight keys
+local function onFly(_: string, state: Enum.UserInputState): Enum.ContextActionResult
+	if state == Enum.UserInputState.Begin and char and root and not Flight.toggle(char, root) then
+		tired()
+	end
+	return Enum.ContextActionResult.Sink
+end
+local function onSink(_: string, state: Enum.UserInputState): Enum.ContextActionResult
+	sinkHeld = state == Enum.UserInputState.Begin
+	return if Flight.mode() then Enum.ContextActionResult.Sink else Enum.ContextActionResult.Pass
+end
+
+--- Only the Lantern Moth has the fly key and touch button.
+local flyBound = false
+local function refreshFly()
+	local can = char ~= nil and Kits.of(char) == Kits.Lantern
+	if can == flyBound then
+		return
+	end
+	flyBound = can
+	if can then
+		ContextActionService:BindAction("Hollow_Fly", onFly, true, table.unpack(Config.Keys.Fly))
+		ContextActionService:SetTitle("Hollow_Fly", "Fly")
+		ContextActionService:BindAction("Hollow_FlyDown", onSink, false, table.unpack(Config.Keys.FlyDown))
+	else
+		ContextActionService:UnbindAction("Hollow_Fly")
+		ContextActionService:UnbindAction("Hollow_FlyDown")
+		sinkHeld = false
+	end
+end
+
 -- ------------------------------------------------------------------ setup
 local function bindCharacter(c: Model)
 	char = c
@@ -589,6 +666,9 @@ local function bindCharacter(c: Model)
 	local _, y = root.CFrame:ToOrientation()
 	heading = y
 	baseJump = hum.JumpHeight
+	Flight.stop(true)
+	refreshFly()
+	c:GetAttributeChangedSignal("KaguneForm"):Connect(refreshFly)
 end
 
 function CharacterController.init()
@@ -651,7 +731,7 @@ function CharacterController.start()
 	ContextActionService:SetPosition("Hollow_Dash", UDim2.new(1, -170, 1, -100))
 
 	UserInputService.WindowFocusReleased:Connect(function()
-		sprintHeld = false
+		sprintHeld, sinkHeld = false, false
 		tapAt = nil
 	end)
 

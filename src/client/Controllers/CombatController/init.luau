@@ -1174,6 +1174,7 @@ function CombatController.start()
 			end
 		end
 		updateBlock(t)
+		Hud.setGrounded(PvP.inCombat(player))
 		if comboIdx > 0 and comboIdx < 4 and t > lastLashCancel + MarrowLash.COMBO_WINDOW then
 			comboIdx = 0
 			Hud.setCombo(0)

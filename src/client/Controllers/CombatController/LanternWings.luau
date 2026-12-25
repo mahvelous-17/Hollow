@@ -23,6 +23,8 @@
 	Two kinds of strike:
 	  * the M1 chain (shared Combat/LanternMoves) flies whole wings through keyed poses
 	  * Skewer is Marrow Lash's: the wing folds into a lance whose tip follows the path
+
+	Flying (T): the wings beat to CharacterController.FlightMotion, which also leans the body.
 ]]
 
 local CollectionService = game:GetService("CollectionService")
@@ -40,6 +42,8 @@ local LanternMoves = require(Shared:WaitForChild("LanternMoves"))
 local MarrowLash = require(Shared:WaitForChild("MarrowLash"))
 local LanternGusts = require(script.Parent:WaitForChild("LanternGusts")) :: any
 local Tendrils = require(script.Parent:WaitForChild("Tendrils"))
+local FlightMotion = require(script.Parent.Parent:WaitForChild("CharacterController"):WaitForChild("FlightMotion"))
+local Fx = require(script.Parent:WaitForChild("Fx")) :: any
 
 local LanternWings = {}
 
@@ -55,6 +59,8 @@ type Spec = {
 	guardAxis: Vector3, -- the block
 	guardChord: Vector3,
 	guardBend: number,
+	hover: { Vector3 }, -- flying upright: middle of the stroke, and half its swing
+	cruise: { Vector3 }, -- the same stretched out flat
 	late: number, -- seconds behind the leading wing, growing and striking
 }
 
@@ -70,6 +76,8 @@ local FORE: Spec = {
 	guardAxis = Vector3.new(1, 0.42, 0.12),
 	guardChord = Vector3.new(0, -1, 0),
 	guardBend = 0.43,
+	hover = { Vector3.new(0.95, 0.34, 0.14), Vector3.new(-0.12, 0.62, 0.55) },
+	cruise = { Vector3.new(1, 0.20, 0.16), Vector3.new(-0.10, 0.10, 0.85) },
 	late = 0,
 }
 local HIND: Spec = {
@@ -83,6 +91,8 @@ local HIND: Spec = {
 	guardAxis = Vector3.new(1, -0.28, 0.2),
 	guardChord = Vector3.new(0, -1, 0),
 	guardBend = 0.38,
+	hover = { Vector3.new(0.80, -0.62, 0.24), Vector3.new(0.10, 0.34, 0.42) },
+	cruise = { Vector3.new(0.78, -0.62, 0.20), Vector3.new(0, 0.05, 0.55) },
 	late = 0.09,
 }
 local LEAD = 6.45 -- the leading rib, hinge to tip
@@ -156,6 +166,8 @@ type Rig = {
 	shudderAt: number,
 	sweep: Vector3, -- how far a dash drags the wings back
 	phase: number,
+	beats: number, -- of the flight, as last heard
+	launches: number,
 }
 type GrowCallback = (model: Model, event: string, pos: Vector3, quick: boolean) -> ()
 
@@ -423,6 +435,7 @@ local function getRig(model: Model): Rig?
 		wantOut = false, hurry = false, predictedUntil = 0, age = 0, stage = 0,
 		strike = nil, blocking = false, wrap = 0, shudderAt = LONG_AGO, sweep = Vector3.zero,
 		phase = math.random() * 10,
+		beats = 0, launches = 0,
 	}
 	rigs[model] = rig
 	model.Destroying:Once(function()
@@ -603,7 +616,7 @@ local function fly(w: Wing, strike: Strike, flight: LanternMoves.Flight, side: S
 		math.clamp(Tendrils.samplePath(track.fire, lt).X, 0, 1) * x * (1 - back)
 end
 
-local function updateWing(rig: Rig, w: Wing, side: Side, root: BasePart, torso: BasePart, clock: number, dt: number, night: boolean)
+local function updateWing(rig: Rig, w: Wing, side: Side, root: BasePart, torso: BasePart, air: FlightMotion.Motion?, clock: number, dt: number, night: boolean)
 	local s = if side == "R" then 1 else -1
 	local spec = w.spec
 	local tcf = torso.CFrame
@@ -624,6 +637,25 @@ local function updateWing(rig: Rig, w: Wing, side: Side, root: BasePart, torso: 
 	local length, spread = 1, 1 + 0.025 * beat
 	local bend = spec.bend - 0.035 * math.cos(t)
 
+	-- flying: whole wings beat round the body. The leading rib goes first and the rest of the wing
+	-- trails it, tips last, so each stroke rolls through like cloth pushing air
+	local edge = 0
+	if air then
+		local angle = air.angle - spec.late * 6
+		local at, push = math.cos(angle), math.sin(angle) -- 1 wings up; above 0 on the way down
+		local flatOut = math.clamp(air.pitch / 68, 0, 1)
+		local middle = spec.hover[1]:Lerp(spec.cruise[1], flatOut)
+		local reach = spec.hover[2]:Lerp(spec.cruise[2], flatOut)
+		middle += Vector3.new(0, 0, 0.22 * air.glide + 0.012 * math.sin(clock * 17 + s) * air.glide) -- held in a V
+		local x = smooth(air.w)
+		axis = aimTo(axis, unit(body(middle + reach * at * air.power), up), x, body(Vector3.xAxis))
+		chord = chord:Lerp(body(Vector3.new(0.05, -1, 0.10) + reach * 0.6 * push * air.power), x)
+		length += (1.12 - length) * x
+		spread += (1.08 + 0.10 * push * air.power - spread) * x -- wide to push, narrower coming back
+		bend += (0.015 - 0.075 * push * air.power - bend) * x
+		edge = x * (0.08 + 0.24 * math.max(push, 0) * air.power + 0.3 * air.rush) -- the tips burn as they push
+	end
+
 	-- 2. the block: both pairs close round the body like shutters
 	if rig.wrap > 0 then
 		local x = smooth(rig.wrap)
@@ -635,7 +667,6 @@ local function updateWing(rig: Rig, w: Wing, side: Side, root: BasePart, torso: 
 	end
 
 	-- 3. a strike: keyed flight, or (Skewer) the wing folds into a blade, edge first
-	local edge = 0
 	local strike = rig.strike
 	local flight = strike and strike.flight
 	if strike and flight then
@@ -658,7 +689,7 @@ local function updateWing(rig: Rig, w: Wing, side: Side, root: BasePart, torso: 
 			length += (to.Magnitude / LEAD * (if w.fore then 1 else 0.82) - length) * share
 			spread += ((if pin then 0.12 else 0.5) - spread) * share
 			bend *= 1 - share
-			edge = share
+			edge = math.max(edge, share)
 		end
 	end
 
@@ -697,6 +728,28 @@ local function updateWing(rig: Rig, w: Wing, side: Side, root: BasePart, torso: 
 	placeWing(w, hinge, forward, if flight then s else nil, solid, heat, edge, glow + (GLOW_HOT - glow) * hot, clock, dt)
 	if w.fore then
 		rig.tips[side] = hinge + (w.axis :: Vector3) * (LEAD * w.length * grown[1])
+	end
+end
+
+--- The sound and sparks of each downstroke, and the blast of a take-off.
+local function flightBeat(rig: Rig, root: BasePart, air: FlightMotion.Motion)
+	if rig.launches ~= air.launches then
+		rig.launches = air.launches
+		local source = kit()
+		local sheet = source and source:GetAttribute("FlameSheet")
+		if type(sheet) == "string" then
+			LanternGusts.launch(root.Position, sheet)
+		end
+	end
+	if rig.beats ~= air.beats then
+		rig.beats = air.beats
+		Fx.sound("wingbeat", root, 0.7 + 0.5 * math.max(air.power - 0.8, 0))
+		for _, pair in rig.wings do
+			for _, w in pair do
+				w.spot.Position = (w.axis or Vector3.yAxis) * (LEAD * w.length * 0.8)
+				w.embers:Emit(2)
+			end
+		end
 	end
 end
 
@@ -778,11 +831,16 @@ local function step()
 		rig.wrap = math.clamp(rig.wrap + dt * (if held then 1 / Block.CLOSE_TIME else -1 / (if rig.strike then 0.1 else Block.OPEN_TIME)), 0, 1)
 		local flat = root.AssemblyLinearVelocity * Vector3.new(1, 0, 1)
 		local rush = math.clamp((flat.Magnitude - 14) / 45, 0, 1)
+		local air = FlightMotion.of(model, root)
+		if air then
+			rush *= 1 - air.w -- the beat already leans into the speed
+			flightBeat(rig, root, air)
+		end
 		local drag = if rush > 0 then -flat.Unit * rush * 1.3 else Vector3.zero
 		rig.sweep = rig.sweep:Lerp(drag, 1 - math.exp(-dt * (if rush > 0 then 16 else 5)))
 		for side, pair in rig.wings do
 			for _, w in pair do
-				updateWing(rig, w, side, root, torso, clock, dt, night)
+				updateWing(rig, w, side, root, torso, air, clock, dt, night)
 			end
 		end
 		local fire = smooth(rig.age / 0.35) * (1 - smooth((rig.age - 0.75) / 0.75)) + (if rig.strike then 0.35 else 0)

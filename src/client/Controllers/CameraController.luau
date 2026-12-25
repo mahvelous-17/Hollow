@@ -28,6 +28,8 @@ local player = Players.LocalPlayer
 local CameraController = {}
 CameraController.shiftLockChanged = Signal.new() :: Signal.Signal<boolean>
 
+CameraController.rushing = false -- set by CharacterController: flying fast
+
 local undo: CFrame? = nil -- the layer we applied last frame, so we can remove it
 local offset = Vector3.zero
 local fov = C.Fov
@@ -190,7 +192,8 @@ local function after(dt: number)
 
 	-- FOV: base + sprint + punches
 	local sprinting = char ~= nil and char:GetAttribute("Sprinting") == true and hum ~= nil and hum.MoveDirection.Magnitude > 0.1
-	fov += ((if sprinting then C.SprintFov else C.Fov) - fov) * (1 - math.exp(-C.FovLerp * dt))
+	local rushing = CameraController.rushing
+	fov += ((if rushing then C.FlightFov elseif sprinting then C.SprintFov else C.Fov) - fov) * (1 - math.exp(-C.FovLerp * dt))
 	local punch = 0
 	for i = #punches, 1, -1 do
 		local p = punches[i]
@@ -246,11 +249,11 @@ local function after(dt: number)
 
 	-- a slight lean into sprinting turns
 	local turn = 0
-	if sprinting then
+	if sprinting or rushing then
 		local right = Vector3.new(clean.RightVector.X, 0, clean.RightVector.Z)
 		turn = if right.Magnitude > 0.01 then right.Unit:Dot(hum.MoveDirection) else 0
 	end
-	roll += (math.rad(-0.8) * turn - roll) * (1 - math.exp(-4 * dt))
+	roll += (math.rad(if rushing then -3 else -0.8) * turn - roll) * (1 - math.exp(-4 * dt))
 
 	local h = math.min(dt, 0.05)
 	bobVel += (-190 * bob - 17 * bobVel) * h

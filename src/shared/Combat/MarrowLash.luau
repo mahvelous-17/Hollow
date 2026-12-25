@@ -237,6 +237,7 @@ M.Sounds = {
 	ignite = { ids = { "rbxassetid://103911273184692" }, volume = 0.6, pitch = { 0.95, 1.05 } },
 	flare = { ids = { "rbxassetid://104235765288348" }, volume = 0.6, pitch = { 0.85, 0.95 } },
 	gutter = { ids = { "rbxassetid://104235765288348" }, volume = 0.4, pitch = { 1.15, 1.3 } },
+	wingbeat = { ids = { "rbxassetid://9120972321" }, volume = 0.4, pitch = { 0.5, 0.58 } },
 	emerge = { ids = { "rbxassetid://9113660936" }, volume = 0.45, pitch = { 0.6, 0.7 } },
 }
 

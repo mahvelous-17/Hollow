@@ -25,12 +25,28 @@ Hollow's own winged kagune. It started from the butterfly kagune in `ButterflyWi
 
 40 in all (Marrow Lash: 38), and about 0.4 s longer. Wings are posed as whole wings (`LanternMoves.Flight`), never by dragging the tip: that is what made them look like ropes.
 
+## Flight (T)
+![[lantern_moth_flight.jpg]]
+
+T takes off, with the wings out. Move to steer, Space climbs, C sinks, Shift flies fast. Pushing forward also follows the camera when it looks well up or down, which is how touch and gamepad go down. T again folds to a glide.
+
+| | |
+|---|---|
+| Speed | 28 studs/s, 44 fast, 24 gliding (sprinting is 21) |
+| Stamina | 4 a second, 8 fast; 20 to take off; none comes back until you land. At 0 you glide down |
+| Attacks and dash | work in the air; an attack swoops to its target's height |
+| What drops you | a hit that stuns, blocking (the wings close), putting the kagune away |
+| In combat with a player | no take-off, and a flight under way becomes a glide down (`PvP.inCombat`) |
+
+The body leans with speed and the wings beat round it: `FlightMotion` works out both, so they never drift apart. A downstroke is quicker than the way back up, the hind wings follow the fore wings, and the tips bend late.
+
 ## Pull-out (1.55 s)
 Fire, ribs, fan and glow each run on one long ease curve, and all of them overlap, so no stage has a visible start or stop. Rib roots lead and tips trail, so the wing unrolls instead of scaling up.
 
 The flames are an 8 x 8 flipbook from a small fire simulation, streamed from fixed points along the ribs that travel outward with the burn. Strikes use under half as much, so the target stays visible. Putting the wings away runs the same thing backward.
 
 ## Files
+- Flight: numbers in `Config.Flight`, who may fly in `Combat/FlightRules.luau`, the server in `Services/FlightService.luau`, the local body in `CharacterController/Flight.luau`, the look in `CharacterController/FlightMotion.luau`.
 - `src/shared/Combat/LanternMoves.luau` has the M1 numbers and wing poses, `LanternGusts.luau` the thrown fire, `Poses.luau` the body.
 - `blender/lantern_kit.py` builds the meshes and maps, `blender/lantern_preview.py` renders them. `blender/flame_sim.py` simulates the fire flipbook.
 - `src/client/Controllers/CombatController/LanternWings.luau` poses the wings and draws the fire. Colours and timing are at the top.

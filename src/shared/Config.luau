@@ -55,12 +55,35 @@ Config.Dodges = {
 	Backstep = { Cost = 14, Duration = 0.48, Distance = 6.5, IFrames = 0.24, Cooldown = 0.56 },
 } :: { [string]: Dodge }
 
+-- The Lantern Moth's flight (T). Studs and seconds; the walk is 13, the sprint 21.
+Config.Flight = {
+	Speed = 28,
+	FastSpeed = 44, -- holding sprint
+	GlideSpeed = 24,
+	Accel = 42,
+	Brake = 34,
+	Climb = 20,
+	Dive = 30,
+	Sink = 13, -- gliding
+	Lift = 85, -- how fast rising and sinking change
+	Leap = 34, -- the take-off
+	LeapTime = 0.45,
+	LookUp = 8, -- pushing forward follows the camera when it looks further up or down than this (degrees)
+	LookDown = -30,
+	Ceiling = 420, -- the tallest roof is at 361
+
+	MinStamina = 20, -- needed to take off
+	Drain = 4, -- a second: 25 s in the air on a full bar
+	FastDrain = 8,
+}
+
 Config.Camera = {
 	ShoulderOffset = Vector3.new(0, 1.1, 0), -- centred behind the character, a little high
 	ShiftLockOffset = Vector3.new(1.75, 1.1, 0), -- shiftlock: over the right shoulder, to see past yourself
 	OffsetLerp = 6, -- higher = snappier
 	Fov = 66,
 	SprintFov = 71,
+	FlightFov = 78, -- flying fast
 	FovLerp = 3.5,
 	MinZoom = 6,
 	MaxZoom = 22,
@@ -95,6 +118,8 @@ Config.Keys = {
 	RollSprint = { Enum.KeyCode.LeftShift }, -- tap to roll, hold to sprint
 	Dash = { Enum.KeyCode.Q, Enum.KeyCode.ButtonB },
 	ShiftLock = { Enum.KeyCode.LeftControl, Enum.KeyCode.ButtonR3 }, -- press to turn on or off
+	Fly = { Enum.KeyCode.T, Enum.KeyCode.DPadLeft }, -- Lantern Moth only
+	FlyDown = { Enum.KeyCode.C }, -- hold. Up is the jump button
 	FreeCursor = { Enum.KeyCode.LeftAlt }, -- let the cursor out during shiftlock
 }
 

@@ -46,6 +46,7 @@ Adding a key = one line in `src/shared/StateKeys.luau`. Not persisted yet (DataS
 ## Movement (server API) : ServerScriptService.Hollow.Services.Movement
 - `Movement.lock(player, reason, {move=true, jump=true, sprint=true, dodge=true})` (omit table = lock everything), `Movement.unlock(player, reason)`. Locks stack by reason.
 - `Movement.setSpeed(player, reason, multiplier)` / `Movement.setSpeed(player, reason, nil)` to clear. Multipliers multiply (e.g. hunger slow, chase adrenaline).
+- `Movement.spend(player, amount)`: takes stamina for something that lasts (flying). Returns false when it runs out.
 - Replicated as Player attributes LockMove/LockJump/LockSprint/LockDodge (bool) and SpeedMult (number). The client controller obeys them.
 
 ## Character attributes (set on the SERVER only: client attribute writes never replicate)
@@ -62,6 +63,7 @@ Adding a key = one line in `src/shared/StateKeys.luau`. Not persisted yet (DataS
 | Blocking | Combat | bool, true while F is held and the kagune is closed round the body. Hits from the front 200 degrees do a quarter |
 | BlockGuard, BlockHitAt | Combat | guard strength left after the last blocked hit, and its server time. Read them through `Combat/Block.guardOf` (maximum `Block.STRENGTH`) |
 | BlockBroken | Combat | bool, the guard was broken. Ask `Combat/Block.isBroken`: it can be raised again at half strength |
+| Flight | FlightService | "Fly", "Glide" or nil. Lantern Moth only; ask `Combat/FlightRules` |
 | StunnedUntil | Combat | number, server time. Blocks move, sprint, dodge |
 | SafeUntil | PvPService | number, server time. Just spawned, or broke out of a long stun string: nothing hurts it. Counts as i-frames in `CharacterState.hasIFrames`. Ends at its first attack |
 
@@ -75,6 +77,7 @@ Helpers: `ReplicatedStorage.Hollow.CharacterState` -> `hasIFrames(char)`, `isStu
 Taken by the controller: LeftShift / ButtonB (hold = sprint, tap = roll), L3 sprint, LeftControl / R3 shiftlock (press on, press off), LeftAlt lets the cursor out during shiftlock. The mouse is locked only while shiftlock is on; otherwise the cursor is free and holding the right button turns the camera. Mouse wheel = zoom.
 Taken by combat: 1 / D-pad down pulls the kagune out and puts it away; attacks do nothing while it is away. Hold F / L1 / touch: block, only while it is out. F pressed just before a hit lands is a parry.
 
+Taken by flight, only with the Lantern Moth: T / D-pad left / touch, and C (hold) to sink.
 Taken by movement: Q / B / touch is the dash. Shift is sprint (hold) and roll (tap); on a gamepad sprint is L3 and there is no roll.
 
 ## Camera (client) : StarterPlayerScripts.Hollow.Controllers.CameraController

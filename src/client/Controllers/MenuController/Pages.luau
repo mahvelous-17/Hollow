@@ -163,7 +163,7 @@ local FORMS: { { form: string, text: string, moves: { MoveInfo } } } = {
 	},
 	{
 		form = "Lantern",
-		text = "Burning moth wings. Sweeping, wide and hard to stand close to.",
+		text = "Burning moth wings. Wide, sweeping attacks, and they can carry you: press T to fly.",
 		moves = {
 			{ icon = "Lash", name = "Lash", keys = { "M1", "R2" }, text = "Wing cut, spin, a storm of burning scales, then both wings clap shut and launch." },
 			{ icon = "Skewer", name = "Skewer", keys = { "E", "Y" }, text = "Both wings fold into lances and drag the target to you.", move = "Skewer" },
@@ -256,6 +256,10 @@ local CONTROLS = {
 	{ "Sprint (hold)", "Shift", "L3" },
 	{ "Roll (tap)", "Shift", "" },
 	{ "Jump", "Space", "A" },
+	{ "Lantern Moth: fly, again to glide down", "T", "D-pad ←" },
+	{ "Flying: up", "Space", "A" },
+	{ "Flying: down (or look down)", "C", "Look down" },
+	{ "Flying: fast", "Shift", "L3" },
 	{ "Turn the camera", "Hold M2", "Right stick" },
 	{ "Free the mouse in shiftlock", "Left Alt", "" },
 	{ "Menu", "M", "D-pad →" },

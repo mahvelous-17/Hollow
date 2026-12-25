@@ -2,6 +2,7 @@
 --[[
 	The fire a Lantern Moth throws off its wings during its M1 chain (client only):
 	  gust  a cone of burning scales, forward from the chest (Scalestorm)
+	  launch  the ring of fire of a take-off
 	  clap  the burst where the wings slam shut (Last Light)
 	Every burst gets its own short-lived emitters: particles sent from one that is moved
 	afterwards in the same frame would all appear at its last place.
@@ -120,6 +121,15 @@ function LanternGusts.clap(cf: CFrame, sheet: string)
 		end
 	end)
 	Fx.sound("ignite", core.WorldPosition, 1.1)
+end
+
+--- Take-off: the first downstroke hits the ground and rolls out in a ring.
+function LanternGusts.launch(position: Vector3, sheet: string)
+	local at = spotAt(CFrame.lookAlong(position + Vector3.new(0, 1, 0), -Vector3.yAxis, Vector3.xAxis))
+	flames(at, sheet, { count = 14, speed = NumberRange.new(14, 26), spread = Vector2.new(62, 62), life = NumberRange.new(0.3, 0.55), from = 1.4, to = 3.8, drag = 2.4 })
+	scales(at, { count = 40, speed = NumberRange.new(18, 44), spread = Vector2.new(80, 80), life = NumberRange.new(0.5, 1.2), from = 0.34, to = 0.05, drag = 2.6 })
+	dust(at, { count = 8, speed = NumberRange.new(16, 30), spread = Vector2.new(75, 75), life = NumberRange.new(0.35, 0.7), from = 1.6, to = 6, drag = 2.6 })
+	Fx.sound("flare", position, 0.8)
 end
 
 return LanternGusts
