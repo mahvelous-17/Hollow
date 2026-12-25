@@ -48,6 +48,7 @@ local Hud = require(script:WaitForChild("Hud"))
 local ShiftlockIcon = require(script.Parent:WaitForChild("ShiftlockIcon"))
 local Tendrils = require(script:WaitForChild("Tendrils"))
 local Myriad = require(script:WaitForChild("Myriad"))
+local LanternWings = require(script:WaitForChild("LanternWings"))
 local MyriadAudio = require(script:WaitForChild("MyriadAudio"))
 
 local CombatController = {}
@@ -97,19 +98,26 @@ local function notePredicted(victim: Model)
 	predictedHits[victim] = { n = if p and t - p.at < 1 then p.n + 1 else 1, at = t }
 end
 
---- Which kagune renderer a character uses: the segmented Myriad form or the
---- default Marrow tendrils (character attribute KaguneForm, set by the server).
-local function isMyriad(model: Model): boolean
+--- Which kagune a character wears: "Marrow" (the default), "Myriad" or "Lantern"
+--- (character attribute KaguneForm, set by the server).
+local function formOf(model: Model): string
 	local form = model:GetAttribute("KaguneForm")
 	if form == nil then
 		-- a fresh character after respawn: the player keeps the chosen form
 		local owner = Players:GetPlayerFromCharacter(model)
 		form = owner and owner:GetAttribute("KaguneForm")
 	end
-	return form == "Myriad"
+	return if form == "Myriad" or form == "Lantern" then form else "Marrow"
 end
+local function isMyriad(model: Model): boolean
+	return formOf(model) == "Myriad"
+end
+local function isMarrow(model: Model): boolean
+	return formOf(model) == "Marrow"
+end
+local RENDERERS: { [string]: any } = { Marrow = Tendrils, Myriad = Myriad, Lantern = LanternWings }
 local function kagune(model: Model): any
-	return if isMyriad(model) then Myriad else Tendrils
+	return RENDERERS[formOf(model)]
 end
 
 local AIM_RADIUS = 15
@@ -221,7 +229,7 @@ end
 -- Load inside the deferred visual task so combat never waits for the renderer.
 local USE_MARROW_SOUND_MIX = true
 local function mixedMarrow(moveId: string, attacker: Model): boolean
-	return USE_MARROW_SOUND_MIX and (moveId == "Lash4" or moveId == "Skewer") and not isMyriad(attacker)
+	return USE_MARROW_SOUND_MIX and (moveId == "Lash4" or moveId == "Skewer") and isMarrow(attacker)
 end
 -- The server sends one Hit per victim. Keep one contact sound per cast.
 local heardMarrow: { [Model]: string } = setmetatable({}, { __mode = "k" }) :: any
@@ -274,8 +282,8 @@ local function impactAt(attacker: Model, victim: Model, move: MarrowLash.Move, a
 		end
 		return
 	end
-	local skewerVfx = USE_SKEWER_VFX and move.id == "Skewer" and not isMyriad(attacker)
-	local crimson = skewerVfx or (move.id == "Lash4" and not isMyriad(attacker))
+	local skewerVfx = USE_SKEWER_VFX and move.id == "Skewer" and isMarrow(attacker)
+	local crimson = skewerVfx or (move.id == "Lash4" and isMarrow(attacker))
 	if not crimson then Fx.impact(pos, aim, move.heavy) end
 	if not MyriadAudio.hit(move.id, pos) then
 		-- Mixed Marrow impacts wait for the confirmed Hit below.
@@ -472,21 +480,23 @@ local function playMove(attacker: Model, moveId: string, aim: Vector3, predicted
 	-- smooth smear that follows each swinging hook through the fast part of the swing
 	local swooshFrom = math.max(move.hitAt - 0.2, 0)
 	-- the form is fixed for the whole move, so a switch can't jump the smear
-	local myriad = isMyriad(attacker)
-	local crimson = moveId == "Lash4" and not myriad
+	-- (the Lantern Moth draws its own: a sheet of fire behind the wing)
+	local form = formOf(attacker)
+	local marrow = form == "Marrow"
+	local crimson = moveId == "Lash4" and marrow
 	local mixThisCast = mixedMarrow(moveId, attacker)
 	if mixThisCast then heardMarrow[attacker] = nil end
-	local skewerVfx = USE_SKEWER_VFX and moveId == "Skewer" and not myriad
+	local skewerVfx = USE_SKEWER_VFX and moveId == "Skewer" and marrow
 	if skewerVfx then
 		task.defer(function() require(script.SkewerVFX).cast(attacker, move.hitAt) end)
 	end
-	local getTip = if myriad then Myriad.tip else Tendrils.tip
+	local getTip = RENDERERS[form].tip
 	task.delay(swooshFrom, function()
 		if live() then
-			for side in (if move.smears or skewerVfx then {} else move.tendrils) do
+			for side in (if move.smears or skewerVfx or form == "Lantern" then {} else move.tendrils) do
 				if crimson then
 					task.defer(marrowFourth, "streak", attacker, side, move.hitAt - swooshFrom + 0.14)
-				elseif not myriad and (moveId == "Lash1" or moveId == "Lash2" or moveId == "Lash3") then
+				elseif marrow and (moveId == "Lash1" or moveId == "Lash2" or moveId == "Lash3") then
 					marrowSwoosh(attacker, side, getTip, move.hitAt - swooshFrom + 0.14, move.heavy)
 				else
 					Fx.swoosh(attacker, side, getTip :: any, move.hitAt - swooshFrom + 0.14, move.heavy)
@@ -557,10 +567,10 @@ local function playMove(attacker: Model, moveId: string, aim: Vector3, predicted
 		if not crimson and not skewerVfx then Fx.boostSwoosh(attacker, if move.heavy then 1.3 else 0.9) end
 		if move.heavy and not move.smears then
 			local slamPos = (CFrame.lookAt(root.Position, root.Position + aim) * CFrame.new(0, -2.5, -8)).Position
-			if crimson and not isMyriad(attacker) then
+			if crimson and isMarrow(attacker) then
 				task.defer(marrowFourth, "rupture", slamPos, aim, attacker)
 			else
-				Fx.slam(slamPos, moveId == "Lash4" and not isMyriad(attacker))
+				Fx.slam(slamPos, moveId == "Lash4" and isMarrow(attacker))
 			end
 			if predicted then
 				Fx.shake(0.45, 0.35)
@@ -608,9 +618,10 @@ local function showBlock(model: Model, on: boolean)
 		kagune(model).block(model, true)
 		Poses.play(model, "Block")
 	else
-		-- both: the form may have changed since it closed
-		Tendrils.block(model, false)
-		Myriad.block(model, false)
+		-- all of them: the form may have changed since it closed
+		for _, renderer in RENDERERS do
+			renderer.block(model, false)
+		end
 		if Poses.playing(model) == "Block" then
 			Poses.play(model, "Unblock")
 		end
@@ -874,9 +885,9 @@ local function onHit(attacker: Model, victim: Model, moveId: string, damage: num
 		heardMarrow[attacker] = moveId
 		task.defer(function() require(script.MarrowSoundMix).contact(moveId, pos) end)
 	end
-	if moveId == "Lash4" and attacker and not isMyriad(attacker) then
+	if moveId == "Lash4" and attacker and isMarrow(attacker) then
 		task.defer(marrowFourth, "contact", pos, aim, attacker)
-	elseif USE_SKEWER_VFX and moveId == "Skewer" and attacker and not guarded and not isMyriad(attacker) then
+	elseif USE_SKEWER_VFX and moveId == "Skewer" and attacker and not guarded and isMarrow(attacker) then
 		task.defer(function() require(script.SkewerVFX).contact(pos, aim) end)
 	end
 
@@ -959,15 +970,14 @@ end
 local function watchCharacter(char: Model)
 	local function sync()
 		local out = char:GetAttribute("MarrowOut") == true
-		local myriad = isMyriad(char)
-		-- the other form goes away at once (it may still be lingering after a strike)
-		if myriad then
-			Tendrils.hide(char)
-		else
-			Myriad.hide(char)
+		local worn = formOf(char)
+		-- the other forms go away at once (one may still be lingering after a strike)
+		for form, renderer in RENDERERS do
+			if form ~= worn then
+				renderer.hide(char)
+			end
 		end
-		Tendrils.setOut(char, out and not myriad)
-		Myriad.setOut(char, out and myriad)
+		RENDERERS[worn].setOut(char, out)
 		if char == player.Character then
 			if askedDrawn == out then
 				askedDrawn = nil
@@ -1057,14 +1067,24 @@ function CombatController.init()
 	end
 	Tendrils.init(fxFolder, onGrow)
 	Myriad.init(fxFolder, onGrow)
+	-- the Lantern Moth burns its way out instead: fire, no blood
+	LanternWings.init(fxFolder, function(model: Model, event: string, pos: Vector3, quick: boolean)
+		if event == "swell" or event == "spread" or event == "retract" then
+			Fx.sound(if event == "swell" then "ignite" elseif event == "spread" then "flare" else "gutter", pos)
+		end
+		if event == "swell" and not quick then
+			Poses.play(model, "Draw")
+		end
+	end)
 end
 
---- G / D-pad up: ask the server to switch between the Marrow and Myriad forms.
+--- G / D-pad up: ask the server for the next kagune form.
+local NEXT_FORM = { Marrow = "Myriad", Myriad = "Lantern", Lantern = "Marrow" }
 local function onForm(_: string, state: Enum.UserInputState, _input: InputObject): Enum.ContextActionResult
 	if state == Enum.UserInputState.Begin then
 		local char = player.Character
 		if char then
-			FormRemote:FireServer(if isMyriad(char) then "Marrow" else "Myriad")
+			FormRemote:FireServer(NEXT_FORM[formOf(char)])
 		end
 	end
 	return Enum.ContextActionResult.Sink

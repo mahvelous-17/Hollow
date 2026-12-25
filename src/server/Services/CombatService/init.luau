@@ -847,14 +847,14 @@ function CombatService.start()
 		watch(player)
 	end
 
-	-- kagune form switch (Marrow tendrils / segmented Myriad). The form decides the
+	-- kagune form switch (Marrow tendrils / segmented Myriad / Lantern Moth wings). The form decides the
 	-- moves too (shared Kits), so it only changes between attacks. It never pulls the
 	-- kagune out; one that is out grows again in the new form.
 	FormRemote.OnServerEvent:Connect(function(player: Player, form: any)
 		if not Deps.allow(player, "Combat.Form", 2) then
 			return
 		end
-		if form ~= "Marrow" and form ~= "Myriad" then
+		if form ~= "Marrow" and form ~= "Myriad" and form ~= "Lantern" then
 			return
 		end
 		local char = player.Character

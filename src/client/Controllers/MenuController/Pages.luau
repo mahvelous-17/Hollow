@@ -161,10 +161,20 @@ local FORMS: { { form: string, text: string, moves: { MoveInfo } } } = {
 			{ icon = "Carapace", name = "Carapace", keys = { "R", "L2" }, text = "Wrap yourself up. A hit bursts the shell on everyone near.", move = "Carapace" },
 		},
 	},
+	{
+		form = "Lantern",
+		text = "Burning moth wings that fold into blades. Fast, close and simple.",
+		moves = {
+			{ icon = "Lash", name = "Lash", keys = { "M1", "R2" }, text = "Four burning cuts. The last one brings both wings down and launches." },
+			{ icon = "Skewer", name = "Skewer", keys = { "E", "Y" }, text = "Both wings fold into lances and drag the target to you.", move = "Skewer" },
+		},
+	},
 }
 
 function Pages.build.Kagune(page: Frame)
 	local TAB, ROW = 50, 118
+	local GAP = 20
+	local TAB_W = math.floor((W - GAP * (#FORMS - 1)) / #FORMS)
 	local sheets: { Frame } = {}
 	local tabs: { { sweep: ImageLabel, used: TextLabel, label: TextLabel } } = {}
 	local keyLabels: { { label: TextLabel, keys: { string } } } = {}
@@ -178,10 +188,10 @@ function Pages.build.Kagune(page: Frame)
 		end
 	end
 	for i, info in FORMS do
-		local button = Kit.make("TextButton", { Name = info.form, Position = UDim2.fromOffset((i - 1) * (HALF + 32), 0), Size = UDim2.fromOffset(HALF, TAB), BackgroundTransparency = 1, Text = "" }, page)
+		local button = Kit.make("TextButton", { Name = info.form, Position = UDim2.fromOffset((i - 1) * (TAB_W + GAP), 0), Size = UDim2.fromOffset(TAB_W, TAB), BackgroundTransparency = 1, Text = "" }, page)
 		local sweep = Art.sprite("Bar", { Size = UDim2.fromScale(1, 1) }, button)
-		local label = Kit.title((Kits :: any)[info.form].name, 21, { Position = UDim2.fromOffset(18, 0), Size = UDim2.fromOffset(HALF - 36, TAB), ZIndex = 2 }, button)
-		tabs[i] = { sweep = sweep, label = label, used = Kit.key("In use", { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -22, 0.5, 0), ZIndex = 3 }, button) }
+		local label = Kit.title((Kits :: any)[info.form].name, 21, { Position = UDim2.fromOffset(18, 0), Size = UDim2.fromOffset(TAB_W - 36, TAB), ZIndex = 2 }, button)
+		tabs[i] = { sweep = sweep, label = label, used = Kit.key("In use", { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -14, 1, -2), ZIndex = 3 }, button) }
 
 		local sheet = Kit.box({ Name = info.form .. "Moves", Position = UDim2.fromOffset(0, TAB + 16), Size = UDim2.fromOffset(W, 34 + #info.moves * ROW) }, page)
 		sheets[i] = sheet

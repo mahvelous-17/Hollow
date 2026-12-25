@@ -16,6 +16,8 @@ local Kits = {}
 
 Kits.Marrow = { name = MarrowLash.ABILITY_NAME, chain = MarrowLash.LASH_CHAIN, Skewer = "Skewer" } :: Kit
 Kits.Myriad = { name = "Myriad", chain = MyriadMoves.CHAIN, Skewer = "Burrow", Guard = "Carapace" } :: Kit
+-- burning wings; the moves, timings and damage are Marrow Lash's
+Kits.Lantern = { name = "Lantern Moth", chain = MarrowLash.LASH_CHAIN, Skewer = "Skewer" } :: Kit
 
 function Kits.find(moveId: string): MarrowLash.Move?
 	return MarrowLash.Moves[moveId] or MyriadMoves.Moves[moveId]
@@ -29,7 +31,7 @@ function Kits.of(model: Model): Kit
 		local owner = Players:GetPlayerFromCharacter(model)
 		form = owner and owner:GetAttribute("KaguneForm")
 	end
-	return if form == "Myriad" then Kits.Myriad else Kits.Marrow
+	return if form == "Myriad" then Kits.Myriad elseif form == "Lantern" then Kits.Lantern else Kits.Marrow
 end
 
 function Kits.cooldown(move: MarrowLash.Move): number
