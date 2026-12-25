@@ -3,9 +3,9 @@
 	Lantern Moth renderer (client only, purely visual). Same interface as Tendrils and
 	Myriad, so CombatController can use any of the three.
 
-	Four wings of scorched lantern paper on lacquered ribs, built by
+	Four moth wings of thin living skin on horn ribs, built by
 	blender/lantern_kit.py. Templates: ReplicatedStorage.Hollow.Combat.LanternKit
-	  Fore, Hind   skinned MeshParts, one mesh for both sides (the left is turned over)
+	  Fore, Hind   skinned MeshParts for the right side; ForeL, HindL are their mirror
 	  attributes   FlameStrip, FlameSheet: the two fire textures
 
 	A wing is a fan round its hinge. Its bones sit on a polar grid: a hub, then one per
@@ -14,10 +14,10 @@
 	numbers and two directions.
 
 	The pull-out runs on one clock, `age` (0 = away, AGE_FULL = finished):
-	  * two sparks catch on the shoulder blades
-	  * a tongue of fire shoots out along each rib, the leading one first
-	  * the paper follows inside the fire, white-hot and folded, then the fan opens
-	  * the fire dies from the hinge outward and the paper cools to crimson
+	  * fire catches on the shoulder blades and runs out along each rib, the leading one first
+	  * the wing unrolls inside the fire, folded and glowing, and the fan eases open
+	  * the fire thins out and the skin cools
+	The curves overlap from start to end, so no stage has a visible beginning.
 	Putting the wings away runs the same clock backward, faster: they burn up.
 
 	The moves and hitboxes are Marrow Lash's: the leading rib follows the same tip paths.
@@ -88,13 +88,14 @@ local AWAY_SPEED = 2.4
 local HURRY = 2 -- further, when the other form takes over
 local COLD_SPEED = 9 -- an NPC attacks from cold: out before the hit frame
 local RECOVER_HOLD = 0.06
-local GLOW_DAY, GLOW_NIGHT, GLOW_HOT = 1, 2, 7
+local GLOW_DAY, GLOW_NIGHT, GLOW_HOT = 0.5, 1.2, 4.5
 local PALE, GLOW, RIM = Color3.fromRGB(255, 150, 164), Color3.fromRGB(255, 34, 58), Color3.fromRGB(48, 62, 255)
 -- fire is kept deep: bloom at night turns anything paler into a white blob
 local FIRE_PALE, FIRE, FIRE_DEEP = Color3.fromRGB(255, 66, 74), Color3.fromRGB(214, 8, 28), Color3.fromRGB(104, 8, 84)
 local SPARK = "rbxasset://textures/particles/sparkles_main.dds"
 
 type Flame = { outer: Beam, core: Beam?, a: Attachment, b: Attachment }
+type Site = { at: Attachment, licks: ParticleEmitter, rib: number, along: number }
 type Wing = {
 	spec: Spec,
 	fore: boolean,
@@ -108,15 +109,15 @@ type Wing = {
 	rib: { number }, -- which rib a bone is on; 0 = the hub
 	flames: { Flame },
 	host: Part,
-	licks: ParticleEmitter,
+	sites: { Site }, -- fixed points along the ribs that the fire streams from
 	embers: ParticleEmitter,
 	spot: Attachment,
 	slash: Trail?, -- the sheet of fire behind a striking forewing
 	slashTip: Attachment,
 	slashRoot: Attachment,
-	owed: number, -- fractions of a particle
+	owed: number, -- fractions of an ember
 	glow: number,
-	seen: boolean,
+	clear: number, -- the part's transparency, as last set
 	-- the pose as last drawn
 	axis: Vector3?,
 	chord: Vector3,
@@ -161,10 +162,10 @@ local function smooth(x: number): number
 	return x * x * (3 - 2 * x)
 end
 
---- Shoots a little past 1 and settles, like something flung open.
-local function fling(x: number): number
-	x = math.clamp(x, 0, 1) - 1
-	return 1 + 2.4 * x * x * x + 1.4 * x * x
+--- Quick off the mark, long soft landing; speed and acceleration both start and end at 0.
+local function unfurl(x: number): number
+	x = math.clamp(x, 0, 1) ^ 0.7
+	return x * x * x * (x * (x * 6 - 15) + 10)
 end
 
 local function unit(v: Vector3, fallback: Vector3): Vector3
@@ -197,9 +198,9 @@ local function ghost(name: string, parent: Instance): Part
 end
 
 local STEPS = NumberSequence.new({
-	NumberSequenceKeypoint.new(0, 0.35),
-	NumberSequenceKeypoint.new(0.15, 0.1),
-	NumberSequenceKeypoint.new(0.7, 0.3),
+	NumberSequenceKeypoint.new(0, 0.7),
+	NumberSequenceKeypoint.new(0.15, 0.45),
+	NumberSequenceKeypoint.new(0.7, 0.6),
 	NumberSequenceKeypoint.new(1, 1),
 })
 
@@ -230,11 +231,12 @@ local OUTER = ColorSequence.new({
 	ColorSequenceKeypoint.new(0.75, FIRE_DEEP),
 	ColorSequenceKeypoint.new(1, RIM),
 })
-local CORE = ColorSequence.new(Color3.fromRGB(255, 112, 118), Color3.fromRGB(255, 36, 56))
+local CORE = ColorSequence.new(Color3.fromRGB(255, 70, 80), Color3.fromRGB(230, 16, 40))
 
 local function buildWing(spec: Spec, fore: boolean, side: Side, folder: Model, source: Instance): Wing
 	local name = if fore then "Fore" else "Hind"
-	local part = (source:FindFirstChild(name) :: MeshPart):Clone()
+	local mirrored = if side == "L" then source:FindFirstChild(name .. "L") else nil
+	local part = ((mirrored or source:FindFirstChild(name)) :: MeshPart):Clone()
 	part.Name = name .. side
 	part.Transparency = 1
 	local byName: { [string]: Bone } = {}
@@ -287,22 +289,47 @@ local function buildWing(spec: Spec, fore: boolean, side: Side, folder: Model, s
 	end
 	local spot = Instance.new("Attachment")
 	spot.Parent = host
-	local licks = Instance.new("ParticleEmitter")
-	licks.Name = "Licks"
-	licks.Texture = sheet
-	licks.FlipbookLayout = Enum.ParticleFlipbookLayout.Grid4x4
-	licks.FlipbookMode = Enum.ParticleFlipbookMode.OneShot
-	licks.Lifetime = NumberRange.new(0.28, 0.5)
-	licks.Speed = NumberRange.new(1.5, 4)
-	licks.SpreadAngle = Vector2.new(25, 25)
-	licks.EmissionDirection = Enum.NormalId.Top
-	licks.Acceleration = Vector3.new(0, 7, 0)
-	licks.Rotation = NumberRange.new(-20, 20)
-	licks.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.9), NumberSequenceKeypoint.new(0.4, 1.7), NumberSequenceKeypoint.new(1, 1.1) })
-	licks.Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, FIRE_PALE), ColorSequenceKeypoint.new(0.35, FIRE), ColorSequenceKeypoint.new(0.75, FIRE_DEEP), ColorSequenceKeypoint.new(1, RIM) })
-	licks.LightEmission, licks.LightInfluence, licks.Brightness = 0.35, 0, 0.8
-	licks.Rate = 0
-	licks.Parent = spot
+	local sites: { Site } = {}
+	for i in spec.ribs do
+		for n, along in (if i % 2 == 1 then { 0.3, 0.62, 0.92 } else { 0.46, 0.8 }) do
+			local at = Instance.new("Attachment")
+			at.Parent = host
+			local licks = Instance.new("ParticleEmitter")
+			licks.Name = "Licks"
+			licks.Texture = sheet
+			licks.FlipbookLayout = Enum.ParticleFlipbookLayout.Grid8x8
+			licks.FlipbookMode = Enum.ParticleFlipbookMode.OneShot
+			licks.FlipbookStartRandom = false
+			pcall(function()
+				(licks :: any).FlipbookBlendFrames = true
+			end)
+			licks.Lifetime = NumberRange.new(0.4, 0.75)
+			licks.Speed = NumberRange.new(0.4, 1.8)
+			licks.SpreadAngle = Vector2.new(32, 32)
+			licks.EmissionDirection = Enum.NormalId.Top
+			licks.Acceleration = Vector3.new(0, 4, 0)
+			licks.Drag = 1.2
+			licks.Rotation = NumberRange.new(-24, 24)
+			licks.RotSpeed = NumberRange.new(-40, 40)
+			local big = 1.05 - 0.12 * n
+			licks.Size = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.9 * big, 0.2),
+				NumberSequenceKeypoint.new(0.35, 2.3 * big, 0.6),
+				NumberSequenceKeypoint.new(1, 2.7 * big, 0.5),
+			})
+			licks.Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 1),
+				NumberSequenceKeypoint.new(0.2, 0.25),
+				NumberSequenceKeypoint.new(0.6, 0.4),
+				NumberSequenceKeypoint.new(1, 1),
+			})
+			licks.Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, FIRE_PALE), ColorSequenceKeypoint.new(0.3, FIRE), ColorSequenceKeypoint.new(0.7, FIRE_DEEP), ColorSequenceKeypoint.new(1, RIM) })
+			licks.LightEmission, licks.LightInfluence, licks.Brightness = 0.35, 0, 0.9
+			licks.Rate = 0
+			licks.Parent = at
+			table.insert(sites, { at = at, licks = licks, rib = i, along = along })
+		end
+	end
 	local embers = Instance.new("ParticleEmitter")
 	embers.Name = "Embers"
 	embers.Texture = SPARK
@@ -339,7 +366,7 @@ local function buildWing(spec: Spec, fore: boolean, side: Side, folder: Model, s
 	return {
 		spec = spec, fore = fore, part = part, skin = part:FindFirstChildOfClass("SurfaceAppearance"),
 		bones = bones, rest = rest, turn = turn, angle = angle, radius = radius, rib = rib,
-		flames = flames, host = host, licks = licks, embers = embers, spot = spot, slash = slash, slashTip = slashTip, slashRoot = slashRoot, owed = 0, glow = -1, seen = false,
+		flames = flames, host = host, sites = sites, embers = embers, spot = spot, slash = slash, slashTip = slashTip, slashRoot = slashRoot, owed = 0, glow = -1, clear = 1,
 		axis = nil, chord = Vector3.yAxis, length = 1, spread = 1, bend = 0,
 	}
 end
@@ -414,7 +441,7 @@ local function fanPoint(w: Wing, axis: Vector3, chord: Vector3, normal: Vector3,
 end
 
 local function light(w: Wing, strength: number)
-	strength = math.round(strength * 10) / 10
+	strength = math.round(strength * 25) / 25
 	if w.glow ~= strength and w.skin then
 		w.glow = strength
 		w.skin.EmissiveStrength = strength
@@ -450,28 +477,30 @@ local function drawFlames(w: Wing, axis: Vector3, chord: Vector3, normal: Vector
 			end
 		end
 	end
-	-- licks and embers leave from a random spot on the burning front
-	local rate = 75 * heat + 26 * edge + (if heat < 0.02 then 1.2 else 0)
-	w.owed = math.min(w.owed + rate * dt, 6)
-	while w.owed >= 1 do
+	-- the fire streams from points that ride out along the ribs with the burning front
+	for _, site in w.sites do
+		local i = site.rib
+		local power = math.max(heat, edge * (if i <= 2 then 0.45 else 0.12)) -- thin on strikes, so the target stays visible
+		local front = burnt[i]
+		local rate = if power > 0.02 and front > 0.04 then 22 * power * math.min(front * 1.6, 1) else 0
+		site.licks.Rate = rate
+		if rate > 0 then
+			site.at.Position = fanPoint(w, axis, chord, normal, math.rad(w.spec.ribs[i]), w.spec.reach[i] * w.length * front * site.along)
+		end
+	end
+	w.owed = math.min(w.owed + (34 * heat + 14 * edge + (if heat < 0.02 then 1.2 else 0)) * dt, 1.5)
+	if w.owed >= 1 then
 		w.owed -= 1
 		local i = math.random(#w.flames)
-		local front = burnt[i]
-		if front > 0.05 then
-			local p = fanPoint(w, axis, chord, normal, math.rad(w.spec.ribs[i]), w.spec.reach[i] * w.length * front * (0.45 + 0.55 * math.random()))
-			w.spot.Position = p
-			if heat + edge > 0.1 then
-				w.licks:Emit(1)
-			end
-			if heat + edge < 0.1 or math.random() < 0.6 then
-				w.embers:Emit(1)
-			end
+		if burnt[i] > 0.05 then
+			w.spot.Position = fanPoint(w, axis, chord, normal, math.rad(w.spec.ribs[i]), w.spec.reach[i] * w.length * burnt[i] * (0.35 + 0.65 * math.random()))
+			w.embers:Emit(1)
 		end
 	end
 end
 
 --- Puts every bone of a wing on its fan and draws its fire.
-local function placeWing(w: Wing, hinge: Vector3, forward: Vector3, heat: number, edge: number, glow: number, clock: number, dt: number)
+local function placeWing(w: Wing, hinge: Vector3, forward: Vector3, solid: number, heat: number, edge: number, glow: number, clock: number, dt: number)
 	local axis = w.axis :: Vector3
 	local chord = unit(w.chord - axis * w.chord:Dot(axis), axis:Cross(forward))
 	local normal = axis:Cross(chord)
@@ -488,14 +517,16 @@ local function placeWing(w: Wing, hinge: Vector3, forward: Vector3, heat: number
 	local any = false
 	for n, bone in w.bones do
 		local i = w.rib[n]
-		local out = if i == 0 then 1 else grown[i]
-		any = any or (i > 0 and out > 0.03)
+		-- the root of a rib leads and its tip trails, so it unrolls instead of scaling up
+		local out = if i == 0 then 1 else grown[i] ^ (0.75 + 0.5 * w.radius[n] / LEAD)
+		any = any or (i > 0 and out > 0.02)
 		local p, along, across = fanPoint(w, axis, chord, normal, w.angle[n], w.radius[n] * w.length * out)
 		bone.Transform = w.rest[n] * (CFrame.fromMatrix(p + offset, across, along) * w.turn[n])
 	end
-	if w.seen ~= any then
-		w.seen = any
-		w.part.Transparency = if any then 0 else 1
+	local clear = if any then math.round((1 - solid) * 50) / 50 else 1
+	if w.clear ~= clear then
+		w.clear = clear
+		w.part.Transparency = clear
 	end
 	light(w, glow)
 	drawFlames(w, axis, chord, normal, heat, edge, clock, dt)
@@ -577,22 +608,23 @@ local function updateWing(rig: Rig, w: Wing, side: Side, root: BasePart, torso: 
 	end
 
 	-- 4. growing: folded and pointing up out of the back at first, then the fan opens
-	local open = smooth((age - 0.5) / 0.65)
+	-- every curve overlaps the next, so there is no moment where one stage ends and another starts
+	local open = unfurl((age - 0.22) / 1.2)
 	if open < 1 then
 		local bud = unit(body(if w.fore then Vector3.new(0.22, 0.75, 0.62) else Vector3.new(0.45, 0.1, 0.9)), up)
-		axis = aimTo(bud, axis, math.max(open, edge), up)
-		spread *= 0.28 + 0.72 * math.max(open, edge)
+		local x = math.max(open, edge)
+		axis = aimTo(bud, axis, x, up)
+		spread *= 0.22 + 0.78 * x
+		bend += 0.20 * (1 - x) -- curled forward like a new leaf
 	end
 	for i in spec.ribs do
-		local start = (i - 1) * 0.055
-		burnt[i] = smooth((age - 0.05 - start) / 0.42) * (1 + 0.12 * (1 - open))
-		grown[i] = math.max(fling((age - 0.2 - start) / 0.6), 0)
-		if age < 0.2 + start then
-			grown[i] = 0
-		end
+		local start = (i - 1) * 0.045
+		burnt[i] = unfurl((age - start) / 0.95) * (1 + 0.06 * (1 - open))
+		grown[i] = unfurl((age - 0.06 - start) / 1.02)
 	end
-	local heat = smooth(age / 0.12) * (1 - smooth((age - 0.92) / 0.5))
-	local hot = 1 - smooth((age - 0.75) / 0.75)
+	local solid = smooth((age - 0.1) / 0.3)
+	local heat = smooth(age / 0.3) * (1 - smooth((age - 0.7) / 0.75))
+	local hot = 1 - smooth((age - 0.35) / 1.05)
 
 	-- 5. ease toward it all, so chained moves and hand-offs never snap
 	local last = w.axis
@@ -607,7 +639,7 @@ local function updateWing(rig: Rig, w: Wing, side: Side, root: BasePart, torso: 
 		w.axis, w.chord, w.length, w.spread, w.bend = axis, chord.Unit, length, spread, bend
 	end
 	local glow = (if night then GLOW_NIGHT else GLOW_DAY) * (1 + 0.12 * beat) + 1.4 * edge
-	placeWing(w, hinge, forward, heat, edge, glow + (GLOW_HOT - glow) * hot, clock, dt)
+	placeWing(w, hinge, forward, solid, heat, edge, glow + (GLOW_HOT - glow) * hot, clock, dt)
 	if w.fore then
 		rig.tips[side] = hinge + (w.axis :: Vector3) * (LEAD * w.length * grown[1])
 	end
@@ -688,7 +720,7 @@ local function step()
 				updateWing(rig, w, side, root, torso, clock, dt, night)
 			end
 		end
-		local fire = smooth(rig.age / 0.2) * (1 - smooth((rig.age - 1) / 0.5)) + (if rig.strike then 0.35 else 0)
+		local fire = smooth(rig.age / 0.35) * (1 - smooth((rig.age - 0.75) / 0.75)) + (if rig.strike then 0.35 else 0)
 		rig.flare.Enabled = fire > 0.02
 		rig.flare.Brightness = 1.3 * fire * (1 + 0.25 * math.noise(clock * 11, rig.phase))
 		rig.lamp.Brightness = 0.9 * smooth((rig.age - 0.6) / 0.8)

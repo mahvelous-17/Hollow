@@ -65,7 +65,7 @@ def place(spec, hinge, axis, chord, bend=0.0, length=1.0, spread=1.0):
 
 def wing(name, hinge, axis, chord, **o):
     before = set(bpy.data.objects)
-    bpy.ops.import_scene.gltf(filepath=os.path.join(SRC, name + ".glb"))
+    bpy.ops.import_scene.gltf(filepath=os.path.join(SRC, name + ("L" if hinge[0] < 0 else "") + ".glb"))
     new = [x for x in bpy.data.objects if x not in before]
     mesh = next(x for x in new if x.type == "MESH" and x.name.startswith("Lantern"))
     rig = next(x for x in new if x.type == "ARMATURE")
@@ -117,11 +117,14 @@ cam = bpy.data.objects.new("c", bpy.data.cameras.new("c"))
 scene.collection.objects.link(cam)
 scene.camera = cam
 scene.render.engine = "CYCLES"
-scene.cycles.samples = 40
+scene.cycles.samples = 24
 scene.cycles.use_denoising = True
 scene.view_settings.view_transform = "AgX" if NIGHT else "Standard"
 scene.render.resolution_x, scene.render.resolution_y = (640, 480) if "small" in FLAGS else (1280, 960)
-for view, loc, at in (("back", (0, 19, 3.5), (0, 0, 1.4)), ("side", (13, 11, 5), (0.5, 0.5, 1.6)), ("front", (-6, -15, 1.5), (0, 0, 1.6))):
+VIEWS = [f[5:] for f in FLAGS if f.startswith("view=")]
+for view, loc, at in (("close", (3.6, 7.0, 3.6), (2.0, 1.2, 2.6)), ("back", (0, 19, 3.5), (0, 0, 1.4)), ("side", (13, 11, 5), (0.5, 0.5, 1.6)), ("front", (-6, -15, 1.5), (0, 0, 1.6))):
+    if VIEWS and view not in VIEWS:
+        continue
     cam.location = loc
     cam.rotation_euler = (Vector(at) - Vector(loc)).to_track_quat("-Z", "Y").to_euler()
     scene.render.filepath = f"{OUTP}_{view}.png"
