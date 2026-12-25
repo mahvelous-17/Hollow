@@ -163,9 +163,9 @@ local FORMS: { { form: string, text: string, moves: { MoveInfo } } } = {
 	},
 	{
 		form = "Lantern",
-		text = "Burning moth wings that fold into blades. Fast, close and simple.",
+		text = "Burning moth wings. Sweeping, wide and hard to stand close to.",
 		moves = {
-			{ icon = "Lash", name = "Lash", keys = { "M1", "R2" }, text = "Four burning cuts. The last one brings both wings down and launches." },
+			{ icon = "Lash", name = "Lash", keys = { "M1", "R2" }, text = "Wing cut, spin, a storm of burning scales, then both wings clap shut and launch." },
 			{ icon = "Skewer", name = "Skewer", keys = { "E", "Y" }, text = "Both wings fold into lances and drag the target to you.", move = "Skewer" },
 		},
 	},

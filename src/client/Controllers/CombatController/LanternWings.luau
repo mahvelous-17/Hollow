@@ -20,7 +20,9 @@
 	The curves overlap from start to end, so no stage has a visible beginning.
 	Putting the wings away runs the same clock backward, faster: they burn up.
 
-	The moves and hitboxes are Marrow Lash's: the leading rib follows the same tip paths.
+	Two kinds of strike:
+	  * the M1 chain (shared Combat/LanternMoves) flies whole wings through keyed poses
+	  * Skewer is Marrow Lash's: the wing folds into a lance whose tip follows the path
 ]]
 
 local CollectionService = game:GetService("CollectionService")
@@ -33,7 +35,10 @@ local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Hollow"):WaitForChild("Combat")
 local Block = require(Shared:WaitForChild("Block"))
+local Kits = require(Shared:WaitForChild("Kits"))
+local LanternMoves = require(Shared:WaitForChild("LanternMoves"))
 local MarrowLash = require(Shared:WaitForChild("MarrowLash"))
+local LanternGusts = require(script.Parent:WaitForChild("LanternGusts")) :: any
 local Tendrils = require(script.Parent:WaitForChild("Tendrils"))
 
 local LanternWings = {}
@@ -88,6 +93,8 @@ local AWAY_SPEED = 2.4
 local HURRY = 2 -- further, when the other form takes over
 local COLD_SPEED = 9 -- an NPC attacks from cold: out before the hit frame
 local RECOVER_HOLD = 0.06
+local LONG_AGO = -1000 -- not -math.huge: the sine of infinity is NaN, which would lock the wings
+local STRIKE_IN = 0.09 -- a keyed strike takes over from the last pose in this time
 local GLOW_DAY, GLOW_NIGHT, GLOW_HOT = 0.5, 1.2, 4.5
 local PALE, GLOW, RIM = Color3.fromRGB(255, 150, 164), Color3.fromRGB(255, 34, 58), Color3.fromRGB(48, 62, 255)
 -- fire is kept deep: bloom at night turns anything paler into a white blob
@@ -124,8 +131,11 @@ type Wing = {
 	length: number,
 	spread: number,
 	bend: number,
+	from: From?,
 }
-type Strike = { move: MarrowLash.Move, start: number, frozenFor: number, freezeUntil: number }
+type Strike = { move: MarrowLash.Move, flight: LanternMoves.Flight?, beat: number, start: number, frozenFor: number, freezeUntil: number }
+-- a wing's pose in body space, as it was when a strike began
+type From = { strike: Strike, axis: Vector3, chord: Vector3, length: number, spread: number, bend: number }
 type Rig = {
 	model: Model,
 	folder: Model,
@@ -411,7 +421,7 @@ local function getRig(model: Model): Rig?
 		flare = flare, lamp = lamp, core = core, tips = {},
 		isPlayer = Players:GetPlayerFromCharacter(model) ~= nil,
 		wantOut = false, hurry = false, predictedUntil = 0, age = 0, stage = 0,
-		strike = nil, blocking = false, wrap = 0, shudderAt = -math.huge, sweep = Vector3.zero,
+		strike = nil, blocking = false, wrap = 0, shudderAt = LONG_AGO, sweep = Vector3.zero,
 		phase = math.random() * 10,
 	}
 	rigs[model] = rig
@@ -500,11 +510,13 @@ local function drawFlames(w: Wing, axis: Vector3, chord: Vector3, normal: Vector
 end
 
 --- Puts every bone of a wing on its fan and draws its fire.
-local function placeWing(w: Wing, hinge: Vector3, forward: Vector3, solid: number, heat: number, edge: number, glow: number, clock: number, dt: number)
+local function placeWing(w: Wing, hinge: Vector3, forward: Vector3, hand: number?, solid: number, heat: number, edge: number, glow: number, clock: number, dt: number)
 	local axis = w.axis :: Vector3
 	local chord = unit(w.chord - axis * w.chord:Dot(axis), axis:Cross(forward))
 	local normal = axis:Cross(chord)
-	if normal:Dot(forward) < 0 then
+	if hand then
+		normal *= hand -- in a keyed strike a wing keeps its own front, wherever it turns
+	elseif normal:Dot(forward) < 0 then
 		normal = -normal -- a wing always curves toward the front
 	end
 	-- the part sits at mid-wing so it is never culled while its tips are in view
@@ -553,6 +565,44 @@ local function strikeAt(strike: Strike, side: Side, late: number, clock: number)
 	return tip, tip - before, smooth(lt / 0.08) * (1 - back)
 end
 
+--- A keyed strike: moves the wing from where it was through its keys, then home.
+--- Returns the pose to draw and how much the edge burns.
+local function fly(w: Wing, strike: Strike, flight: LanternMoves.Flight, side: Side, tcf: CFrame, clock: number, axis: Vector3, chord: Vector3, length: number, spread: number, bend: number): (Vector3, Vector3, number, number, number, number)
+	local s = if side == "R" then 1 else -1
+	local track = if w.fore then flight.fore else flight.hind
+	if side == "L" then
+		track = (if w.fore then flight.foreL else flight.hindL) or track
+	end
+	local lt = clock - strike.start - strike.frozenFor
+	local from = w.from
+	if not from or from.strike ~= strike then
+		from = {
+			strike = strike,
+			axis = tcf:VectorToObjectSpace(w.axis or axis),
+			chord = tcf:VectorToObjectSpace(w.chord),
+			length = w.length, spread = w.spread, bend = w.bend,
+		}
+		w.from = from
+	end
+	local start = from :: From
+	local mirror = Vector3.new(s, 1, 1)
+	local shape = Tendrils.samplePath(track.shape, lt)
+	local x = smooth(lt / STRIKE_IN)
+	local back = smooth((lt - flight.backAt) / math.max(strike.move.endAt - flight.backAt, 0.05))
+	local up = tcf.UpVector
+	local function mix(first: Vector3, path: { MarrowLash.Waypoint }, home: Vector3): Vector3
+		local key = (Tendrils.samplePath(path, lt) * mirror).Unit
+		return aimTo(tcf:VectorToWorldSpace(aimTo(first.Unit, key, x, Vector3.yAxis)), home.Unit, back, up)
+	end
+	local function blend(first: number, key: number, home: number): number
+		local v = first + (key - first) * x
+		return v + (home - v) * back
+	end
+	return mix(start.axis, track.axis, axis), mix(start.chord, track.chord, chord),
+		blend(start.length, shape.X, length), blend(start.spread, shape.Y, spread), blend(start.bend, shape.Z, bend),
+		math.clamp(Tendrils.samplePath(track.fire, lt).X, 0, 1) * x * (1 - back)
+end
+
 local function updateWing(rig: Rig, w: Wing, side: Side, root: BasePart, torso: BasePart, clock: number, dt: number, night: boolean)
 	local s = if side == "R" then 1 else -1
 	local spec = w.spec
@@ -584,10 +634,15 @@ local function updateWing(rig: Rig, w: Wing, side: Side, root: BasePart, torso: 
 		bend += (spec.guardBend + jolt - bend) * x
 	end
 
-	-- 3. a strike: the wing folds into a blade, edge first, and burns along it
+	-- 3. a strike: keyed flight, or (Skewer) the wing folds into a blade, edge first
 	local edge = 0
 	local strike = rig.strike
-	if strike then
+	local flight = strike and strike.flight
+	if strike and flight then
+		-- turns with the body but does not lean with it
+		local level = CFrame.lookAlong(Vector3.zero, unit(forward * Vector3.new(1, 0, 1), root.CFrame.LookVector))
+		axis, chord, length, spread, bend, edge = fly(w, strike, flight, side, level, clock, axis, chord, length, spread, bend)
+	elseif strike then
 		local tip, vel, weight = strikeAt(strike, side, if w.fore then 0 else 0.035, clock)
 		if tip and weight > 0 then
 			local pin = strike.move.pull ~= nil
@@ -628,7 +683,7 @@ local function updateWing(rig: Rig, w: Wing, side: Side, root: BasePart, torso: 
 
 	-- 5. ease toward it all, so chained moves and hand-offs never snap
 	local last = w.axis
-	if last then
+	if last and not flight then -- a keyed strike already starts from the last pose
 		local k = 1 - math.exp(-dt * (if edge > 0 then 60 else 14))
 		w.axis = aimTo(last, axis, k, up)
 		w.chord = w.chord:Lerp(chord.Unit, k)
@@ -639,7 +694,7 @@ local function updateWing(rig: Rig, w: Wing, side: Side, root: BasePart, torso: 
 		w.axis, w.chord, w.length, w.spread, w.bend = axis, chord.Unit, length, spread, bend
 	end
 	local glow = (if night then GLOW_NIGHT else GLOW_DAY) * (1 + 0.12 * beat) + 1.4 * edge
-	placeWing(w, hinge, forward, solid, heat, edge, glow + (GLOW_HOT - glow) * hot, clock, dt)
+	placeWing(w, hinge, forward, if flight then s else nil, solid, heat, edge, glow + (GLOW_HOT - glow) * hot, clock, dt)
 	if w.fore then
 		rig.tips[side] = hinge + (w.axis :: Vector3) * (LEAD * w.length * grown[1])
 	end
@@ -667,7 +722,17 @@ local function step()
 		local strike = rig.strike
 		if strike then
 			strike.frozenFor += dt * (1 - Tendrils.hitstopScale(clock, strike.freezeUntil))
-			if clock - strike.start - strike.frozenFor > strike.move.endAt then
+			local lt = clock - strike.start - strike.frozenFor
+			local beat = strike.flight and strike.flight.beats[strike.beat]
+			if beat and lt >= beat.at and root then
+				strike.beat += 1
+				local source = kit()
+				local sheet = source and source:GetAttribute("FlameSheet")
+				if type(sheet) == "string" then
+					LanternGusts[beat.kind](root.CFrame, sheet)
+				end
+			end
+			if lt > strike.move.endAt then
 				rig.strike = nil
 			end
 		end
@@ -803,7 +868,7 @@ function LanternWings.block(model: Model, on: boolean)
 		rig.blocking = on
 		if on then
 			rig.strike = nil
-			rig.shudderAt = -math.huge
+			rig.shudderAt = LONG_AGO
 		end
 	end
 end
@@ -817,13 +882,13 @@ function LanternWings.shudder(model: Model)
 end
 
 function LanternWings.strike(model: Model, moveId: string)
-	local move = MarrowLash.Moves[moveId]
+	local move = Kits.find(moveId)
 	local rig = if move then getRig(model) else nil
 	if not rig then
 		return
 	end
 	local now = os.clock()
-	rig.strike = { move = move, start = now, frozenFor = 0, freezeUntil = 0 }
+	rig.strike = { move = move, flight = LanternMoves.Flight[moveId], beat = 1, start = now, frozenFor = 0, freezeUntil = 0 }
 	if not rig.isPlayer then
 		rig.predictedUntil = now + MarrowLash.MARROW_LINGER
 	end

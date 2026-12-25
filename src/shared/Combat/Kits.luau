@@ -7,6 +7,7 @@
 
 local Players = game:GetService("Players")
 
+local LanternMoves = require(script.Parent:WaitForChild("LanternMoves"))
 local MarrowLash = require(script.Parent:WaitForChild("MarrowLash"))
 local MyriadMoves = require(script.Parent:WaitForChild("MyriadMoves"))
 
@@ -16,11 +17,11 @@ local Kits = {}
 
 Kits.Marrow = { name = MarrowLash.ABILITY_NAME, chain = MarrowLash.LASH_CHAIN, Skewer = "Skewer" } :: Kit
 Kits.Myriad = { name = "Myriad", chain = MyriadMoves.CHAIN, Skewer = "Burrow", Guard = "Carapace" } :: Kit
--- burning wings; the moves, timings and damage are Marrow Lash's
-Kits.Lantern = { name = "Lantern Moth", chain = MarrowLash.LASH_CHAIN, Skewer = "Skewer" } :: Kit
+-- burning wings: their own M1 chain, and Marrow Lash's E
+Kits.Lantern = { name = "Lantern Moth", chain = LanternMoves.CHAIN, Skewer = "Skewer" } :: Kit
 
 function Kits.find(moveId: string): MarrowLash.Move?
-	return MarrowLash.Moves[moveId] or MyriadMoves.Moves[moveId]
+	return MarrowLash.Moves[moveId] or MyriadMoves.Moves[moveId] or LanternMoves.Moves[moveId]
 end
 
 --- The kit of a character, from the KaguneForm attribute the server sets. A fresh
