@@ -20,10 +20,11 @@ cancel point, and an attack cuts a dash short once it is no longer untouchable.
 	pressed. The server re-runs the hit from its own state and is the only one
 	that deals damage; a Combat.Reject rolls back the local combo state.
 
-	Feel: 0.25 s input buffer, soft aim assist toward the nearest target in a
-	55 degree cone, a short step-in lunge on each lash, hitstop on both bodies,
-	camera shake + FOV kick scaled by move weight, white-to-crimson hit flash,
-	damage numbers and a target health bar.
+	Feel: a press up to 0.4 s early is kept, soft aim assist toward the nearest target in
+	a 55 degree cone, a glide into each hit that stops short of the target
+	(CharacterController.strike), a short hitstop that the swing wins back, a view that
+	leans with light hits and shakes on heavy ones, hit flash, damage numbers and a
+	target health bar.
 ]]
 
 local CollectionService = game:GetService("CollectionService")
@@ -42,6 +43,7 @@ local Kits = require(Shared:WaitForChild("Kits"))
 local MarrowLash = require(Shared:WaitForChild("MarrowLash"))
 local Poses = require(Shared:WaitForChild("Poses"))
 local PvP = require(Shared:WaitForChild("PvP"))
+local Push = require(Shared:WaitForChild("Push"))
 
 local Fx = require(script:WaitForChild("Fx"))
 local Hud = require(script:WaitForChild("Hud"))
@@ -84,7 +86,6 @@ local blockWanted = false
 local blockSentAt = 0
 local blockRetryAt = 0
 local BLOCK_RESEND = 0.4 -- the server's answer should have arrived by now
-local moveEndAt = 0 -- our own attack is over
 local blockShown: { [Model]: boolean } = setmetatable({}, { __mode = "k" }) :: any
 local rotateToken = 0
 local movement: any = nil -- foundation CharacterController, if present
@@ -146,7 +147,8 @@ end
 --- that is where the camera looks; with a free camera, where the player is heading. Standing
 --- still with a free camera, any target close by will do, the ones in front first.
 --- `all` looks for a target all round the body instead (blocking) and returns nil without one.
-local function computeAim(char: Model, root: BasePart, all: boolean?): Vector3?
+--- Also returns the root of the target it chose.
+local function computeAim(char: Model, root: BasePart, all: boolean?): (Vector3?, BasePart?)
 	local cam = Workspace.CurrentCamera
 	local hum = char:FindFirstChildOfClass("Humanoid")
 	local toward = root.CFrame.LookVector
@@ -163,6 +165,7 @@ local function computeAim(char: Model, root: BasePart, all: boolean?): Vector3?
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	params.FilterDescendantsInstances = { char, fxFolder }
 	local best: Vector3? = nil
+	local target: BasePart? = nil
 	local bestScore = -math.huge
 	local seen: { [Model]: boolean } = {}
 	for _, p in Workspace:GetPartBoundsInRadius(root.Position, AIM_RADIUS, params) do
@@ -180,34 +183,13 @@ local function computeAim(char: Model, root: BasePart, all: boolean?): Vector3?
 					if score > bestScore then
 						bestScore = score
 						best = dir
+						target = r
 					end
 				end
 			end
 		end
 	end
-	return best or (if all then nil else aim)
-end
-
-local function pushBody(root: BasePart, velocity: Vector3, duration: number, horizontalOnly: boolean)
-	local att = root:FindFirstChild("RootAttachment") :: Attachment?
-	if not att then
-		return
-	end
-	local lv = Instance.new("LinearVelocity")
-	lv.Name = "CombatPush"
-	lv.Attachment0 = att
-	lv.RelativeTo = Enum.ActuatorRelativeTo.World
-	lv.VectorVelocity = velocity
-	if horizontalOnly then
-		lv.ForceLimitMode = Enum.ForceLimitMode.PerAxis
-		lv.MaxAxesForce = Vector3.new(1, 0, 1) * root.AssemblyMass * 3000
-	else
-		lv.MaxForce = root.AssemblyMass * 3000
-	end
-	lv.Parent = root
-	task.delay(duration, function()
-		lv:Destroy()
-	end)
+	return best or (if all then nil else aim), target
 end
 
 local function faceAim(hum: Humanoid, root: BasePart, aim: Vector3, holdFor: number)
@@ -260,6 +242,7 @@ local function victimReact(victim: Model, move: MarrowLash.Move, crimson: boolea
 	if not crimson then Fx.hitFlash(victim, move.heavy) end
 end
 
+local leanSide = 1
 local function impactAt(attacker: Model, victim: Model, move: MarrowLash.Move, aim: Vector3, mine: boolean, guarded: boolean?)
 	local vroot = victim:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if not vroot then
@@ -304,8 +287,18 @@ local function impactAt(attacker: Model, victim: Model, move: MarrowLash.Move, a
 		if move.heavy then
 			Fx.speedLines(0.28)
 		end
-		Fx.shake(move.shake * (1 + 0.25 * level), 0.18 + move.hitstop)
-		Fx.punchFov(if move.heavy then 8 else 2.2 + level, 0.2)
+		if move.heavy then
+			Fx.shake(move.shake * (1 + 0.25 * level), 0.18 + move.hitstop)
+			Fx.punchFov(8, 0.24)
+		else
+			-- several of these land each second: the view leans with the blow instead of rattling
+			Fx.shake(move.shake * 0.35, 0.14)
+			Fx.punchFov(1 + 0.6 * level, 0.22)
+			if camera then
+				leanSide = -leanSide
+				camera.footfall(0.8 + 0.15 * level, leanSide)
+			end
+		end
 	end
 end
 
@@ -332,11 +325,14 @@ local function onParried(attacker: Model, victim: Model, move: MarrowLash.Move, 
 		end
 	end)
 	if attacker == player.Character then
-		cancelAt, moveEndAt, comboIdx, buffered = 0, 0, 0, nil
+		cancelAt, comboIdx, buffered = 0, 0, nil
+		if movement then
+			movement.endStrike()
+		end
 		Hud.setCombo(0)
 		local root = attacker:FindFirstChild("HumanoidRootPart") :: BasePart?
 		if root then
-			pushBody(root, velocity, 0.14, false)
+			Push.apply(root, velocity, Push.PARRY_TIME)
 		end
 		Fx.shake(0.7, 0.3)
 	elseif victim == player.Character then
@@ -521,14 +517,6 @@ local function playMove(attacker: Model, moveId: string, aim: Vector3, predicted
 		end)
 	end
 
-	if predicted and root and move.lunge > 0 then
-		task.delay(math.max(move.hitAt - 0.1, 0), function()
-			if root.Parent and live() then
-				pushBody(root, aim * move.lunge, 0.12, true)
-			end
-		end)
-	end
-
 	task.delay(math.max(move.hitAt - 0.06, 0), function()
 		if not root or not root.Parent or not live() then
 			return
@@ -644,9 +632,8 @@ local function updateBlock(t: number)
 		and myChar() ~= nil
 		and isDrawn(char)
 		and Kits.readyIn(char, now) == 0
-		and t >= moveEndAt
+		and t >= cancelAt -- the block cuts the recovery of an attack short, like a dash
 		and t >= blockRetryAt
-		and char:GetAttribute("Attacking") ~= true
 		and not (movement and movement.isEvading())
 		and not Deps.isStunned(char)
 		and not Block.isBroken(char, now)
@@ -752,7 +739,6 @@ local function tryAttack(kind: string): boolean
 	end
 
 	cancelAt = t + move.cancelAt
-	moveEndAt = t + move.endAt
 	if kind == "Lash" then
 		lastLashCancel = cancelAt
 	end
@@ -761,8 +747,12 @@ local function tryAttack(kind: string): boolean
 	end
 	buffered = nil
 
-	local aim = computeAim(char, root) :: Vector3
-	faceAim(hum, root, aim, move.endAt * 0.85)
+	local toward, target = computeAim(char, root)
+	local aim = toward :: Vector3
+	faceAim(hum, root, aim, move.cancelAt + 0.06)
+	if movement then
+		movement.strike(aim, move, target)
+	end
 	AttackRemote:FireServer(kind, aim)
 	playMove(char, moveId, aim, true)
 	Hud.setCombo(comboIdx)
@@ -823,8 +813,10 @@ local function onCast(attacker: Model, moveId: string, aim: Vector3)
 		end
 		local move = Kits.find(moveId) :: MarrowLash.Move
 		cancelAt = os.clock() + move.cancelAt
-		moveEndAt = os.clock() + move.endAt
 		comboIdx = 0
+		if movement then
+			movement.strike(aim, move)
+		end
 	end
 	playMove(attacker, moveId, aim, false)
 end
@@ -925,12 +917,14 @@ local function onHit(attacker: Model, victim: Model, moveId: string, damage: num
 	if victim == player.Character and not guarded then
 		local root = victim:FindFirstChild("HumanoidRootPart") :: BasePart?
 		if root and typeof(velocity) == "Vector3" then
-			pushBody(root, velocity, if move.heavy then 0.22 else 0.14, false)
+			Push.apply(root, velocity, Push.time(move))
 		end
 		Fx.shake(move.shake * 1.2, 0.3)
 		-- getting hit cancels our own move locally too (the server already did)
+		if movement then
+			movement.endStrike()
+		end
 		cancelAt = 0
-		moveEndAt = 0
 		comboIdx = 0
 		buffered = nil
 		Hud.setCombo(0)
@@ -950,7 +944,9 @@ local function onReject(kind: string, _reason: string)
 		blockRetryAt = os.clock() + 0.25
 		return
 	end
-	moveEndAt = 0
+	if movement then
+		movement.endStrike()
+	end
 	if kind == "Lash" then
 		comboIdx = 0
 		lastLashCancel = -math.huge
@@ -1012,7 +1008,7 @@ local function watchPlayer(p: Player)
 			lashHeld = false
 			askedDrawn = nil
 			drawQueuedAt = -math.huge
-			blockWanted, moveEndAt = false, 0
+			blockWanted = false
 			Hud.setCombo(0)
 		end
 	end)
@@ -1051,7 +1047,7 @@ function CombatController.init()
 			end
 			movement.dodged:Connect(function()
 				-- the dash or roll ends our attack (the server does the same)
-				cancelAt, moveEndAt = 0, 0
+				cancelAt = 0
 			end)
 		end
 	end

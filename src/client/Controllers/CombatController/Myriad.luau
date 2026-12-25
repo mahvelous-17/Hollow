@@ -1449,7 +1449,7 @@ local function step()
 		local alive = hum ~= nil and hum.Health > 0
 		local strike = rig.strike
 		if strike then
-			strike.frozenFor += dt * (1 - Tendrils.hitstopScale(clock, strike.freezeUntil))
+			Tendrils.advanceHitstop(strike, clock, dt)
 			if clock - strike.start - strike.frozenFor > strike.move.endAt then
 				rig.strike = nil
 			end

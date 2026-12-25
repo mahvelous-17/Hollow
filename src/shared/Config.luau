@@ -33,6 +33,13 @@ Config.Movement = {
 	ExhaustedRegenDelay = 1.6, -- longer pause when you ran yourself dry
 	SprintMinToStart = 35, -- need this much to sprint again after running dry
 
+	-- Attacking: you keep moving, slower (each move's moveSpeed), and glide into the hit (its step)
+	StrikeBrake = 50, -- how fast a run bleeds off into an attack
+	StrikeGlide = 30, -- how fast the glide builds and fades; higher = snappier
+	StrikeGap = 4.2, -- studs: never closer to the target than this
+	StrikeFlow = 4, -- studs/s toward the target between the hits of a chain
+	StrikeReach = 2, -- a step may grow this much to reach a target
+
 	TapTime = 0.2, -- roll/sprint key (Shift): shorter than this rolls, longer sprints
 	DodgeBuffer = 0.35, -- a dodge pressed this long before you may act still comes out
 }

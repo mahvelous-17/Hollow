@@ -133,7 +133,8 @@ local WRAP_SLIM = 0.5 -- the thick root stretches thin as it winds round
 local WRAP_OVERLAP = 0.7 -- shorter links on the tight bends, or their ends stick out
 local WRAP_CURL = 2.9 -- the hook closes up against the shell
 local HITSTOP_CRAWL = 0.12
-local HITSTOP_RAMP = 0.08
+local HITSTOP_RAMP = 0.05
+local CATCH_UP = 0.6 -- after a hit-stop a strike plays this much faster until it is back on the beat
 
 --- Playback speed of a strike around a hit-stop that ends at `untilT`.
 local function hitstopScale(clock: number, untilT: number): number
@@ -146,6 +147,17 @@ local function hitstopScale(clock: number, untilT: number): number
 	end
 	x = x * x * (3 - 2 * x)
 	return HITSTOP_CRAWL + (1 - HITSTOP_CRAWL) * x
+end
+
+--- Move a strike's hit-stop on by dt. The time it loses is won back afterwards, so the next
+--- attack of a chain starts from a finished swing and not from the middle of this one.
+local function advanceHitstop(strike: { frozenFor: number, freezeUntil: number }, clock: number, dt: number)
+	local scale = hitstopScale(clock, strike.freezeUntil)
+	if scale < 1 then
+		strike.frozenFor += dt * (1 - scale)
+	else
+		strike.frozenFor = math.max(strike.frozenFor - dt * CATCH_UP, 0)
+	end
 end
 local TAU = math.pi * 2
 
@@ -1816,7 +1828,7 @@ local function step()
 		if strike then
 			-- soft hit-stop: the strike crawls at HITSTOP_CRAWL speed instead of stopping
 			-- dead, then eases back to full speed so the follow-through doesn't lurch
-			strike.frozenFor += dt * (1 - hitstopScale(clock, strike.freezeUntil))
+			advanceHitstop(strike, clock, dt)
 			if clock - strike.start - strike.frozenFor > strike.move.endAt then
 				rig.strike = nil
 			end
@@ -1966,7 +1978,7 @@ end
 
 -- shared with the Myriad form so both kagune move on the same curves and timing
 Tendrils.samplePath = samplePath
-Tendrils.hitstopScale = hitstopScale
+Tendrils.advanceHitstop = advanceHitstop
 
 --- World position of an upper arm's hook (for impact VFX placement).
 function Tendrils.tip(model: Model, side: "R" | "L"): Vector3?

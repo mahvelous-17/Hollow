@@ -55,8 +55,8 @@ Adding a key = one line in `src/shared/StateKeys.luau`. Not persisted yet (DataS
 | Dodging | Movement | bool, true for exactly the i-frames |
 | DodgeKind, DodgeDir, DodgeStart | Movement | "Dash", "Roll" or "Backstep", world direction, server time |
 | IFrameUntil | Movement | number, server time |
-| Attacking | Combat | bool. Blocks sprint. A dodge is allowed from RecoverAt on, and ends the attack |
-| RecoverAt | Combat | number, server time: the attack can be cut short by a dash or roll from here. Ask `CharacterState.canDodge` |
+| Attacking | Combat | bool. Blocks sprint. A dodge or a block is allowed from RecoverAt on, and ends the attack |
+| RecoverAt | Combat | number, server time: the attack can be cut short by a dash, roll or block from here. Ask `CharacterState.canDodge` |
 | MarrowOut | Combat | bool. The kagune is out; for players only the 1 key changes it |
 | MarrowReady | Combat | number, server time. Attacks work from here (it has finished growing) |
 | Blocking | Combat | bool, true while F is held and the kagune is closed round the body. Hits from the front 200 degrees do a quarter |
@@ -99,6 +99,7 @@ There is no Rojo server running on the shared machine yet, so Studio is updated 
 
 ## Movement feel (current numbers, see Config)
 - `Controllers.CharacterController` owns speed and heading: Jog 13, sprint 21 studs/s, with acceleration, braking and turn rates, so runs curve and turning back plants first. API: `dodged`, `isSprinting()`, `isDodging()`, `face(direction, seconds)`.
+- Attacks move the player through `strike(aim, move, target)` and `endStrike()`: a slower walk plus one smooth glide into the hit. Do not set the root's velocity for an attack. Pushes on anyone go through `Combat/Push.apply(root, velocity, duration)`. Numbers and reasons: `vault/Design/Combat feel.md`.
 - Sprint drains 14/s, regen 28/s after 0.9 s (1.6 s if you ran dry). Running dry stops the sprint until stamina reaches 35 and you press sprint again.
 - Dash (Q): 18 stamina, 18 studs in 0.36 s, i-frames 0.2 s, cooldown 0.85 s. Any direction, forward if none is held, once per jump in the air (gravity still applies). It cuts an attack short from its cancel point, and an attack cuts the dash short after the i-frames. Numbers in `Config.Dodges`.
 - Roll: 22 stamina, 12.5 studs in 0.72 s, i-frames 0.43 s. With no direction held it is a backstep (14 stamina, 6.5 studs, i-frames 0.24 s). No air dodge.

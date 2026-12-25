@@ -24,12 +24,12 @@ export type Move = {
 	id: string,
 	-- timeline (seconds from the press)
 	hitAt: number, -- the single damage frame
-	cancelAt: number, -- next input is accepted from here (buffer opens 0.25 s earlier)
+	cancelAt: number, -- next input is accepted from here (buffer opens INPUT_BUFFER earlier)
 	endAt: number, -- pose and tendrils are back at rest
 	-- hit
 	damage: number,
 	stun: number, -- seconds the victim cannot act
-	knockback: number, -- studs/s away from attacker (horizontal)
+	knockback: number, -- studs/s away from attacker (horizontal), on average over Push.time(move)
 	lift: number, -- studs/s upward
 	pull: number?, -- if set: drag victim to this many studs in front of attacker
 	heavy: boolean, -- heavier feedback: longer hitstop, shockwave, knockdown
@@ -37,7 +37,7 @@ export type Move = {
 	-- feel
 	hitstop: number, -- seconds both sides freeze on a confirmed hit
 	shake: number, -- camera shake intensity (0..1)
-	lunge: number, -- studs/s forward step-in for the attacker
+	step: number, -- studs the attacker glides forward into the hit; up to twice that to reach a target
 	moveSpeed: number, -- walk speed multiplier while the move plays
 	-- tendril tips, per side, HRP space. Missing side = that tendril stays at rest.
 	tendrils: { R: { Waypoint }?, L: { Waypoint }? },
@@ -60,11 +60,11 @@ local M = {}
 
 M.ABILITY_NAME = "Marrow Lash"
 M.COMBO_WINDOW = 0.65 -- seconds after a lash's cancelAt to press the next one
-M.COMBO_RESET = 0.85 -- lockout after the finisher before Lash 1 again
+M.COMBO_RESET = 0.7 -- lockout after the finisher before Lash 1 again
 M.SKEWER_COOLDOWN = 6
 M.MARROW_LINGER = 6 -- NPC attackers only: the kagune retracts after this long without attacking
 M.DRAW_TIME = 1.6 -- seconds from pulling the kagune out (1) until it can attack; the length of both growths
-M.INPUT_BUFFER = 0.25
+M.INPUT_BUFFER = 0.4 -- a press this long before it can come out is kept
 M.SERVER_LEEWAY = 0.12 -- network jitter allowance on the server's busy check
 
 -- Rest pose of each tendril tip (HRP space), mirrored for L.
@@ -135,14 +135,14 @@ M.Moves = {
 		endAt = 0.46,
 		damage = 7,
 		stun = 0.5,
-		knockback = 6,
+		knockback = 8,
 		lift = 0,
 		heavy = false,
 		hitbox = { size = v(13, 7, 11), offset = CFrame.new(0, 0.5, -5.5) },
-		hitstop = 0.09,
+		hitstop = 0.05,
 		shake = 0.18,
-		lunge = 16,
-		moveSpeed = 0.35,
+		step = 2.6,
+		moveSpeed = 0.55,
 		tendrils = { R = lash1R },
 		sound = { swing = "swing", swingAt = 0.13, hit = "hit" },
 	} :: Move,
@@ -153,14 +153,14 @@ M.Moves = {
 		endAt = 0.46,
 		damage = 7,
 		stun = 0.5,
-		knockback = 6,
+		knockback = 8,
 		lift = 0,
 		heavy = false,
 		hitbox = { size = v(13, 7, 11), offset = CFrame.new(0, 0.5, -5.5) },
-		hitstop = 0.09,
+		hitstop = 0.05,
 		shake = 0.18,
-		lunge = 16,
-		moveSpeed = 0.35,
+		step = 2.6,
+		moveSpeed = 0.55,
 		tendrils = { L = mirror(lash1R) },
 		sound = { swing = "swing", swingAt = 0.13, hit = "hit" },
 	} :: Move,
@@ -171,14 +171,14 @@ M.Moves = {
 		endAt = 0.50,
 		damage = 9,
 		stun = 0.6,
-		knockback = 8,
+		knockback = 9,
 		lift = 0,
 		heavy = false,
 		hitbox = { size = v(11, 9, 11), offset = CFrame.new(0, 0.5, -5.5) },
-		hitstop = 0.11,
+		hitstop = 0.06,
 		shake = 0.25,
-		lunge = 18,
-		moveSpeed = 0.3,
+		step = 2.8,
+		moveSpeed = 0.5,
 		tendrils = { R = cross_R, L = mirror(cross_R) },
 		sound = { swing = "swingHeavy", swingAt = 0.14, hit = "hit" },
 	} :: Move,
@@ -189,14 +189,14 @@ M.Moves = {
 		endAt = 0.80,
 		damage = 15,
 		stun = 1.1,
-		knockback = 55,
+		knockback = 36,
 		lift = 32,
 		heavy = true,
 		hitbox = { size = v(9, 10, 13), offset = CFrame.new(0, 0.5, -6.5) },
-		hitstop = 0.2,
+		hitstop = 0.12,
 		shake = 0.6,
-		lunge = 10,
-		moveSpeed = 0.1,
+		step = 2.2,
+		moveSpeed = 0.3,
 		tendrils = { R = slam_R, L = mirror(slam_R) },
 		sound = { swing = "swingHeavy", swingAt = 0.30, hit = "slam" },
 	} :: Move,
@@ -212,10 +212,10 @@ M.Moves = {
 		pull = 5,
 		heavy = false,
 		hitbox = { size = v(5, 6, 20), offset = CFrame.new(0, 0.5, -10) },
-		hitstop = 0.13,
+		hitstop = 0.08,
 		shake = 0.35,
-		lunge = 0,
-		moveSpeed = 0.15,
+		step = 0,
+		moveSpeed = 0.3,
 		tendrils = { R = skewer_R, L = mirror(skewer_R) },
 		sound = { swing = "skewer", swingAt = 0.21, hit = "pierce" },
 	} :: Move,

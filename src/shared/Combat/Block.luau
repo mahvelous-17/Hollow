@@ -33,7 +33,7 @@ local Block = {
 	PARRY_GRACE_MAX = 0.25,
 	PARRY_COOLDOWN = 0.75, -- between tries, so mashing F does not work. A parry that lands resets it
 	PARRY_STUN = 1.1, -- for the attacker
-	PARRY_PUSH = 20, -- studs/s that throw the attacker back
+	PARRY_PUSH = 14, -- studs/s that throw the attacker back
 
 	CLOSE_TIME = 0.12, -- the look: shell closing and opening, seconds
 	OPEN_TIME = 0.32,

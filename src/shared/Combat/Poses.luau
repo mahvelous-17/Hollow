@@ -38,7 +38,6 @@ type Track = {
 type Rig = {
 	model: Model,
 	motors: { [string]: any }, -- Motor6D, or AnimationConstraint on newer avatars (same Transform)
-	newJoints: boolean,
 	track: Track?,
 	lastOff: { [string]: CFrame }?,
 	written: { [any]: CFrame },
@@ -236,8 +235,8 @@ local lash4: { Key } = {
 		t = 0.38,
 		ease = "back", -- overshoot into the contact pose: the snap that sells the hit
 		joints = {
-			Root = { -14, 0, 0, 0, -1.05, -0.4 },
-			Waist = { -42, 0, 0 },
+			Root = { -10, 0, 0, 0, -0.95, -0.35 },
+			Waist = { -30, 0, 0 },
 			Neck = { 26, 0, 0 },
 			RightShoulder = { 30, 0, 18 },
 			RightElbow = { 6, 0, 0 },
@@ -253,8 +252,8 @@ local lash4: { Key } = {
 		t = 0.58,
 		ease = "sine",
 		joints = {
-			Root = { -12, 0, 0, 0, -0.95, -0.35 },
-			Waist = { -38, 0, 0 },
+			Root = { -9, 0, 0, 0, -0.85, -0.3 },
+			Waist = { -26, 0, 0 },
 			Neck = { 22, 0, 0 },
 			RightShoulder = { 28, 0, 20 },
 			LeftShoulder = { 28, 0, -20 },
@@ -674,7 +673,6 @@ local DATA: { [string]: { Key } } = {
 	Unblock = unblock,
 	Parry = parry,
 	Reel = reel,
-	Rest = { { t = 0, joints = {} }, { t = 0.12, joints = {} } },
 	Lash1 = lash1,
 	Lash2 = mirrorKeys(lash1),
 	Lash3 = lash3,
@@ -706,14 +704,10 @@ end
 -- ----------------------------------------------------------------- runtime
 local rigs: { [Model]: Rig } = {}
 local ID = CFrame.identity
-local BLEND_IN = 0.08
+local BLEND_IN = 0.1
 local HITSTOP_CRAWL = 0.12
-local NEW_JOINT_POSES: { [string]: boolean } = {
-	Draw = true, Block = true, Unblock = true, Parry = true, Reel = true,
-	Wingcut = true, Pirouette = true, Scalestorm = true, LastLight = true, -- the turn and the leap are the move
-	Flinch = true, FlinchL = true, Knockdown = true, -- in a fight you have to see who was hit
-}
-local HITSTOP_RAMP = 0.08
+local HITSTOP_RAMP = 0.05
+local CATCH_UP = 0.6 -- as in Tendrils: the time lost to a hit-stop is won back after it
 
 local function smooth01(x: number): number
 	x = math.clamp(x, 0, 1)
@@ -726,17 +720,15 @@ local function getRig(model: Model): Rig?
 		return rig
 	end
 	local motors: { [string]: any } = {}
-	local newJoints = false
 	for _, d in model:GetDescendants() do
 		if (d:IsA("Motor6D") or d:IsA("AnimationConstraint")) and not d:FindFirstAncestorWhichIsA("Accessory") then
 			motors[d.Name] = d
-			newJoints = newJoints or d:IsA("AnimationConstraint")
 		end
 	end
 	if not motors.Waist then
 		return nil -- R15 only
 	end
-	rig = { model = model, motors = motors, newJoints = newJoints, written = {}, base = {} }
+	rig = { model = model, motors = motors, written = {}, base = {} }
 	rigs[model] = rig
 	model.Destroying:Once(function()
 		rigs[model] = nil
@@ -783,15 +775,6 @@ function Poses.play(model: Model, name: string, speed: number?)
 	local rig = getRig(model)
 	if not keys or not rig then
 		return
-	end
-	-- The attack poses have never shown on avatars with AnimationConstraint joints
-	-- (this file only knew Motor6D), and the moves were tuned that way. Only the
-	-- poses listed here play on them; anything else lets go of the current one.
-	if rig.newJoints and not NEW_JOINT_POSES[name] then
-		if not rig.track then
-			return
-		end
-		keys = COMPILED.Rest
 	end
 	rig.track = {
 		name = name,
@@ -856,7 +839,11 @@ RunService.PreSimulation:Connect(function()
 			elseif t < track.freezeUntil + HITSTOP_RAMP then
 				scale = HITSTOP_CRAWL + (1 - HITSTOP_CRAWL) * smooth01((t - track.freezeUntil) / HITSTOP_RAMP)
 			end
-			track.frozenFor += dt * (1 - scale)
+			if scale < 1 then
+				track.frozenFor += dt * (1 - scale)
+			else
+				track.frozenFor = math.max(track.frozenFor - dt * CATCH_UP, 0)
+			end
 			local lt = (t - track.start - track.frozenFor) * track.speed
 			local offsets = if lt >= track.duration then nil else sample(track, lt)
 			local from = track.from

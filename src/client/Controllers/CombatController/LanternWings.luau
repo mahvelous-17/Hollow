@@ -721,7 +721,7 @@ local function step()
 		local hum = model:FindFirstChildOfClass("Humanoid")
 		local strike = rig.strike
 		if strike then
-			strike.frozenFor += dt * (1 - Tendrils.hitstopScale(clock, strike.freezeUntil))
+			Tendrils.advanceHitstop(strike, clock, dt)
 			local lt = clock - strike.start - strike.frozenFor
 			local beat = strike.flight and strike.flight.beats[strike.beat]
 			if beat and lt >= beat.at and root then

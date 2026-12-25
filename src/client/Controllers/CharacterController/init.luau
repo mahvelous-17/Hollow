@@ -9,6 +9,8 @@
 --       CharacterController.isEvading()   -- the safe part of a dodge: no attack or block yet
 --       CharacterController.mayDodge      -- set by combat: false while an attack can't be cut short
 --       CharacterController.face(direction, seconds)   -- attacks: turn to a direction and hold it
+--       CharacterController.strike(aim, move, target)  -- attacks: slow down and glide into the hit
+--       CharacterController.endStrike()                -- the attack was stopped
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -65,6 +67,11 @@ local dodge: ActiveDodge? = nil
 local nextDodge = 0
 local thrust: LinearVelocity? = nil -- drives a dash: walking alone is too soft to start and stop that fast
 local airDashed = false
+
+type Strike = { aim: Vector3, move: any, start: number, target: BasePart?, step: number }
+local strike: Strike? = nil -- the attack that is moving us
+local walk = Vector3.zero -- during it: what the player's own steps add, and the glide on top
+local glide = 0
 
 local aimYaw = 0
 local aimUntil = 0
@@ -138,7 +145,7 @@ end
 
 local function wantsSprint(moving: boolean): boolean
 	local held = sprintHeld or sprintToggle or (tapAt ~= nil and os.clock() - tapAt >= M.TapTime)
-	if not held or needRepress or not moving then
+	if not held or needRepress or not moving or strike then
 		return false
 	end
 	-- shiftlocked, only running forward is a sprint: sideways and backward are a jog
@@ -214,6 +221,7 @@ local function tryDodge(): boolean
 	end
 
 	endDodge()
+	strike = nil
 	nextDodge = now + spec.Cooldown
 	dodge = { kind = kind, dir = dir, yaw = yaw, start = now, spec = spec }
 	recoverUntil = 0
@@ -252,6 +260,62 @@ function CharacterController.face(direction: Vector3, seconds: number)
 	end
 	aimYaw = yawOf(direction)
 	aimUntil = os.clock() + seconds
+end
+
+--- An attack starts. Until it ends you walk at its moveSpeed, and a step carries you into the hit:
+--- toward `target` if there is one, but never into it. A run carries over into the first swing.
+function CharacterController.strike(aim: Vector3, move: any, target: BasePart?)
+	if not strike then
+		walk, glide = dirOf(heading) * speed, 0
+	end
+	local reach = move.step
+	if target and root and reach > 0 then
+		local gap = ((target.Position - root.Position) * Vector3.new(1, 0, 1)).Magnitude - M.StrikeGap
+		reach = math.clamp(gap, reach, reach * M.StrikeReach) -- strikeVelocity stops it short of the target
+	end
+	strike = { aim = aim, move = move, start = os.clock(), target = target, step = reach }
+	pivoting = false
+end
+
+function CharacterController.endStrike()
+	strike = nil
+end
+
+--- The velocity an attack gives us this frame.
+local function strikeVelocity(s: Strike, input: Vector3, mult: number, now: number, dt: number): Vector3
+	local move = s.move
+	local lt = now - s.start
+	-- full speed comes back over the recovery
+	local free = move.moveSpeed + (1 - move.moveSpeed) * math.clamp((lt - move.cancelAt) / math.max(move.endAt - move.cancelAt, 0.05), 0, 1)
+	local goal = if input.Magnitude > 0.1 then input * (M.WalkSpeed * mult * free) else Vector3.zero
+	local change = goal - walk
+	local rate = (if goal.Magnitude < walk.Magnitude then M.StrikeBrake else M.Accel) * dt
+	walk = if change.Magnitude <= rate then goal else walk + change.Unit * rate
+
+	-- the step: one smooth swell of speed round the hit. With a target it never quite dies between
+	-- the hits of a chain, so the two travel together
+	local from, to = math.max(move.hitAt - 0.17, 0), move.hitAt + 0.14
+	local x = (lt - from) / (to - from)
+	local want = if x > 0 and x < 1 then s.step / (to - from) * (1 - math.cos(TAU * x)) else 0
+	if s.target and s.step > 0 and lt < move.cancelAt then
+		want = math.max(want, M.StrikeFlow)
+	end
+	glide += (want - glide) * (1 - math.exp(-M.StrikeGlide * dt))
+
+	local v = walk + s.aim * glide
+	local target = s.target
+	if target and target.Parent and root then
+		local d = (target.Position - root.Position) * Vector3.new(1, 0, 1)
+		if d.Magnitude > 0.1 then
+			-- ease up to the target instead of running into it
+			local allowed = math.max(d.Magnitude - M.StrikeGap, 0) * 12
+			local toward = v:Dot(d.Unit)
+			if toward > allowed then
+				v -= d.Unit * (toward - allowed)
+			end
+		end
+	end
+	return v
 end
 
 -- ------------------------------------------------------------------ landing
@@ -302,6 +366,7 @@ local function step(dt: number)
 		hum.WalkSpeed = M.WalkSpeed
 		setSprinting(false)
 		endDodge()
+		strike = nil
 		speed, driving = 0, false
 		return
 	end
@@ -334,6 +399,7 @@ local function step(dt: number)
 	if locked then
 		-- stunned or in a scene: whatever locked us owns the body
 		endDodge()
+		strike = nil
 		speed, pivoting = 0, false
 		hum.WalkSpeed = 0
 		local _, y = root.CFrame:ToOrientation()
@@ -402,7 +468,17 @@ local function step(dt: number)
 		-- strafe: shiftlock or an attack decides where we look, the stick only where we go
 		local strafe = lockYaw ~= nil or now < aimUntil
 
-		if not grounded then
+		local s = strike
+		if s and now - s.start >= s.move.endAt then
+			strike, s = nil, nil
+		end
+		if s then
+			local v = strikeVelocity(s, input, mult, now, dt)
+			speed = v.Magnitude
+			if speed > 0.1 then
+				heading = yawOf(v)
+			end
+		elseif not grounded then
 			pivoting = false
 			if moving then
 				speed = approach(speed, target, M.AirAccel * dt)
@@ -504,6 +580,7 @@ local function bindCharacter(c: Model)
 	root = c:WaitForChild("HumanoidRootPart") :: BasePart
 	assert(hum and root)
 	endDodge()
+	strike = nil
 	airDashed = false
 	sprinting, pivoting, driving = false, false, false
 	speed, fallSpeed, recoverUntil, aimUntil, nextDodge = 0, 0, 0, 0, 0
