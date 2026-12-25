@@ -27,6 +27,7 @@
 
 	Other services can listen to hits (hunt, morality, suspicion):
 	  CombatService.onHit(function(info) ... end)  -> returns a disconnect function
+	  CombatService.onParry(function(attacker, victim) ... end)  -- a parried attack is not a hit
 	and drive an NPC attacker with CombatService.performMove(model, "Lash", dir).
 ]]
 
@@ -78,6 +79,7 @@ type State = {
 
 local states: { [Model]: State } = {}
 local hitListeners: { (HitInfo) -> () } = {}
+local parryListeners: { (Model, Model) -> () } = {}
 
 local AttackRemote: RemoteEvent
 local CastRemote: RemoteEvent
@@ -328,6 +330,10 @@ function CombatService.onHit(fn: (HitInfo) -> ()): () -> ()
 	end
 end
 
+function CombatService.onParry(fn: (Model, Model) -> ())
+	table.insert(parryListeners, fn)
+end
+
 -- ------------------------------------------------------------------ resolve
 type Hit = { damage: number, stun: number, knockback: number, lift: number }
 
@@ -364,6 +370,9 @@ local function parry(attacker: Model, player: Player?, move: MarrowLash.Move, vi
 		CombatService.push(attacker, velocity, Push.PARRY_TIME, false)
 	end
 	HitRemote:FireAllClients(attacker, victim, move.id, 0, false, velocity, vroot.Position + Vector3.new(0, 0.8, 0), true, "parried")
+	for _, fn in parryListeners do
+		task.spawn(fn, attacker, victim)
+	end
 end
 
 --- How much sooner a player's hit lands here than the move says: their client started the

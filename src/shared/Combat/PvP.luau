@@ -5,7 +5,9 @@
 
 	Player attributes, set by PvPService:
 	  PvPSafe      bool    in a story part (SAFE_STAGES below): cannot hurt players or be hurt by them
-	  InFightUntil number  server time. Leaving the game before then counts as a loss
+	  InFightUntil number  server time. In combat until then: one real player hit another (a blocked
+	                       or parried hit counts, NPCs never do). Ask PvP.inCombat(player). It
+	                       grounds the Lantern Moth, and leaving the game counts as a loss
 	  Streak       number  players beaten since the last death
 	Character attribute:
 	  SafeUntil    number  server time. Just spawned: nothing hurts it. Ends at its first attack
@@ -38,6 +40,12 @@ local PvP = {
 function PvP.canHurt(attacker: Model, victim: Model): boolean
 	local a, v = Players:GetPlayerFromCharacter(attacker), Players:GetPlayerFromCharacter(victim)
 	return not a or not v or (a:GetAttribute("PvPSafe") ~= true and v:GetAttribute("PvPSafe") ~= true)
+end
+
+--- True while a player is in combat with another real player. Works on the server and on clients.
+function PvP.inCombat(player: Player?): boolean
+	local t = player and player:GetAttribute("InFightUntil")
+	return type(t) == "number" and t > workspace:GetServerTimeNow()
 end
 
 --- Share of the damage that hit number `n` of a string does.

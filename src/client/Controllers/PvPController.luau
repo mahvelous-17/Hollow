@@ -1,7 +1,7 @@
 --!strict
 --[[
 	What a player sees of PvP besides the fight itself: the kill feed (top left), a banner when
-	they beat someone or are beaten, and a line above stamina while they are in a fight or safe
+	they beat someone or are beaten, and a line above stamina while they are in combat or safe
 	after spawning. Everything comes from the server (PvPService); nothing here decides anything.
 ]]
 
@@ -10,7 +10,9 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
-local Net = require(ReplicatedStorage:WaitForChild("Hollow"):WaitForChild("Net"))
+local Hollow = ReplicatedStorage:WaitForChild("Hollow")
+local Net = require(Hollow:WaitForChild("Net"))
+local PvP = require(Hollow:WaitForChild("Combat"):WaitForChild("PvP"))
 local Ui = script.Parent.Parent:WaitForChild("Ui")
 local Art = require(Ui:WaitForChild("Art"))
 local Kit = require(Ui:WaitForChild("Kit"))
@@ -138,8 +140,8 @@ local function refreshStatus()
 	local text, color = "", C.Paper
 	if safe > 0 then
 		text = `Safe for {math.ceil(safe)} s, or until you attack`
-	elseif secondsLeft(player, "InFightUntil") > 0 then
-		text, color = "In a fight", C.RedSoft
+	elseif PvP.inCombat(player) then
+		text, color = `In combat  {math.ceil(secondsLeft(player, "InFightUntil"))}`, C.RedSoft
 	end
 	if status.Text ~= text then
 		status.Text, status.TextColor3 = text, color

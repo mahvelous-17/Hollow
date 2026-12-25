@@ -49,7 +49,8 @@ All in `Combat/PvP`.
 - After 3 s of being stunlocked a player breaks free with 0.7 s of safety, however many people are hitting them.
 - 4 s of safety after spawning. Attacking ends it.
 - No PvP during the story: Intro, Apartment, Hunt and Chase.
-- For 12 s after a hit both players are in a fight. Leaving the game then counts as a loss.
+- **In combat:** when one real player hits another, both are in combat for 12 s, and every new hit restarts it. Blocked and parried hits count. NPCs and the sparring partner never start it. It ends early on death. The screen shows `In combat` with the seconds left.
+- **While in combat** the Lantern Moth cannot fly, and leaving the game counts as a loss. The time is `FIGHT_TIME` in `Combat/PvP`.
 - Wins, losses and a streak are kept. Kill feed top left, banner for the two players. Nothing is paid out yet; `PvPService.beaten` is there for rewards.
 
 ## Fairness over the network

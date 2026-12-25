@@ -67,7 +67,7 @@ Adding a key = one line in `src/shared/StateKeys.luau`. Not persisted yet (DataS
 
 NPC fighters: tag the model `HollowCombatant`, attack with `CombatService.performMove(model, kind, dir)`, block or parry with `CombatService.guard(model, on, tryParry)`. With the attribute `KaguneStays` the NPC sets `MarrowOut` itself. `Services.SparringService` is the example.
 
-Player attributes from PvPService: `PvPSafe` (bool, in a story part: no PvP either way), `InFightUntil` (server time; leaving before then is a loss), `Streak`. `Kills` and `Deaths` are PlayerState keys.
+Player attributes from PvPService: `PvPSafe` (bool, in a story part: no PvP either way), `InFightUntil` (server time: in combat with a real player until then. Ask `Combat/PvP.inCombat(player)`, server or client; leaving before then is a loss), `Streak`. `Kills` and `Deaths` are PlayerState keys.
 Time base everywhere: `workspace:GetServerTimeNow()`, never os.clock.
 Helpers: `ReplicatedStorage.Hollow.CharacterState` -> `hasIFrames(char)`, `isStunned(char)`, `canAct(char)`.
 
