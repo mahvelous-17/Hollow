@@ -768,3 +768,7 @@ About 75k triangles for one player with all four arms and wounds (the two-armed 
 **Going back to two arms:** `ServerStorage.MarrowKit_two_arm_backup` in the place holds the old parts and the three old scripts. In git, revert the commit that added this section.
 
 **Checked** in Studio with one player: growth, M1 chain (all four hits, 38 damage), Skewer, block, dash, switching to Myriad and Lantern Moth, day and night. No script errors, 60 fps (median 16.7 ms, p99 18.6 ms, idle). Not checked: phones, several Marrow players at once.
+
+#### Calmer idle (Dec 24)
+
+Aaron asked for subtler movement. Standing still, the hooks now drift about 1 stud instead of 3.5 and move at about a sixth of the speed. While walking they trail and wobble roughly 40% less. Strikes, growth and block are unchanged. To tune it: `IDLE_SWAY`, `IDLE_WRITHE` and `IDLE_PACE` near the top of `Tendrils.luau`.

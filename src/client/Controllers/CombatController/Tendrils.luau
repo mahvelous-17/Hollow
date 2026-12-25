@@ -160,6 +160,10 @@ local function advanceHitstop(strike: { frozenFor: number, freezeUntil: number }
 	end
 end
 local TAU = math.pi * 2
+-- how alive the arms are while nothing happens; strikes, growth and block ignore these
+local IDLE_SWAY = 0.2 -- studs the hooks drift
+local IDLE_WRITHE = 0.2 -- studs the middle of an arm waves
+local IDLE_PACE = 0.55 -- speed of both
 
 -- shape (t = 0 at the shoulder blade, 1 at the hook)
 local ROOT_END = 0.3 -- flared root section
@@ -866,7 +870,8 @@ local function restTip(side: Side, phase: number, t: number): Vector3
 	if def.low then
 		phase += 2.4 -- the pairs do not sway together
 	end
-	local sway = Vector3.new(math.sin(t * 1.3 + phase) * 0.5, math.sin(t * 1.9 + phase * 2) * 0.45, math.cos(t * 1.1 + phase) * 0.45)
+	t *= IDLE_PACE
+	local sway = Vector3.new(math.sin(t * 1.3 + phase), math.sin(t * 1.9 + phase * 2) * 0.9, math.cos(t * 1.1 + phase) * 0.9) * IDLE_SWAY
 	local rt = if def.low then MarrowLash.REST_TIP_LOW else MarrowLash.REST_TIP
 	return Vector3.new(rt.X * def.sign, rt.Y, rt.Z) + sway
 end
@@ -1530,8 +1535,8 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 	local p2 = anchor + toTip * 0.62 + up * (def.arch * (1 - sb) + 1.2 * sb + toTip.Magnitude * 0.08)
 
 	-- idle writhe: two travelling waves on perpendicular planes, quieter while striking
-	local amp = 0.55 * (1 - sb) + 0.1 * sb
-	local w = clock * 2.6 + rig.phase + (if def.low then 1.9 else 0)
+	local amp = IDLE_WRITHE * (1 - sb) + 0.1 * sb
+	local w = clock * 2.6 * IDLE_PACE + rig.phase + (if def.low then 1.9 else 0)
 	for i = 1, NODES do
 		local t = (i - 1) / (NODES - 1)
 		local pt = bezier(anchor, p1, p2, tip, t)
@@ -1579,11 +1584,11 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 		arm.live = true
 	end
 	local f60 = math.min(dt * 60, 3)
-	local damp = (if clock < rig.recoverUntil then RECOVER_DAMP else 0.88) ^ f60
+	local damp = (if clock < rig.recoverUntil then RECOVER_DAMP else 0.88 - 0.1 * (1 - sb)) ^ f60
 	local grav = Vector3.new(0, -9 * dt * dt * (1 - sb), 0)
 	for i = 2, NODES do
 		local t = (i - 1) / (NODES - 1)
-		local idleK = 0.55 - 0.47 * math.sqrt(t) + 0.1 * t ^ 4 -- stiff root, loose middle
+		local idleK = 0.6 - 0.4 * math.sqrt(t) + 0.1 * t ^ 4 -- stiff root, looser middle
 		local hitK = 0.75 - 0.35 * t + 0.55 * t ^ 5 -- the hook must land on the beat
 		local k = idleK + (hitK - idleK) * sb
 		local a = 1 - (1 - math.clamp(k, 0.02, 0.98)) ^ f60
@@ -1664,7 +1669,7 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 	local spinTarget = 0.45 + math.min(speed, 80) * 0.05 * sb
 	arm.spinRate += (spinTarget - arm.spinRate) * (1 - math.exp(-dt * 3))
 	arm.spin += dt * arm.spinRate * s
-	local curlTarget = if windup then CLAW_CURL_OPEN elseif rig.blocking then WRAP_CURL else CLAW_CURL_IDLE + 0.12 * math.sin(clock * 1.6 + rig.phase)
+	local curlTarget = if windup then CLAW_CURL_OPEN elseif rig.blocking then WRAP_CURL else CLAW_CURL_IDLE + 0.05 * math.sin(clock * 0.9 + rig.phase)
 	arm.curl += (curlTarget - arm.curl) * (1 - math.exp(-dt * (if windup then 22 else 9)))
 
 	-- anticipation: the root bunches up in the wind-up, then stretches as it releases

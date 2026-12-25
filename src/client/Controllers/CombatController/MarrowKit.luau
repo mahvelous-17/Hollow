@@ -271,7 +271,7 @@ function MarrowKit.pose(kit: Kit, frameAt: FrameAt, o: Pose, parts: { BasePart }
 	-- cords: they are held by the root and the neck, so they wring against each
 	-- other in between instead of turning on the spot
 	local sign = kit.sign
-	local wring = 0.3 * math.sin(o.clock * 0.7 + o.phase) + sign * 1.5 * o.striking * math.min(o.speed / 80, 1)
+	local wring = 0.12 * math.sin(o.clock * 0.5 + o.phase) + sign * 1.5 * o.striking * math.min(o.speed / 80, 1)
 	kit.twist += (wring - kit.twist) * (1 - math.exp(-o.dt * (if o.striking > 0.5 then 9 else 3)))
 	-- while it grows, only the hook end is out: take the thickest part, and make up
 	-- for three cords lying on one line until the braid opens
@@ -288,7 +288,7 @@ function MarrowKit.pose(kit: Kit, frameAt: FrameAt, o: Pose, parts: { BasePart }
 			-- Ease back to the original spacing at the sheath and hook.
 			local radius = if USE_MARROW_TIGHT_BRAID then CORD_OFFSET + (0.275 - CORD_OFFSET) * free else CORD_OFFSET
 			local off = radius * math.max(math.sin(math.pi * q), 0) ^ 0.65 * o.unfurl(t) * o.girth(t)
-			off *= 1 + free * (0.07 * math.sin(o.clock * 1.7 + k * 2.1 + q * 5) + 2.5 * (o.swell(t) - 1))
+			off *= 1 + free * (0.035 * math.sin(o.clock * 1.1 + k * 2.1 + q * 5) + 2.5 * (o.swell(t) - 1))
 			cordAt[i], cordOut[i] = at + out * off, out
 		end
 		for i = 1, STRAND_STATIONS do
