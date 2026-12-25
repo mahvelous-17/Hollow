@@ -25,6 +25,8 @@ local Lighting = game:GetService("Lighting")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local MarrowKit = {}
+local USE_BUTTERFLY_WINGS = game:GetService("RunService"):IsStudio() and game:GetService("RunService"):IsClient() and game:GetService("Players").LocalPlayer.UserId == 207476289
+local Wings = if USE_BUTTERFLY_WINGS then require(script.Parent.ButterflyWings) else nil
 
 local TAU = math.pi * 2
 
@@ -37,6 +39,8 @@ local BRAID_TURNS = 1.7
 local ROOT_HALF_WIDTH = 0.641 -- printed by the build
 
 -- ---- look
+local USE_MARROW_ROOT_TAPER = true
+local USE_MARROW_TIGHT_BRAID = true
 local CORD_OFFSET = 0.27 -- how far the cords run from the braid's axis
 local HOOK_LEN = 3.3
 local HOOK_BEND = 1.25 -- above 1 the curl tightens toward the point
@@ -69,6 +73,7 @@ export type Kit = {
 	woundGlow: number,
 	parts: { BasePart },
 	twist: number,
+	wing: any?,
 }
 
 --- Spine frame at t: position, tangent, normal, binormal.
@@ -170,6 +175,7 @@ function MarrowKit.build(side: string, parent: Instance): Kit?
 		kit.cords[k] = piece(strand, "Cord" .. side .. k, parent)
 	end
 	kit.parts = { kit.root.part, kit.cords[1].part, kit.cords[2].part, kit.cords[3].part, kit.hook.part, w }
+	if Wings then kit.wing = Wings.build(kit) end
 	return kit
 end
 
@@ -245,7 +251,13 @@ function MarrowKit.pose(kit: Kit, frameAt: FrameAt, o: Pose, parts: { BasePart }
 		local t = q * ROOT_TO
 		local at, tan, n, b = frameAt(t)
 		local wide = o.girth(t) / base * (1 + 2 * (o.swell(t) - 1)) * o.breathe * (1 + (o.bunch - 1) * (1 - q * 0.5))
-		local push = b * (ROOT_HALF_WIDTH * base * (math.clamp(wide, 0.5, 1.6) - 1))
+		-- Narrow paired bones equally about the existing centerline.
+		-- Hold the reduction through the socket, then ease out at the braid.
+		local width = math.clamp(wide, 0.5, 1.6)
+		if USE_MARROW_ROOT_TAPER then
+			width *= 0.89 + 0.11 * smooth((q - 0.18) / 0.82)
+		end
+		local push = b * (ROOT_HALF_WIDTH * base * (width - 1))
 		local cf = frame(at, n, tan)
 		setBone(kit.root, i * 2 + 1, origin, cf + push)
 		setBone(kit.root, i * 2 + 2, origin, cf - push)
@@ -269,7 +281,9 @@ function MarrowKit.pose(kit: Kit, frameAt: FrameAt, o: Pose, parts: { BasePart }
 			local free = smooth((q - 0.1) / 0.25) * smooth((0.9 - q) / 0.25)
 			local ang = (k - 1) / 3 * TAU + q * BRAID_TURNS * TAU + kit.twist * free
 			local out = n * math.cos(ang) + b * math.sin(ang)
-			local off = CORD_OFFSET * math.max(math.sin(math.pi * q), 0) ^ 0.65 * o.unfurl(t) * o.girth(t)
+			-- Ease back to the original spacing at the sheath and hook.
+			local radius = if USE_MARROW_TIGHT_BRAID then CORD_OFFSET + (0.235 - CORD_OFFSET) * free else CORD_OFFSET
+			local off = radius * math.max(math.sin(math.pi * q), 0) ^ 0.65 * o.unfurl(t) * o.girth(t)
 			off *= 1 + free * (0.07 * math.sin(o.clock * 1.7 + k * 2.1 + q * 5) + 2.5 * (o.swell(t) - 1))
 			cordAt[i], cordOut[i] = at + out * off, out
 		end
@@ -332,6 +346,9 @@ function MarrowKit.pose(kit: Kit, frameAt: FrameAt, o: Pose, parts: { BasePart }
 		kit.woundGlow = w
 		kit.woundSkin.EmissiveStrength = w
 	end
+	if Wings and kit.wing then
+		Wings.sample(kit.wing, origin, (frameAt(0.21)), (tipP + at) * 0.5 + hn * 0.4, o)
+	end
 	return tipP, at, hn
 end
 
@@ -339,6 +356,7 @@ end
 --- along `back`; `grown` 0..1, `strain` 0..1 while the flesh bulges before it tears.
 function MarrowKit.poseWound(kit: Kit, skin: Vector3, right: Vector3, up: Vector3, back: Vector3, grown: number, strain: number,
 	clock: number, phase: number, parts: { BasePart }, cframes: { CFrame })
+	if Wings and kit.wing then Wings.pose(kit.wing, right, up, back) end
 	local throb = 1 + 0.035 * math.sin(clock * 2.2 + phase)
 	local bulge = strain * (1 + 0.12 * math.sin(clock * 24 + phase))
 	local flat = math.max(grown * (0.75 + 0.25 * (1 - strain)), 0.05)
