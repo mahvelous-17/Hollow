@@ -2,7 +2,9 @@
 --[[
 	Marrow Lash — Hollow's first ghoul combat ability (original design).
 
-	Two bone-and-sinew tendrils burst from the shoulder blades. The kit is:
+	Four bone-and-sinew arms burst from the back: an upper pair with hooks from the
+	shoulder blades, a lower pair with forked claws from the small of the back. The
+	lower arm of a side follows the upper one's strike (Tendrils.luau). The kit is:
 	  * Lash 1-4  (M1 / R2 / touch): a four-hit chain. 1 and 2 alternate single
 	    tendril sweeps, 3 is a cross slash with both, 4 is an overhead slam finisher
 	    that launches the target.
@@ -67,6 +69,7 @@ M.SERVER_LEEWAY = 0.12 -- network jitter allowance on the server's busy check
 
 -- Rest pose of each tendril tip (HRP space), mirrored for L.
 M.REST_TIP = Vector3.new(2.8, 6.2, 0.6)
+M.REST_TIP_LOW = Vector3.new(6.2, 0.9, 0.2) -- the lower pair, out past the hips
 
 local function v(x: number, y: number, z: number): Vector3
 	return Vector3.new(x, y, z)

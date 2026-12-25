@@ -472,6 +472,8 @@ def look_flesh(p, ob):
 LOOKS = {"MyriadPlate": look_plate, "MyriadBlade": look_blade, "MyriadSpike": look_blade,
          "MyriadSpear": look_spear, "MyriadFlesh": look_flesh}
 CAGE = {"MyriadPlate": 0.032, "MyriadFlesh": 0.09, "MyriadSpear": 0.05, "MyriadBlade": 0.03, "MyriadSpike": 0.025}
+# which greyscale maps a piece gets besides roughness (default: metal)
+MAPS = {"MyriadFlesh": ("glow",)}
 
 
 # ------------------------------------------------------------------ bake
@@ -589,7 +591,6 @@ def sculpt_and_bake(low, high, size, out_dir):
     _save(colr * (0.30 + 0.70 * np.clip(ao, 0, 1))[:, :, None], path("color"), srgb=True)
     _save(nor, path("normal"))
     _save(rmg[:, :, 0] + 0.12 * (1 - np.clip(ao, 0, 1)), path("rough"))
-    if name == "MyriadFlesh":
-        _save(rmg[:, :, 2], path("glow"))
-    else:
-        _save(rmg[:, :, 1], path("metal"))
+    for kind, channel in (("glow", 2), ("metal", 1)):
+        if kind in MAPS.get(name, ("metal",)):
+            _save(rmg[:, :, channel], path(kind))

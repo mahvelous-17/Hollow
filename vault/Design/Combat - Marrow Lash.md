@@ -696,3 +696,77 @@ Aaron's ask: a block on F that looks like Carapace. Both forms have it, and only
 - **For the HUD:** `Hud.setGuard(share, shown, broken)`; live values through `Block.guardOf` and `Block.isBroken`.
 
 Checked in Studio with one player against a scripted attacker: both chains, Skewer and Undertow pulls, a hit from behind, guard break and refill, F held through growth, attacks and rolls, and death. Not checked: a second real player, touch, a real gamepad, and leaving the window with F held.
+
+### Marrow v2: sculpted model with textures (Dec 23)
+
+Aaron's ask: a better Blender model for the normal kagune, with texture on every part.
+
+![[kagune_marrow_kit_day.jpg]]
+![[kagune_marrow_kit_front.jpg]]
+![[kagune_marrow_kit_growth.jpg]]
+![[kagune_marrow_kit_strikes.jpg]]
+![[kagune_marrow_kit_block.jpg]]
+![[kagune_marrow_kit_night.jpg]]
+
+Before, each tendril was about 90 plain ellipsoids with no texture. Now it is six textured meshes: a root, three braided cords, a neck and hook in one piece, and the torn wound on the back.
+
+- **Build:** `python blender/marrow_kit.py <outdir>` (needs bpy, numpy, scipy, Pillow). Each part is sculpted at 0.5 to 1 million vertices and baked down to a light mesh. `marrow_preview.py` poses the result the way the game does. The looks are in `marrow_surface.py`.
+- **Cost:** 11,410 triangles per tendril (root 2178, cord 1260 x3, hook 2860, wound 2592). Maps are 1024 px, the wound 512.
+- **Textures:** colour, normal, roughness and glow on every part, and metalness on the hook. The glow map is the light in the clefts: faint by day, stronger at night, brightest while it grows. The hook is raw and glowing when new, black when hard, and keeps a faint ember at night.
+- **Motion:** `MarrowKit.luau` puts the bones of each mesh on the same curve as before, so strikes, growth and block kept their timing and paths. The cords no longer spin on the spot, because they now come out of a solid root. They wring against each other instead, harder during a strike.
+- **Pulse:** Roblox bones cannot scale. The root has two bones at each station, and pulling them apart widens it there.
+- **Fallback:** without the templates in `ReplicatedStorage.Hollow.Combat.MarrowKit`, the old ellipsoid tendrils appear and the console says so.
+- **To change a texture:** set every map on a new SurfaceAppearance, then parent it to the template, one part every 28 s. Studio limits texture pack uploads and only warns in the console.
+
+Checked in Studio with one player: idle, growth, Q pressed again halfway through growth, M1, E, block, switching form with G, day and night. No script errors, about 60 fps. Not checked: a second player's view, phones, and several Marrow players at once.
+
+| Part | model | color | normal | rough | glow | metal |
+|---|---|---|---|---|---|---|
+| Root | 100803360353237 | 125176919098740 | 77443918293244 | 111173195237665 | 124552918937175 | |
+| Strand | 124972440453038 | 116522992490322 | 114271065919014 | 99064014808680 | 133319426955606 | |
+| Hook | 75120956681451 | 84585273059005 | 106262807150329 | 126402005345435 | 74072415245851 | 93928443963513 |
+| Wound | 117107651148394 | 81579698344674 | 87804878897620 | 104387583129662 | 91604358439302 | |
+
+The Wound template needs a `Center` attribute, the middle of the mesh in the part's axes: (-0.0485, 0.1, -0.2245).
+
+### Marrow v3: four arms (Dec 25)
+
+Aaron asked for a four-armed default kagune, with every part detailed and textured. It is Hollow's own design, not a copy of an anime kagune: braided cords, bone spurs, and two kinds of tip.
+
+![[kagune_marrow4_day.jpg]]
+![[kagune_marrow4_close.jpg]]
+![[kagune_marrow4_claws.jpg]]
+![[kagune_marrow4_front.jpg]]
+
+- **Upper pair:** leaves the shoulder blades, rises, ends in a barbed **hook**. **Lower pair:** leaves the small of the back, arches out past the hips, ends in a **fork** of two parting claws.
+- **Detail is shape, not paint.** The muscle bundles, the grooves between them, the spurs, the horn's channels and barbs are in the game mesh. Vertex columns run along the bundles and wind with them (`columns`, `winding` in `blender/marrow_kit.py`), so grooves stay clean at few triangles. The baked maps add the fibres, veins, tendon and wear on top.
+- Two rows of spurs on the root, because the mesh is not mirrored: one row faces the camera on the right arms, the other on the left arms.
+
+| Part | Triangles | Model | Colour | Normal | Rough | Glow | Metal |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Root | 4512 | 115839834184176 | 87765530795675 | 131750774034976 | 118398025392942 | 119551665020248 | |
+| Strand (x3) | 2320 | 119946164193264 | 99221121220031 | 71341029359663 | 73827283954609 | 102575902289474 | |
+| Hook | 4720 | 120711402510778 | 101329062766046 | 125831352136094 | 106459297952322 | 71400095684073 | 98555577286044 |
+| Fork | 4848 | 115772539780490 | 120443144462544 | 120465503535275 | 80621432907771 | 110950269482199 | 105778021544456 |
+
+About 75k triangles for one player with all four arms and wounds (the two-armed one was about 23k). The wound is unchanged.
+
+**Code** (`Tendrils.luau`): everything that differs between the arms is one row in `ARMS`: where it leaves the back, when it tears out, its curve, its place in the block.
+
+- **Growth:** the arms tear out one after another (0.24 to 0.5 s) and are done within `DRAW_TIME`.
+- **Attacks:** `MarrowLash` paths are still written for the upper pair. The lower arm of the same side follows 0.045 s later on a lower, wider line (`lowPath`). Damage, timing and hitboxes did not change.
+- **Block:** the two arms of a side run in parallel, one above the other, so the cage now covers head to feet.
+- `Tendrils.tip(model, "R" | "L")` still means the upper hooks, so the hit effects did not change.
+
+![[kagune_marrow4_growth.jpg]]
+![[kagune_marrow4_strikes.jpg]]
+![[kagune_marrow4_block.jpg]]
+![[kagune_marrow4_night.jpg]]
+
+**Going back to two arms:** `ServerStorage.MarrowKit_two_arm_backup` in the place holds the old parts and the three old scripts. In git, revert the commit that added this section.
+
+**Checked** in Studio with one player: growth, M1 chain (all four hits, 38 damage), Skewer, block, dash, switching to Myriad and Lantern Moth, day and night. No script errors, 60 fps (median 16.7 ms, p99 18.6 ms, idle). Not checked: phones, several Marrow players at once.
+
+#### Calmer idle (Dec 24)
+
+Aaron asked for subtler movement. Standing still, the hooks now drift about 1 stud instead of 3.5 and move at about a sixth of the speed. While walking they trail and wobble roughly 40% less. Strikes, growth and block are unchanged. To tune it: `IDLE_SWAY`, `IDLE_WRITHE` and `IDLE_PACE` near the top of `Tendrils.luau`.
