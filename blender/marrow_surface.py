@@ -21,6 +21,7 @@ CLOT = np.array((0.026, 0.0012, 0.0024))
 VEIN = np.array((0.050, 0.0020, 0.0120))
 JET = np.array((0.0075, 0.0050, 0.0075))    # hard hook
 HORN = np.array((0.050, 0.0260, 0.0230))    # hook near the flesh
+IVORY = np.array((0.400, 0.2900, 0.2050))   # bone spurs
 EDGE = np.array((0.420, 0.3400, 0.3000))    # worn cutting edge
 
 
@@ -49,10 +50,11 @@ def veins(q, freq, seed, width=0.045):
     return np.clip(1 - n / width, 0, 1) ** 0.7 * keep
 
 
-def meat(a, y, r, count, twist, seed, tendon, shade, scale=1.0, wander=0.16):
-    """Shared flesh. tendon: 0..1 where muscle turns into sinew. shade: 0..1
+def meat(a, y, r, count, twist, seed, tendon, shade, scale=1.0, wander=0.16, groove=0.0):
+    """Shared flesh. groove: 0..1 in the big grooves the builder cut between bundles. tendon: 0..1 where muscle turns into sinew. shade: 0..1
     darkening from neighbours the bake cannot see. scale: size of the relief."""
     prof, cleft, rnd, fine, q = bundles(a, y, r, count, twist, seed, wander)
+    deep = sstep(0.35, 0.95, groove)
     big = noise(q, 1.3, seed + 8, 3)
     mid = noise(q, 5, seed + 9, 3)
     micro = noise(q, 24, seed + 10, 2)
@@ -78,6 +80,8 @@ def meat(a, y, r, count, twist, seed, tendon, shade, scale=1.0, wander=0.16):
     col = mix(col, VEIN, 0.85 * sstep(0.15, 0.7, ves))
     col = mix(col, CLOT, 0.8 * clot)
     col = mix(col, DEEP, 0.55 * crease)
+    col = mix(col, DEEP, 0.70 * deep * (1 - 0.6 * web))
+    cleft = np.clip(0.55 * cleft + deep, 0, 1)
     glow = np.clip(cleft * (1 - web) * (1 - tendon) * (1 - 0.6 * clot) * 0.8 + 0.12 * prof * (1 - clot) * (1 - tendon), 0, 1)
     col = col * (1 - 0.72 * shade)[:, None]
     rough = 0.26 + 0.09 * mid + 0.05 * micro - 0.08 * fascia + 0.13 * tendon + 0.28 * clot + 0.10 * cleft + 0.05 * (1 - fine)
@@ -98,8 +102,20 @@ def look_root(p, ob):
     tendon = np.maximum(0.55 * (1 - sstep(0.05, 0.22, s + ragged)), 0.9 * sstep(0.83, 0.95, s + ragged))
     groove = 1 - sstep(0.0, 0.55, lobe)          # between the three heads
     shade = np.clip(0.75 * (1 - sstep(0.0, 0.16, s)) + 0.6 * groove * sstep(0.2, 0.6, s), 0, 1)
-    h, col, rough, glow, m = meat(a, y, 0.5, 21, -1.15, 101, tendon, shade, scale=0.85, wander=0.42)
+    h, col, rough, glow, m = meat(a, y, 0.5, 27, 0, 101, tendon, shade, scale=0.62, wander=0.20, groove=attr(ob, "groove"))
     glow = np.maximum(glow, 0.55 * groove * sstep(0.25, 0.7, s) * (1 - tendon))
+    # bone spurs: torn flesh round the foot, stained old bone, worn pale at the point
+    up = attr(ob, "spur")
+    pn = noise(p, 9, 111, 3)
+    pit = noise(p, (34, 34, 9), 112, 2)
+    bone = sstep(0.30, 0.38, up + 0.07 * pn)
+    torn = np.exp(-((up + 0.07 * pn - 0.24) / 0.09) ** 2) * (up > 0.01)
+    bcol = mix(HORN * 1.5, IVORY, sstep(0.40, 0.90, up + 0.10 * pn))
+    bcol = mix(bcol, HORN * 0.6, 0.55 * sstep(0.15, 0.7, pit))
+    bcol = mix(bcol, CLOT * 2, 0.75 * sstep(0.05, 0.55, noise(p, 5, 113, 3)) * (1 - sstep(0.6, 0.95, up)))
+    col = mix(mix(col, FRESH * 0.8, 0.6 * torn), bcol, bone)
+    h = mix(h + 0.022 * torn, 0.010 + 0.007 * pn - 0.006 * sstep(0.2, 0.7, pit), bone)
+    rough, glow = mix(rough, 0.42 + 0.12 * pit + 0.05 * pn, bone), glow * (1 - bone)
     # inside of the sheath: dark and wet
     col = mix(col, DEEP, 0.9 * inner)
     h, rough, glow = h * (1 - 0.7 * inner), mix(rough, 0.2, inner), glow * (1 - inner) + 0.25 * inner
@@ -117,8 +133,8 @@ def look_strand(p, ob):
         tendon = np.maximum(tendon, 0.8 * (1 - sstep(w, w + 0.05, np.abs(t - c))))
     tendon = np.maximum(tendon, sstep(0.88, 0.97, t))
     # +X looks away from the braid's axis: the far side sits in its neighbours' shadow
-    shade = sstep(0.15, 1.0, -np.cos(a))
-    h, col, rough, glow, _ = meat(a, y, 0.24, 7, 1.1, 131, tendon, shade, scale=0.55)
+    shade = sstep(0.15, 1.0, -attr(ob, "ta"))
+    h, col, rough, glow, _ = meat(a, y, 0.24, 12, 0, 131, tendon, shade, scale=0.45, groove=attr(ob, "groove"))
     glow = np.maximum(glow, 0.45 * shade * (1 - tendon))
     return centred(h), finish(col, rough, np.zeros(len(p)), glow)
 
@@ -132,12 +148,13 @@ def look_hook(p, ob):
     # black tongues of horn grip the flesh: seven, of uneven length
     ton = 0.5 + 0.5 * np.cos(7 * a + 0.8 * rag + 1.0)
     reach = 0.13 - 0.30 * ton ** 1.5 * (0.75 + 0.25 * np.cos(2 * a + 1)) + 0.02 * rag
-    horn = sstep(-0.006, 0.010, bl - reach)
-    lip = np.exp(-((bl - reach - 0.008) / 0.012) ** 2)
+    solid = attr(ob, "solid")                     # the fork's claws are horn all the way
+    horn = np.maximum(sstep(-0.006, 0.010, bl - reach), solid)
+    lip = np.exp(-((bl - reach - 0.008) / 0.012) ** 2) * (1 - solid)
     under = np.exp(-np.clip(reach - bl, 0, 1) / 0.02) * (1 - horn)   # flesh swollen against the horn
 
     tendon = np.clip(0.75 * (1 - sstep(-0.42, -0.30, bl + 0.05 * rag)) + 0.35 * sstep(-0.16, -0.02, bl), 0, 1)
-    fh, fcol, frough, fglow, _ = meat(a, y, 0.32, 10, 0.9, 161, tendon, 0.45 * under, scale=0.8)
+    fh, fcol, frough, fglow, _ = meat(a, y, 0.32, 18, 0, 161, tendon, 0.45 * under, scale=0.6, groove=attr(ob, "groove"))
     fh = fh + 0.020 * under
 
     u = np.clip(bl, 0, 1)
@@ -158,7 +175,7 @@ def look_hook(p, ob):
     def groove(c, w, u0, u1):
         x = np.abs(d_in - c) / w
         return np.clip(1 - x * x, 0, 1) ** 0.7 * sstep(u0, u0 + 0.08, u) * (1 - sstep(u1 - 0.14, u1, u))
-    gr = np.maximum(groove(0.30, 0.055, 0.16, 0.86), 0.8 * groove(0.52, 0.05, 0.12, 0.52))
+    gr = np.maximum(groove(0.30, 0.085, 0.16, 0.86), 0.8 * groove(0.60, 0.075, 0.12, 0.52))
     pore = np.clip(1 - cells(p, 5200, 177, ((-0.8, -0.5, 0.8), (0.8, 0.5, 5.2)))[0] / 0.013, 0, 1) * sstep(0.0, 0.5, mid) * (1 - sstep(0.25, 0.5, u))
     rng = np.random.default_rng(178)
     segs = []
@@ -172,7 +189,7 @@ def look_hook(p, ob):
     edge_out = np.exp(-((1 - d_in) / 0.010) ** 2) * m * 0.55
     nick = sstep(0.50, 0.68, chip_n) * sstep(0.2, 0.6, np.maximum(edge_in, bevel * m)) * (1 - sstep(0.8, 0.95, u))
     thin = np.clip(1.15 - u, 0.12, 1)
-    hh = thin * (0.030 * lip - 0.016 * ring - 0.024 * gr - 0.009 * pore + 0.0012 * grain + 0.004 * mid + 0.004 * shoulder * m - 0.014 * nick + gh) + 0.018
+    hh = thin * (0.030 * lip - 0.016 * ring - 0.010 * gr - 0.009 * pore + 0.0012 * grain + 0.004 * mid + 0.004 * shoulder * m - 0.014 * nick + gh) + 0.018
     hcol = mix(JET * 0.8, JET * 2.0, sstep(-0.7, 0.8, big + 0.3 * grain))
     hcol = mix(hcol, HORN, 0.85 * (1 - sstep(0.02, 0.36, u + 0.10 * big)) * sstep(-0.5, 0.5, grain + 0.3))
     hcol = mix(hcol, MEAT * 0.35, 0.55 * (1 - sstep(0.0, 0.16, bl - reach)))

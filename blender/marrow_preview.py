@@ -2,7 +2,8 @@
 # maps and poses their bones along a resting tendril with the same formulas as
 # Tendrils.luau (poseKit), so it also proves the skinning.
 #   python blender/marrow_preview.py <kit dir> <out png prefix> [view,view] [night] [small]
-# Views: all, root, braid, hook, wound
+# `fork` in the flags puts the lower arm's tip on instead of the hook.
+# Views: all, root, braid, hook, claws, wound
 import bpy, bmesh, math, os, sys
 import numpy as np
 from mathutils import Vector, Matrix
@@ -13,6 +14,7 @@ args = sys.argv[1:]
 SRC, OUTP = args[0], args[1]
 VIEWS = args[2].split(",") if len(args) > 2 else ["all", "root", "braid", "hook", "wound"]
 NIGHT, SMALL = "night" in args[3:], "small" in args[3:]
+TIP = "MarrowFork" if "fork" in args[3:] else "MarrowHook"
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
 
@@ -43,7 +45,7 @@ def material(name):
     nm = N.new("ShaderNodeNormalMap")
     L.new(tex("normal"), nm.inputs["Color"])
     L.new(nm.outputs["Normal"], b.inputs["Normal"])
-    if glow and name != "MarrowHook":
+    if glow and name not in ("MarrowHook", "MarrowFork"):
         b.inputs["Emission Color"].default_value = (1, 0.05, 0.03, 1)
         mu = N.new("ShaderNodeMath"); mu.operation = "MULTIPLY"
         mu.inputs[1].default_value = 0.5 if NIGHT else 0.05
@@ -97,7 +99,7 @@ def pose_strand(k):
     for i in range(kit.STRAND_STATIONS):
         q = i / (kit.STRAND_STATIONS - 1)
         p, t, n, b = frame(B0 + q * (B1 - B0))
-        off = 0.27 * math.sin(math.pi * min(max(q, 1e-6), 1 - 1e-6)) ** 0.65
+        off = 0.30 * math.sin(math.pi * min(max(q, 1e-6), 1 - 1e-6)) ** 0.65
         ang = (k / 3) * math.tau + q * TURNS * math.tau
         d = n * math.cos(ang) + b * math.sin(ang)
         pts.append((p + d * off, d))
@@ -155,7 +157,7 @@ def place(name, pose):
     if "custom_normal" in me2.attributes:
         me2.attributes.remove(me2.attributes["custom_normal"])
     me2.update()
-    if name == "MarrowHook":
+    if name in ("MarrowHook", "MarrowFork"):
         me2.set_sharp_from_angle(angle=math.radians(62))
     me2.materials.clear(); me2.materials.append(MATS.setdefault(name, None) or material(name))
     MATS[name] = me2.materials[0]
@@ -169,7 +171,7 @@ MATS = {}
 place("MarrowRoot", pose_root())
 for k in range(3):
     place("MarrowStrand", pose_strand(k))
-place("MarrowHook", pose_hook())
+place(TIP, pose_hook())
 if os.path.exists(os.path.join(SRC, "MarrowWound.glb")):
     bpy.ops.import_scene.gltf(filepath=os.path.join(SRC, "MarrowWound.glb"))
     w = bpy.context.selected_objects[0]
@@ -221,6 +223,7 @@ views = {
     "root": (P(0.15) + Vector((1.2, 4.6, 1.6)), P(0.2), 55, (1000, 800)),
     "braid": (P(0.55) + Vector((2.2, 4.6, 1.0)), P(0.55), 45, (1000, 800)),
     "hook": (P(1) + Vector((2.0, 6.6, 1.2)), P(1) + Vector((0.7, 0, 0.3)), 45, (1000, 800)),
+    "claws": (P(1) + Vector((-1.5, 3.0, 6.0)), P(1) + Vector((1.0, 0, 0.0)), 45, (1000, 800)),
     "wound": (Vector((0.9, 3.8, 1.6)), Vector((0.42, 0.3, -0.1)), 50, (1000, 800)),
 }
 for v in VIEWS:
