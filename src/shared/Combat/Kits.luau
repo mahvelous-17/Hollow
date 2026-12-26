@@ -11,6 +11,7 @@ local BellwetherMoves = require(script.Parent:WaitForChild("BellwetherMoves"))
 local LanternMoves = require(script.Parent:WaitForChild("LanternMoves"))
 local MarrowLash = require(script.Parent:WaitForChild("MarrowLash"))
 local MyriadMoves = require(script.Parent:WaitForChild("MyriadMoves"))
+local StormlineMoves = require(script.Parent:WaitForChild("StormlineMoves"))
 
 -- Rise and Drop: the air combo (MarrowLash.AIR_TIME)
 export type Kit = { name: string, chain: { string }, Rise: string, Drop: string, Skewer: string, Guard: string?, flies: boolean?, lash: string? }
@@ -25,8 +26,11 @@ Kits.Lantern = { name = "Lantern Moth", chain = LanternMoves.CHAIN, Rise = "Updr
 -- the chimera: two ram-headed arms and a biting serpent. Slow to start, heavy to take
 Kits.Bellwether = { name = "Bellwether", chain = BellwetherMoves.CHAIN, Rise = "Upheave", Drop = "Felling", Skewer = "Stampede", Guard = "Devour", lash = "Toll" } :: Kit
 
+-- blades on the arms and legs, and lightning in them. The fastest, up close
+Kits.Stormline = { name = "Stormline", chain = StormlineMoves.CHAIN, Rise = "Skyhook", Drop = "Groundstrike", Skewer = "Surge", Guard = "Tempest", lash = "Jolt" } :: Kit
+
 function Kits.find(moveId: string): MarrowLash.Move?
-	return MarrowLash.Moves[moveId] or MyriadMoves.Moves[moveId] or LanternMoves.Moves[moveId] or BellwetherMoves.Moves[moveId]
+	return MarrowLash.Moves[moveId] or MyriadMoves.Moves[moveId] or LanternMoves.Moves[moveId] or BellwetherMoves.Moves[moveId] or StormlineMoves.Moves[moveId]
 end
 
 --- The kit of a character, from the KaguneForm attribute the server sets. A fresh
@@ -37,7 +41,7 @@ function Kits.of(model: Model): Kit
 		local owner = Players:GetPlayerFromCharacter(model)
 		form = owner and owner:GetAttribute("KaguneForm")
 	end
-	return if form == "Myriad" then Kits.Myriad elseif form == "Lantern" then Kits.Lantern elseif form == "Bellwether" then Kits.Bellwether else Kits.Marrow
+	return if form == "Myriad" then Kits.Myriad elseif form == "Lantern" then Kits.Lantern elseif form == "Bellwether" then Kits.Bellwether elseif form == "Stormline" then Kits.Stormline else Kits.Marrow
 end
 
 function Kits.cooldown(move: MarrowLash.Move): number
