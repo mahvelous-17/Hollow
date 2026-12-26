@@ -170,6 +170,7 @@ local function spawnOne(at: CFrame)
 	local rival: Model? = nil
 	local nextString = 0 -- when it attacks next
 	local lashesLeft, nextLash = 0, 0
+	local airborne = false -- this string ends in an air combo: its fourth is the Rise
 	local skewerAt = 0
 	local guardUntil = 0
 	local side = 1
@@ -263,7 +264,7 @@ local function spawnOne(at: CFrame)
 		end
 		if lashesLeft > 0 then
 			if t >= nextLash then
-				if dist > REACH + 4 or not CombatService.performMove(model, "Lash", dir) then
+				if dist > REACH + 4 or not CombatService.performMove(model, if airborne and lashesLeft == 2 then "Rise" else "Lash", dir) then
 					rest(0) -- they got away
 				else
 					lashesLeft -= 1
@@ -278,7 +279,8 @@ local function spawnOne(at: CFrame)
 		end
 		if t >= nextString then
 			if dist <= REACH then
-				lashesLeft, nextLash = math.random(2, 4), t
+				airborne = math.random() < S.AirChance
+				lashesLeft, nextLash = if airborne then 5 else math.random(2, 4), t
 			elseif dist >= SKEWER_FROM and dist <= SKEWER_TO and t >= skewerAt and CombatService.performMove(model, "Skewer", dir) then
 				skewerAt = t + 9
 				rest(0.6)

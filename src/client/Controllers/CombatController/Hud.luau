@@ -26,6 +26,7 @@ local underline: ImageLabel
 local tiles: { [string]: Kit.Tile } = {}
 local pips: { Frame } = {}
 local switchKey: TextLabel
+local fly: { holder: Frame, key: TextLabel, label: TextLabel }
 local KEYS = {
 	Lash = { "M1", "R2" },
 	Skewer = { "E", "Y" },
@@ -33,6 +34,7 @@ local KEYS = {
 	Draw = { "1", "D-pad ↓" },
 	Block = { "F", "L1" },
 	Form = { "G", "D-pad ↑" },
+	Fly = { "T", "D-pad ←" },
 }
 local guard: { holder: Frame, bar: Kit.Bar, label: TextLabel }
 
@@ -49,6 +51,12 @@ function Hud.init()
 	Kit.row(switch, 6, { HorizontalAlignment = Enum.HorizontalAlignment.Right })
 	switchKey = Kit.key(KEYS.Form[1], { LayoutOrder = 1 }, switch)
 	Kit.text("Switch", { LayoutOrder = 2, Size = UDim2.fromOffset(0, 20), AutomaticSize = Enum.AutomaticSize.X, TextSize = Theme.Text.Small, FontFace = Theme.Font.Bold, TextStrokeTransparency = 0.5 }, switch)
+
+	local flyHint = Kit.box({ Name = "Fly", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -350, 0, 6), Size = UDim2.fromOffset(110, 20), Visible = false }, holder)
+	Kit.row(flyHint, 6, { HorizontalAlignment = Enum.HorizontalAlignment.Right })
+	local flyKey = Kit.key(KEYS.Fly[1], { LayoutOrder = 1 }, flyHint)
+	local flyLabel = Kit.text("Fly", { LayoutOrder = 2, Size = UDim2.fromOffset(0, 20), AutomaticSize = Enum.AutomaticSize.X, TextSize = Theme.Text.Small, FontFace = Theme.Font.Bold, TextStrokeTransparency = 0.5 }, flyHint)
+	fly = { holder = flyHint, key = flyKey, label = flyLabel }
 
 	local row = Kit.box({ Name = "Tiles", AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.new(1, 0, 0, 134) }, holder)
 	Kit.row(row, 12, { HorizontalAlignment = Enum.HorizontalAlignment.Right, VerticalAlignment = Enum.VerticalAlignment.Bottom })
@@ -82,6 +90,7 @@ function Hud.init()
 			tile.key.Text = KEYS[input][pad]
 		end
 		switchKey.Text = KEYS.Form[pad]
+		fly.key.Text = KEYS.Fly[pad]
 		holder.Visible = device ~= "Touch"
 	end)
 	State.menuChanged:Connect(function(open)
@@ -91,7 +100,8 @@ function Hud.init()
 end
 
 --- Name the tiles after the moves of a kagune form (shared Combat/Kits).
-function Hud.setKit(kit: { name: string, Skewer: string, Guard: string? })
+function Hud.setKit(kit: { name: string, Skewer: string, Guard: string?, flies: boolean? })
+	fly.holder.Visible = kit.flies == true
 	nameLabel.Text = string.upper(kit.name)
 	local titles: { [string]: string } = { Lash = if kit.Guard then "Rend" else "Lash", Skewer = kit.Skewer, Guard = kit.Guard or "" }
 	for input, title in titles do
@@ -105,6 +115,12 @@ function Hud.setKit(kit: { name: string, Skewer: string, Guard: string? })
 	underline.Size = UDim2.fromOffset(40, 16)
 	Kit.tween(underline, TweenInfo.new(0.45, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { Size = UDim2.fromOffset(230, 16) })
 	Hud.setDrawn(State.drawn)
+end
+
+--- In combat with another player the wings are grounded: the hint is dimmed.
+function Hud.setGrounded(on: boolean)
+	fly.key.BackgroundTransparency = if on then 0.6 else 0
+	fly.label.TextColor3 = if on then C.Mute else C.Paper
 end
 
 --- Whether the kagune is out. While it is away the moves do nothing, so they are dimmed.

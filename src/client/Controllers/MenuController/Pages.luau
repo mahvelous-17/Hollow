@@ -146,7 +146,7 @@ type MoveInfo = { icon: string, name: string, keys: { string }, text: string, mo
 local FORMS: { { form: string, text: string, moves: { MoveInfo } } } = {
 	{
 		form = "Marrow",
-		text = "Two tendrils of bone and sinew. Fast, close and simple.",
+		text = "Four arms of bone and sinew. The fastest combos, and Skewer pulls runners back.",
 		moves = {
 			{ icon = "Lash", name = "Lash", keys = { "M1", "R2" }, text = "Four hits. The last one slams down and launches." },
 			{ icon = "Skewer", name = "Skewer", keys = { "E", "Y" }, text = "Thrusts straight ahead and drags the target to you.", move = "Skewer" },
@@ -154,17 +154,27 @@ local FORMS: { { form: string, text: string, moves: { MoveInfo } } } = {
 	},
 	{
 		form = "Myriad",
-		text = "Three armoured tails that strike one after another.",
+		text = "Three armoured tails. Long reach, and Carapace turns a hit against its attacker.",
 		moves = {
 			{ icon = "Rend", name = "Rend", keys = { "M1", "R2" }, text = "Four hits. The last one drills through with all three tails." },
 			{ icon = "Burrow", name = "Burrow", keys = { "E", "Y" }, text = "The tails dive and close like a jaw under the nearest target.", move = "Burrow" },
 			{ icon = "Carapace", name = "Carapace", keys = { "R", "L2" }, text = "Wrap yourself up. A hit bursts the shell on everyone near.", move = "Carapace" },
 		},
 	},
+	{
+		form = "Lantern",
+		text = "Burning moth wings. Wide attacks that hit all round, and a dive to close in. T to fly outside fights.",
+		moves = {
+			{ icon = "Lash", name = "Lash", keys = { "M1", "R2" }, text = "Wing cut, spin, a storm of burning scales, then both wings clap shut and launch." },
+			{ icon = "Nightdive", name = "Nightdive", keys = { "E", "Y" }, text = "A low dive to a target up to 18 studs away. The wings shut on it like scissors.", move = "Nightdive" },
+		},
+	},
 }
 
 function Pages.build.Kagune(page: Frame)
 	local TAB, ROW = 50, 118
+	local GAP = 20
+	local TAB_W = math.floor((W - GAP * (#FORMS - 1)) / #FORMS)
 	local sheets: { Frame } = {}
 	local tabs: { { sweep: ImageLabel, used: TextLabel, label: TextLabel } } = {}
 	local keyLabels: { { label: TextLabel, keys: { string } } } = {}
@@ -178,10 +188,10 @@ function Pages.build.Kagune(page: Frame)
 		end
 	end
 	for i, info in FORMS do
-		local button = Kit.make("TextButton", { Name = info.form, Position = UDim2.fromOffset((i - 1) * (HALF + 32), 0), Size = UDim2.fromOffset(HALF, TAB), BackgroundTransparency = 1, Text = "" }, page)
+		local button = Kit.make("TextButton", { Name = info.form, Position = UDim2.fromOffset((i - 1) * (TAB_W + GAP), 0), Size = UDim2.fromOffset(TAB_W, TAB), BackgroundTransparency = 1, Text = "" }, page)
 		local sweep = Art.sprite("Bar", { Size = UDim2.fromScale(1, 1) }, button)
-		local label = Kit.title((Kits :: any)[info.form].name, 21, { Position = UDim2.fromOffset(18, 0), Size = UDim2.fromOffset(HALF - 36, TAB), ZIndex = 2 }, button)
-		tabs[i] = { sweep = sweep, label = label, used = Kit.key("In use", { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -22, 0.5, 0), ZIndex = 3 }, button) }
+		local label = Kit.title((Kits :: any)[info.form].name, 21, { Position = UDim2.fromOffset(18, 0), Size = UDim2.fromOffset(TAB_W - 36, TAB), ZIndex = 2 }, button)
+		tabs[i] = { sweep = sweep, label = label, used = Kit.key("In use", { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -14, 1, -2), ZIndex = 3 }, button) }
 
 		local sheet = Kit.box({ Name = info.form .. "Moves", Position = UDim2.fromOffset(0, TAB + 16), Size = UDim2.fromOffset(W, 34 + #info.moves * ROW) }, page)
 		sheets[i] = sheet
@@ -236,16 +246,23 @@ local CONTROLS = {
 	{ "Draw or put away the kagune", "1", "D-pad ↓" },
 	{ "Switch kagune", "G", "D-pad ↑" },
 	{ "Combo (tap or hold)", "M1", "R2" },
+	{ "Air combo (hold during a combo)", "Space", "A" },
 	{ "First ability", "E", "Y" },
 	{ "Second ability", "R", "L2" },
 	{ "Block (hold)", "F", "L1" },
 	{ "Parry (tap just before a hit)", "F", "L1" },
+	{ "Punish (dash through a hit)", "Q", "B" },
+	{ "Break out of a combo (after enough hits)", "Q", "B" },
 	{ "Shiftlock", "Left Ctrl", "R3" },
 	{ "Move" },
 	{ "Dash", "Q", "B" },
 	{ "Sprint (hold)", "Shift", "L3" },
 	{ "Roll (tap)", "Shift", "" },
 	{ "Jump", "Space", "A" },
+	{ "Lantern Moth: fly, again to glide down", "T", "D-pad ←" },
+	{ "Flying: up", "Space", "A" },
+	{ "Flying: down (or look down)", "C", "Look down" },
+	{ "Flying: fast", "Shift", "L3" },
 	{ "Turn the camera", "Hold M2", "Right stick" },
 	{ "Free the mouse in shiftlock", "Left Alt", "" },
 	{ "Menu", "M", "D-pad →" },

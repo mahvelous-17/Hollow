@@ -2,7 +2,7 @@
 --[[
 	Who beat whom. CombatService deals the damage; this service keeps the score between players:
 	  - spawn safety and who is out of PvP because of the story (shared Combat/PvP)
-	  - who is in a fight (InFightUntil). Leaving the game in a fight counts as a loss
+	  - who is in combat (InFightUntil, read with PvP.inCombat). Leaving the game in a fight counts as a loss
 	  - Kills and Deaths (PlayerState), Streak, and the kill feed: PvP.Feed to every client
 	      (killer name, victim name, killer UserId, victim UserId, streak, left)
 
@@ -30,9 +30,11 @@ local function now(): number
 	return workspace:GetServerTimeNow()
 end
 
-local function inFight(player: Player): boolean
-	local t = player:GetAttribute("InFightUntil")
-	return type(t) == "number" and t > now()
+--- One real player attacked another: both are in combat for FIGHT_TIME from now.
+local function fight(a: Player, v: Player)
+	local til = now() + PvP.FIGHT_TIME
+	a:SetAttribute("InFightUntil", til)
+	v:SetAttribute("InFightUntil", til)
 end
 
 local function lost(victim: Player, left: boolean)
@@ -85,10 +87,14 @@ function PvPService.init()
 	CombatService.onHit(function(info)
 		local a, v = info.attackerPlayer, info.victimPlayer
 		if a and v and a ~= v then
-			local t = now()
-			lastHit[v] = { by = a, at = t }
-			a:SetAttribute("InFightUntil", t + PvP.FIGHT_TIME)
-			v:SetAttribute("InFightUntil", t + PvP.FIGHT_TIME)
+			lastHit[v] = { by = a, at = now() }
+			fight(a, v)
+		end
+	end)
+	CombatService.onParry(function(attacker, victim)
+		local a, v = Players:GetPlayerFromCharacter(attacker), Players:GetPlayerFromCharacter(victim)
+		if a and v and a ~= v then
+			fight(a, v)
 		end
 	end)
 end
@@ -103,7 +109,7 @@ function PvPService.start()
 		task.spawn(added, player)
 	end
 	Players.PlayerRemoving:Connect(function(player)
-		if inFight(player) and not closing then
+		if PvP.inCombat(player) and not closing then
 			lost(player, true)
 		end
 		lastHit[player] = nil

@@ -4,13 +4,15 @@
 
 	Inputs (ContextActionService, "Hollow_" names):
 	  Hollow_CombatLash    M1 / R2 / touch   tap or hold for the 4-hit chain
-	  Hollow_CombatSkewer  E  / Y  / touch   thrust + drag, 6 s cooldown
+	                       with jump held on the 4th: the air combo, a rise and then a slam
+	  Hollow_CombatSkewer  E  / Y  / touch   the form's E: Skewer, Burrow or Nightdive
 	  Hollow_CombatGuard   R  / L2 / touch   Myriad only: armoured guard, 10 s cooldown
 	  Hollow_KaguneDraw    1  / D-pad down / touch   pull the kagune out, again to put it away
 	  Hollow_KaguneBlock   F  / L1 / touch   hold: the kagune closes round the body (Combat/Block)
 	                                         pressed just before a hit lands: a parry
 The dash (Q) and roll are in CharacterController. A dash cuts an attack short from its
-cancel point, and an attack cuts a dash short once it is no longer untouchable.
+cancel point, and an attack cuts a dash short once it is no longer untouchable. Pressed
+in the middle of someone's combo it breaks out, if the meter is full (PvP.BREAKOUT_HITS).
 	What each input does depends on the kagune form (shared Combat/Kits). Only Draw
 	brings the kagune out: while it is away the attacks do nothing at all, and they
 	wait until it has finished growing (Kits.readyIn).
@@ -20,10 +22,11 @@ cancel point, and an attack cuts a dash short once it is no longer untouchable.
 	pressed. The server re-runs the hit from its own state and is the only one
 	that deals damage; a Combat.Reject rolls back the local combo state.
 
-	Feel: 0.25 s input buffer, soft aim assist toward the nearest target in a
-	55 degree cone, a short step-in lunge on each lash, hitstop on both bodies,
-	camera shake + FOV kick scaled by move weight, white-to-crimson hit flash,
-	damage numbers and a target health bar.
+	Feel: a press up to 0.4 s early is kept, soft aim assist toward the nearest target in
+	a 55 degree cone, a glide into each hit that stops short of the target
+	(CharacterController.strike), a short hitstop that the swing wins back, a view that
+	leans with light hits and shakes on heavy ones, hit flash, damage numbers and a
+	target health bar.
 ]]
 
 local CollectionService = game:GetService("CollectionService")
@@ -42,12 +45,14 @@ local Kits = require(Shared:WaitForChild("Kits"))
 local MarrowLash = require(Shared:WaitForChild("MarrowLash"))
 local Poses = require(Shared:WaitForChild("Poses"))
 local PvP = require(Shared:WaitForChild("PvP"))
+local Push = require(Shared:WaitForChild("Push"))
 
 local Fx = require(script:WaitForChild("Fx"))
 local Hud = require(script:WaitForChild("Hud"))
 local ShiftlockIcon = require(script.Parent:WaitForChild("ShiftlockIcon"))
 local Tendrils = require(script:WaitForChild("Tendrils"))
 local Myriad = require(script:WaitForChild("Myriad"))
+local LanternWings = require(script:WaitForChild("LanternWings"))
 local MyriadAudio = require(script:WaitForChild("MyriadAudio"))
 
 local CombatController = {}
@@ -63,12 +68,15 @@ local FormRemote: RemoteEvent
 local EruptRemote: RemoteEvent
 local DrawRemote: RemoteEvent
 local BlockRemote: RemoteEvent
+local BreakoutRemote: RemoteEvent
 
 -- local timeline (os.clock)
 local cancelAt = 0
 local comboIdx = 0
 local lastLashCancel = -math.huge
 local finisherLock = 0
+local airUntil = 0 -- our Rise has landed: the next lash is the Drop, until then
+local rising = false -- a Rise is out and has not landed yet
 local readyAt: { [string]: number } = {} -- by move id
 local buffered: { kind: string, at: number }? = nil
 local lashHeld = false
@@ -83,7 +91,6 @@ local blockWanted = false
 local blockSentAt = 0
 local blockRetryAt = 0
 local BLOCK_RESEND = 0.4 -- the server's answer should have arrived by now
-local moveEndAt = 0 -- our own attack is over
 local blockShown: { [Model]: boolean } = setmetatable({}, { __mode = "k" }) :: any
 local rotateToken = 0
 local movement: any = nil -- foundation CharacterController, if present
@@ -97,22 +104,30 @@ local function notePredicted(victim: Model)
 	predictedHits[victim] = { n = if p and t - p.at < 1 then p.n + 1 else 1, at = t }
 end
 
---- Which kagune renderer a character uses: the segmented Myriad form or the
---- default Marrow tendrils (character attribute KaguneForm, set by the server).
-local function isMyriad(model: Model): boolean
+--- Which kagune a character wears: "Marrow" (the default), "Myriad" or "Lantern"
+--- (character attribute KaguneForm, set by the server).
+local function formOf(model: Model): string
 	local form = model:GetAttribute("KaguneForm")
 	if form == nil then
 		-- a fresh character after respawn: the player keeps the chosen form
 		local owner = Players:GetPlayerFromCharacter(model)
 		form = owner and owner:GetAttribute("KaguneForm")
 	end
-	return form == "Myriad"
+	return if form == "Myriad" or form == "Lantern" then form else "Marrow"
 end
+local function isMyriad(model: Model): boolean
+	return formOf(model) == "Myriad"
+end
+local function isMarrow(model: Model): boolean
+	return formOf(model) == "Marrow"
+end
+local RENDERERS: { [string]: any } = { Marrow = Tendrils, Myriad = Myriad, Lantern = LanternWings }
 local function kagune(model: Model): any
-	return if isMyriad(model) then Myriad else Tendrils
+	return RENDERERS[formOf(model)]
 end
 
 local AIM_RADIUS = 15
+local DIVE_RADIUS = 23 -- for moves that travel (Nightdive)
 local AIM_CONE = math.cos(math.rad(55))
 
 -- --------------------------------------------------------------- helpers
@@ -138,7 +153,9 @@ end
 --- that is where the camera looks; with a free camera, where the player is heading. Standing
 --- still with a free camera, any target close by will do, the ones in front first.
 --- `all` looks for a target all round the body instead (blocking) and returns nil without one.
-local function computeAim(char: Model, root: BasePart, all: boolean?): Vector3?
+--- Also returns the root of the target it chose.
+local function computeAim(char: Model, root: BasePart, all: boolean?, reach: number?): (Vector3?, BasePart?)
+	local radius = reach or AIM_RADIUS
 	local cam = Workspace.CurrentCamera
 	local hum = char:FindFirstChildOfClass("Humanoid")
 	local toward = root.CFrame.LookVector
@@ -155,9 +172,10 @@ local function computeAim(char: Model, root: BasePart, all: boolean?): Vector3?
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	params.FilterDescendantsInstances = { char, fxFolder }
 	local best: Vector3? = nil
+	local target: BasePart? = nil
 	local bestScore = -math.huge
 	local seen: { [Model]: boolean } = {}
-	for _, p in Workspace:GetPartBoundsInRadius(root.Position, AIM_RADIUS, params) do
+	for _, p in Workspace:GetPartBoundsInRadius(root.Position, radius, params) do
 		local m = p:FindFirstAncestorOfClass("Model")
 		if m and not seen[m] then
 			seen[m] = true
@@ -168,38 +186,17 @@ local function computeAim(char: Model, root: BasePart, all: boolean?): Vector3?
 				local dir = flat(d)
 				local dot = dir:Dot(aim)
 				if wide or dot >= AIM_CONE then
-					local score = (if all then 0 elseif wide then dot * 0.5 else dot * 2) - d.Magnitude / AIM_RADIUS
+					local score = (if all then 0 elseif wide then dot * 0.5 else dot * 2) - d.Magnitude / radius
 					if score > bestScore then
 						bestScore = score
 						best = dir
+						target = r
 					end
 				end
 			end
 		end
 	end
-	return best or (if all then nil else aim)
-end
-
-local function pushBody(root: BasePart, velocity: Vector3, duration: number, horizontalOnly: boolean)
-	local att = root:FindFirstChild("RootAttachment") :: Attachment?
-	if not att then
-		return
-	end
-	local lv = Instance.new("LinearVelocity")
-	lv.Name = "CombatPush"
-	lv.Attachment0 = att
-	lv.RelativeTo = Enum.ActuatorRelativeTo.World
-	lv.VectorVelocity = velocity
-	if horizontalOnly then
-		lv.ForceLimitMode = Enum.ForceLimitMode.PerAxis
-		lv.MaxAxesForce = Vector3.new(1, 0, 1) * root.AssemblyMass * 3000
-	else
-		lv.MaxForce = root.AssemblyMass * 3000
-	end
-	lv.Parent = root
-	task.delay(duration, function()
-		lv:Destroy()
-	end)
+	return best or (if all then nil else aim), target
 end
 
 local function faceAim(hum: Humanoid, root: BasePart, aim: Vector3, holdFor: number)
@@ -219,6 +216,11 @@ local function faceAim(hum: Humanoid, root: BasePart, aim: Vector3, holdFor: num
 end
 
 -- Load inside the deferred visual task so combat never waits for the renderer.
+local USE_MARROW_SOUND_MIX = true
+local function mixedMarrow(moveId: string, attacker: Model): boolean
+	return USE_MARROW_SOUND_MIX and (moveId == "Lash4" or moveId == "Skewer") and isMarrow(attacker)
+end
+
 local USE_SKEWER_VFX = true
 local USE_SEVERANCE = true -- false restores the original MarrowFourth rupture
 local function marrowFourth(layer: string, ...: any)
@@ -239,12 +241,48 @@ local function stopMove(model: Model)
 end
 
 local function victimReact(victim: Model, move: MarrowLash.Move, crimson: boolean)
-	local name = if move.heavy then "Knockdown" elseif math.random() < 0.5 then "Flinch" else "FlinchL"
+	local name = if move.launch then "Launched" elseif move.heavy then "Knockdown" elseif math.random() < 0.5 then "Flinch" else "FlinchL"
 	Poses.play(victim, name)
 	Poses.freeze(victim, move.hitstop)
 	if not crimson then Fx.hitFlash(victim, move.heavy) end
 end
 
+--- The target of a Drop meets the road.
+local function crash(victim: Model, vroot: BasePart)
+	local chars: { Instance } = { victim, fxFolder }
+	for _, p in Players:GetPlayers() do
+		if p.Character then
+			table.insert(chars, p.Character)
+		end
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = chars
+	params.RespectCanCollide = true
+	local ground = Workspace:Raycast(vroot.Position, Vector3.new(0, -40, 0), params)
+	if not ground then
+		return
+	end
+	task.delay(math.max(ground.Distance - 3, 0) / Push.SLAM_SPEED, function()
+		Fx.slam(ground.Position)
+		Fx.sound("slam", ground.Position)
+		local cam = Workspace.CurrentCamera
+		if cam and (cam.CFrame.Position - ground.Position).Magnitude < 60 then
+			Fx.shake(0.5, 0.3)
+		end
+	end)
+end
+
+--- Our Rise has a target: go up with it.
+local function riseWith(root: BasePart, move: MarrowLash.Move)
+	if rising then
+		rising = false
+		airUntil = os.clock() + MarrowLash.AIR_TIME
+		Push.hover(root, move.launch :: number, MarrowLash.AIR_TIME)
+	end
+end
+
+local leanSide = 1
 local function impactAt(attacker: Model, victim: Model, move: MarrowLash.Move, aim: Vector3, mine: boolean, guarded: boolean?)
 	local vroot = victim:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if not vroot then
@@ -267,8 +305,16 @@ local function impactAt(attacker: Model, victim: Model, move: MarrowLash.Move, a
 		end
 		return
 	end
-	local skewerVfx = USE_SKEWER_VFX and move.id == "Skewer" and not isMyriad(attacker)
-	local crimson = skewerVfx or (move.id == "Lash4" and not isMyriad(attacker))
+	if move.launch then
+		Fx.airRing(pos - Vector3.new(0, 2, 0), Vector3.yAxis, 1.5, 6, 7, 0.3)
+		if mine and from then
+			riseWith(from, move)
+		end
+	elseif move.slam then
+		crash(victim, vroot)
+	end
+	local skewerVfx = USE_SKEWER_VFX and move.id == "Skewer" and isMarrow(attacker)
+	local crimson = skewerVfx or (move.id == "Lash4" and isMarrow(attacker))
 	if not crimson then Fx.impact(pos, aim, move.heavy) end
 	if not MyriadAudio.hit(move.id, pos) then
 		Fx.sound(move.sound.hit, pos)
@@ -286,8 +332,18 @@ local function impactAt(attacker: Model, victim: Model, move: MarrowLash.Move, a
 		if move.heavy then
 			Fx.speedLines(0.28)
 		end
-		Fx.shake(move.shake * (1 + 0.25 * level), 0.18 + move.hitstop)
-		Fx.punchFov(if move.heavy then 8 else 2.2 + level, 0.2)
+		if move.heavy then
+			Fx.shake(move.shake * (1 + 0.25 * level), 0.18 + move.hitstop)
+			Fx.punchFov(8, 0.24)
+		else
+			-- several of these land each second: the view leans with the blow instead of rattling
+			Fx.shake(move.shake * 0.35, 0.14)
+			Fx.punchFov(1 + 0.6 * level, 0.22)
+			if camera then
+				leanSide = -leanSide
+				camera.footfall(0.8 + 0.15 * level, leanSide)
+			end
+		end
 	end
 end
 
@@ -314,11 +370,14 @@ local function onParried(attacker: Model, victim: Model, move: MarrowLash.Move, 
 		end
 	end)
 	if attacker == player.Character then
-		cancelAt, moveEndAt, comboIdx, buffered = 0, 0, 0, nil
+		cancelAt, comboIdx, buffered, airUntil = 0, 0, nil, 0
+		if movement then
+			movement.endStrike()
+		end
 		Hud.setCombo(0)
 		local root = attacker:FindFirstChild("HumanoidRootPart") :: BasePart?
 		if root then
-			pushBody(root, velocity, 0.14, false)
+			Push.apply(root, velocity, Push.PARRY_TIME)
 		end
 		Fx.shake(0.7, 0.3)
 	elseif victim == player.Character then
@@ -326,6 +385,29 @@ local function onParried(attacker: Model, victim: Model, move: MarrowLash.Move, 
 		ShiftlockIcon.hit("heavy")
 		Fx.shake(0.35, 0.18)
 		Fx.punchFov(4, 0.2)
+	end
+end
+
+--- Someone dashed through a hit: the attacker stumbles past them.
+local function onSlipped(attacker: Model, victim: Model)
+	local vroot = victim:FindFirstChild("HumanoidRootPart") :: BasePart?
+	stopMove(attacker)
+	Poses.play(attacker, "Reel")
+	if vroot then
+		Fx.shockRing(vroot.Position, Vector3.yAxis, 1, 6, 0.2)
+		Fx.sound("swingHeavy", vroot.Position)
+	end
+	if attacker == player.Character then
+		cancelAt, comboIdx, buffered, airUntil = 0, 0, nil, 0
+		if movement then
+			movement.endStrike()
+		end
+		Hud.setCombo(0)
+		Fx.shake(0.4, 0.2)
+	elseif victim == player.Character then
+		Fx.healthBar(attacker) -- who is open
+		ShiftlockIcon.hit("heavy")
+		Fx.punchFov(5, 0.25)
 	end
 end
 
@@ -462,19 +544,22 @@ local function playMove(attacker: Model, moveId: string, aim: Vector3, predicted
 	-- smooth smear that follows each swinging hook through the fast part of the swing
 	local swooshFrom = math.max(move.hitAt - 0.2, 0)
 	-- the form is fixed for the whole move, so a switch can't jump the smear
-	local myriad = isMyriad(attacker)
-	local crimson = moveId == "Lash4" and not myriad
-	local skewerVfx = USE_SKEWER_VFX and moveId == "Skewer" and not myriad
+	-- (the Lantern Moth draws its own: a sheet of fire behind the wing)
+	local form = formOf(attacker)
+	local marrow = form == "Marrow"
+	local crimson = moveId == "Lash4" and marrow
+	local mixThisCast = mixedMarrow(moveId, attacker)
+	local skewerVfx = USE_SKEWER_VFX and moveId == "Skewer" and marrow
 	if skewerVfx then
 		task.defer(function() require(script.SkewerVFX).cast(attacker, move.hitAt) end)
 	end
-	local getTip = if myriad then Myriad.tip else Tendrils.tip
+	local getTip = RENDERERS[form].tip
 	task.delay(swooshFrom, function()
 		if live() then
-			for side in (if move.smears or skewerVfx then {} else move.tendrils) do
+			for side in (if move.smears or skewerVfx or form == "Lantern" then {} else move.tendrils) do
 				if crimson then
 					task.defer(marrowFourth, "streak", attacker, side, move.hitAt - swooshFrom + 0.14)
-				elseif not myriad and (moveId == "Lash1" or moveId == "Lash2" or moveId == "Lash3") then
+				elseif marrow and moveId ~= "Lash4" and moveId ~= "Skewer" then
 					marrowSwoosh(attacker, side, getTip, move.hitAt - swooshFrom + 0.14, move.heavy)
 				else
 					Fx.swoosh(attacker, side, getTip :: any, move.hitAt - swooshFrom + 0.14, move.heavy)
@@ -490,15 +575,11 @@ local function playMove(attacker: Model, moveId: string, aim: Vector3, predicted
 	if not voiced then
 		task.delay(move.sound.swingAt, function()
 			if root and root.Parent and live() then
+				if mixThisCast then
+					require(script.MarrowSoundMix).swing(moveId, root)
+					return
+				end
 				Fx.sound(move.sound.swing, root)
-			end
-		end)
-	end
-
-	if predicted and root and move.lunge > 0 then
-		task.delay(math.max(move.hitAt - 0.1, 0), function()
-			if root.Parent and live() then
-				pushBody(root, aim * move.lunge, 0.12, true)
 			end
 		end)
 	end
@@ -539,12 +620,12 @@ local function playMove(attacker: Model, moveId: string, aim: Vector3, predicted
 		end
 		-- the smear flares at the contact frame, hit or miss
 		if not crimson and not skewerVfx then Fx.boostSwoosh(attacker, if move.heavy then 1.3 else 0.9) end
-		if move.heavy and not move.smears then
+		if move.heavy and not move.smears and not move.slam then
 			local slamPos = (CFrame.lookAt(root.Position, root.Position + aim) * CFrame.new(0, -2.5, -8)).Position
-			if crimson and not isMyriad(attacker) then
+			if crimson and isMarrow(attacker) then
 				task.defer(marrowFourth, "rupture", slamPos, aim, attacker)
 			else
-				Fx.slam(slamPos, moveId == "Lash4" and not isMyriad(attacker))
+				Fx.slam(slamPos, moveId == "Lash4" and isMarrow(attacker))
 			end
 			if predicted then
 				Fx.shake(0.45, 0.35)
@@ -592,9 +673,10 @@ local function showBlock(model: Model, on: boolean)
 		kagune(model).block(model, true)
 		Poses.play(model, "Block")
 	else
-		-- both: the form may have changed since it closed
-		Tendrils.block(model, false)
-		Myriad.block(model, false)
+		-- all of them: the form may have changed since it closed
+		for _, renderer in RENDERERS do
+			renderer.block(model, false)
+		end
 		if Poses.playing(model) == "Block" then
 			Poses.play(model, "Unblock")
 		end
@@ -617,9 +699,8 @@ local function updateBlock(t: number)
 		and myChar() ~= nil
 		and isDrawn(char)
 		and Kits.readyIn(char, now) == 0
-		and t >= moveEndAt
+		and t >= cancelAt -- the block cuts the recovery of an attack short, like a dash
 		and t >= blockRetryAt
-		and char:GetAttribute("Attacking") ~= true
 		and not (movement and movement.isEvading())
 		and not Deps.isStunned(char)
 		and not Block.isBroken(char, now)
@@ -661,6 +742,13 @@ local function toggleDraw()
 	DrawRemote:FireServer(out)
 end
 
+--- Whether the jump button is down: on the keyboard, a gamepad or the screen.
+local function jumpHeld(hum: Humanoid): boolean
+	return UserInputService:IsKeyDown(Enum.KeyCode.Space)
+		or UserInputService:IsGamepadButtonDown(Enum.UserInputType.Gamepad1, Enum.KeyCode.ButtonA)
+		or (UserInputService.TouchEnabled and hum.Jump)
+end
+
 local function tryAttack(kind: string): boolean
 	local char, hum, root = myChar()
 	if not char or not hum or not root then
@@ -697,7 +785,12 @@ local function tryAttack(kind: string): boolean
 
 	local kit = Kits.of(char)
 	local moveId: string
-	if kind == "Lash" then
+	local asked = kind -- what the server is told
+	if kind == "Lash" and t < airUntil then
+		moveId = kit.Drop
+	elseif kind == "Lash" and comboIdx == 3 and t <= lastLashCancel + MarrowLash.COMBO_WINDOW and jumpHeld(hum) and char:GetAttribute("Flight") == nil then
+		moveId, asked = kit.Rise, "Rise"
+	elseif kind == "Lash" then
 		if t < finisherLock then
 			if finisherLock - t <= MarrowLash.INPUT_BUFFER then
 				buffered = { kind = kind, at = t }
@@ -725,18 +818,28 @@ local function tryAttack(kind: string): boolean
 	end
 
 	cancelAt = t + move.cancelAt
-	moveEndAt = t + move.endAt
 	if kind == "Lash" then
 		lastLashCancel = cancelAt
 	end
+	if move.launch or move.slam then
+		comboIdx = 4 -- the last mark on the HUD
+	end
+	if move.slam then
+		Push.hover(root, 0, move.hitAt + 0.1) -- stay up until it has landed
+	end
+	airUntil, rising = 0, move.launch ~= nil
 	if comboIdx == 4 then
 		finisherLock = t + move.endAt + MarrowLash.COMBO_RESET
 	end
 	buffered = nil
 
-	local aim = computeAim(char, root) :: Vector3
-	faceAim(hum, root, aim, move.endAt * 0.85)
-	AttackRemote:FireServer(kind, aim)
+	local toward, target = computeAim(char, root, false, if move.rush then DIVE_RADIUS else nil)
+	local aim = toward :: Vector3
+	faceAim(hum, root, aim, move.cancelAt + 0.06)
+	if movement then
+		movement.strike(aim, move, target)
+	end
+	AttackRemote:FireServer(asked, aim)
 	playMove(char, moveId, aim, true)
 	Hud.setCombo(comboIdx)
 	Hud.pulse(kind)
@@ -796,8 +899,10 @@ local function onCast(attacker: Model, moveId: string, aim: Vector3)
 		end
 		local move = Kits.find(moveId) :: MarrowLash.Move
 		cancelAt = os.clock() + move.cancelAt
-		moveEndAt = os.clock() + move.endAt
 		comboIdx = 0
+		if movement then
+			movement.strike(aim, move)
+		end
 	end
 	playMove(attacker, moveId, aim, false)
 end
@@ -835,12 +940,14 @@ local function onHit(attacker: Model, victim: Model, moveId: string, damage: num
 		return
 	end
 	local mine = attacker == player.Character
-	if block == "parried" then
+	if block == "parried" or block == "slipped" then
 		local shown = predictedHits[victim]
 		if mine and shown then
 			shown.n = math.max(shown.n - 1, 0)
 		end
-		if attacker then
+		if attacker and block == "slipped" then
+			onSlipped(attacker, victim)
+		elseif attacker then
 			onParried(attacker, victim, move, -flat(velocity), velocity)
 		end
 		return
@@ -853,9 +960,9 @@ local function onHit(attacker: Model, victim: Model, moveId: string, damage: num
 	if killed and attacker and isMyriad(attacker) then
 		MyriadAudio.kill(pos)
 	end
-	if moveId == "Lash4" and attacker and not isMyriad(attacker) then
+	if moveId == "Lash4" and attacker and isMarrow(attacker) then
 		task.defer(marrowFourth, "contact", pos, aim, attacker)
-	elseif USE_SKEWER_VFX and moveId == "Skewer" and attacker and not guarded and not isMyriad(attacker) then
+	elseif USE_SKEWER_VFX and moveId == "Skewer" and attacker and not guarded and isMarrow(attacker) then
 		task.defer(function() require(script.SkewerVFX).contact(pos, aim) end)
 	end
 
@@ -893,15 +1000,60 @@ local function onHit(attacker: Model, victim: Model, moveId: string, damage: num
 	if victim == player.Character and not guarded then
 		local root = victim:FindFirstChild("HumanoidRootPart") :: BasePart?
 		if root and typeof(velocity) == "Vector3" then
-			pushBody(root, velocity, if move.heavy then 0.22 else 0.14, false)
+			if airUntil > 0 then
+				Push.fall(root) -- hit out of our own air combo
+			end
+			Push.apply(root, velocity, Push.time(move))
+			if move.slam then
+				Push.slam(root)
+			elseif move.launch and not killed then
+				Push.hover(root, move.launch, MarrowLash.AIR_TIME)
+			end
 		end
 		Fx.shake(move.shake * 1.2, 0.3)
 		-- getting hit cancels our own move locally too (the server already did)
-		cancelAt = 0
-		moveEndAt = 0
+		if movement then
+			movement.endStrike()
+		end
+		cancelAt, airUntil = 0, 0
 		comboIdx = 0
 		buffered = nil
 		Hud.setCombo(0)
+	end
+end
+
+--- Someone broke out of a combo; `by` is the attacker they threw off, if one was near.
+local function onBreakout(char: Model, by: Model?, velocity: Vector3)
+	local root = typeof(char) == "Instance" and char:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not root then
+		return
+	end
+	Poses.play(char, "Breakout")
+	kagune(char).shudder(char)
+	Fx.shockRing(root.Position, Vector3.yAxis, 1.5, 11, 0.26)
+	Fx.slam(root.Position - Vector3.new(0, 2.5, 0), true)
+	Fx.sound("parry", root.Position)
+	Fx.sound("swingHeavy", root.Position)
+	if by then
+		stopMove(by)
+		Poses.play(by, "Reel")
+	end
+	if char == player.Character then
+		Push.fall(root)
+		Fx.shake(0.5, 0.25)
+		Fx.punchFov(6, 0.25)
+	elseif by and by == player.Character then
+		cancelAt, comboIdx, buffered, airUntil = 0, 0, nil, 0
+		if movement then
+			movement.endStrike()
+		end
+		Hud.setCombo(0)
+		local mine = by:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if mine then
+			Push.fall(mine)
+			Push.apply(mine, velocity, Push.PARRY_TIME)
+		end
+		Fx.shake(0.7, 0.3)
 	end
 end
 
@@ -918,13 +1070,15 @@ local function onReject(kind: string, _reason: string)
 		blockRetryAt = os.clock() + 0.25
 		return
 	end
-	moveEndAt = 0
-	if kind == "Lash" then
-		comboIdx = 0
+	if movement then
+		movement.endStrike()
+	end
+	if kind == "Lash" or kind == "Rise" then
+		comboIdx, airUntil = 0, 0
 		lastLashCancel = -math.huge
 		Hud.setCombo(0)
 	end
-	if kind ~= "Lash" and _reason ~= "cooldown" and player.Character then
+	if (kind == "Skewer" or kind == "Guard") and _reason ~= "cooldown" and player.Character then
 		-- the server never started the move, so its cooldown is not running either
 		local kit = Kits.of(player.Character)
 		local id = if kind == "Guard" then kit.Guard else kit.Skewer
@@ -938,15 +1092,14 @@ end
 local function watchCharacter(char: Model)
 	local function sync()
 		local out = char:GetAttribute("MarrowOut") == true
-		local myriad = isMyriad(char)
-		-- the other form goes away at once (it may still be lingering after a strike)
-		if myriad then
-			Tendrils.hide(char)
-		else
-			Myriad.hide(char)
+		local worn = formOf(char)
+		-- the other forms go away at once (one may still be lingering after a strike)
+		for form, renderer in RENDERERS do
+			if form ~= worn then
+				renderer.hide(char)
+			end
 		end
-		Tendrils.setOut(char, out and not myriad)
-		Myriad.setOut(char, out and myriad)
+		RENDERERS[worn].setOut(char, out)
 		if char == player.Character then
 			if askedDrawn == out then
 				askedDrawn = nil
@@ -974,14 +1127,14 @@ local function watchPlayer(p: Player)
 	p.CharacterAdded:Connect(function(c)
 		watchCharacter(c)
 		if p == player then
-			cancelAt, comboIdx, finisherLock = 0, 0, 0
+			cancelAt, comboIdx, finisherLock, airUntil = 0, 0, 0, 0
 			table.clear(readyAt)
 			refreshKit()
 			buffered = nil
 			lashHeld = false
 			askedDrawn = nil
 			drawQueuedAt = -math.huge
-			blockWanted, moveEndAt = false, 0
+			blockWanted = false
 			Hud.setCombo(0)
 		end
 	end)
@@ -1001,6 +1154,7 @@ function CombatController.init()
 	EruptRemote = Deps.event("Combat", "Erupt")
 	DrawRemote = Deps.event("Combat", "Draw")
 	BlockRemote = Deps.event("Combat", "Block")
+	BreakoutRemote = Deps.event("Combat", "Breakout")
 
 	local controllers = script.Parent
 	local camModule = controllers and controllers:FindFirstChild("CameraController")
@@ -1020,8 +1174,20 @@ function CombatController.init()
 			end
 			movement.dodged:Connect(function()
 				-- the dash or roll ends our attack (the server does the same)
-				cancelAt, moveEndAt = 0, 0
+				cancelAt, airUntil = 0, 0
+				local _, _, root = myChar()
+				if root then
+					Push.fall(root)
+				end
 			end)
+			movement.stunnedDash = function()
+				local char = player.Character
+				if char and (char:GetAttribute("Breakout") or 0) >= 1 then
+					BreakoutRemote:FireServer()
+					return true
+				end
+				return false
+			end
 		end
 	end
 	Fx.init(fxFolder, camera)
@@ -1036,14 +1202,24 @@ function CombatController.init()
 	end
 	Tendrils.init(fxFolder, onGrow)
 	Myriad.init(fxFolder, onGrow)
+	-- the Lantern Moth burns its way out instead: fire, no blood
+	LanternWings.init(fxFolder, function(model: Model, event: string, pos: Vector3, quick: boolean)
+		if event == "swell" or event == "spread" or event == "retract" then
+			Fx.sound(if event == "swell" then "ignite" elseif event == "spread" then "flare" else "gutter", pos)
+		end
+		if event == "swell" and not quick then
+			Poses.play(model, "Draw")
+		end
+	end)
 end
 
---- G / D-pad up: ask the server to switch between the Marrow and Myriad forms.
+--- G / D-pad up: ask the server for the next kagune form.
+local NEXT_FORM = { Marrow = "Myriad", Myriad = "Lantern", Lantern = "Marrow" }
 local function onForm(_: string, state: Enum.UserInputState, _input: InputObject): Enum.ContextActionResult
 	if state == Enum.UserInputState.Begin then
 		local char = player.Character
 		if char then
-			FormRemote:FireServer(if isMyriad(char) then "Marrow" else "Myriad")
+			FormRemote:FireServer(NEXT_FORM[formOf(char)])
 		end
 	end
 	return Enum.ContextActionResult.Sink
@@ -1100,6 +1276,7 @@ function CombatController.start()
 	HitRemote.OnClientEvent:Connect(onHit)
 	RejectRemote.OnClientEvent:Connect(onReject)
 	EruptRemote.OnClientEvent:Connect(onErupt)
+	BreakoutRemote.OnClientEvent:Connect(onBreakout)
 
 	for _, p in Players:GetPlayers() do
 		watchPlayer(p)
@@ -1129,7 +1306,7 @@ function CombatController.start()
 				drawQueuedAt = -math.huge
 				toggleDraw()
 			end
-		elseif t >= cancelAt and t >= finisherLock then
+		elseif t >= cancelAt and (t >= finisherLock or t < airUntil) then
 			if buffered then
 				tryAttack(buffered.kind)
 			elseif lashHeld and not (movement and movement.isDodging()) then -- a held button lets a dash finish
@@ -1137,6 +1314,7 @@ function CombatController.start()
 			end
 		end
 		updateBlock(t)
+		Hud.setGrounded(PvP.inCombat(player))
 		if comboIdx > 0 and comboIdx < 4 and t > lastLashCancel + MarrowLash.COMBO_WINDOW then
 			comboIdx = 0
 			Hud.setCombo(0)

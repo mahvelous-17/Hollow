@@ -7,15 +7,15 @@ Hollow's first ghoul ability, built as the quality bar for the other two. Origin
 | --- | --- | --- |
 | M1 / R2 / touch (tap or hold) | Lash 1, 2 | single tendril sweeps, right then left. 7 dmg, short stun, small push |
 | | Lash 3 | both tendrils cross-slash. 9 dmg |
-| | Lash 4 | overhead slam finisher. 15 dmg, launches and knocks down, ground shockwave + debris. 0.85 s reset after |
+| | Lash 4 | overhead slam finisher. 14 dmg, launches and knocks down, ground shockwave + debris. 0.85 s reset after |
 | E / Y / touch | Skewer | both tendrils thrust 20 studs in a line and drag the first body back to 5 studs in front of you. 11 dmg, 1 s stun, 6 s cooldown. Gap closer and combo starter |
 
-A full chain is 38 damage. The test office worker has 120 HP: about two chains plus a Skewer.
+A full chain is 37 damage. The test office worker has 120 HP: about two chains plus a Skewer.
 
 ## How it works
 - **Server-authoritative.** The client only sends `Combat.Attack(kind, aimDir)`. The server checks rate (8/s), type, alive, stun, dodge, busy window, combo order and cooldown, picks Lash 1-4 by its own clock, and at the hit frame runs the box query from its own copy of the attacker's position. Walls block hits (line-of-sight ray). I-frames from the dodge and ForceFields skip the hit.
 - **Responsive.** The attacker's client plays the pose, tendrils, whoosh and even the impact on the frame of the press, using the same shared `Hitbox.query` (prediction). The server's `Combat.Hit` is what deals damage; if it finds a hit the client missed, the client plays it late.
-- **Feel.** 0.25 s input buffer, hold M1 to chain, soft aim assist (55° cone, 15 studs), step-in lunge, hitstop on both bodies (70-130 ms), camera shake and FOV kick scaled by weight, white-to-crimson hit flash, damage numbers, a slim target health bar.
+- **Feel.** (Newer numbers: [[Combat feel]].) 0.25 s input buffer, hold M1 to chain, soft aim assist (55° cone, 15 studs), step-in lunge, hitstop on both bodies (70-130 ms), camera shake and FOV kick scaled by weight, white-to-crimson hit flash, damage numbers, a slim target health bar.
 - **Animation.** Procedural pose layer (`Combat/Poses`) on top of the walk/idle, so no animation uploads are needed and hitstop is exact. Swap to AnimationTracks later in one place.
 - **Tendrils.** 13 segments per tendril on a Bezier from the shoulder blade, tip following Catmull-Rom paths in `MarrowLash` data. Anchored, non-colliding, non-queryable, moved with BulkMoveTo. Crimson outline Highlight so it reads at night and by day. Retract after 6 s without attacking.
 
@@ -594,11 +594,11 @@ Myriad no longer borrows the Marrow moves. G switches form, and the HUD and touc
 | M1, hit 1 | Shear | The two upper tails close from both sides like scissors | 7 |
 | M1, hit 2 | Undertow | The low tail hooks the legs and drags the target up to 4 studs from you | 7 |
 | M1, hit 3 | Drumbeat | Three stabs, one tail after another | 3 + 3 + 4 |
-| M1, hit 4 | Auger | The three tails twist into one drill over the right shoulder and ram straight ahead; launches and knocks away | 14 |
+| M1, hit 4 | Auger | The three tails twist into one drill over the right shoulder and ram straight ahead; launches and knocks away | 15 |
 | E / Y | Burrow (8 s) | The tails dive into the road and come up as a closing jaw under the first target within 32 studs, or 18 studs ahead if there is none | 14, launches |
 | R / L2 | Carapace (10 s) | The tails wrap the body for about 1 s. A hit in that time does 20% damage and no stun, and the shell bursts open on everyone within about 10 studs | 10 on the burst |
 
-- **Balance:** the M1 chain totals 38, the same as Marrow's. Burrow fixes its spot 0.38 s before it hits and shows it with lifted slabs and a red glow, so stepping off dodges it. Carapace can be baited out.
+- **Balance:** the M1 chain totals 39 (Marrow's: 37, but quicker). Side by side: [[Combat feel]]. Burrow fixes its spot 0.38 s before it hits and shows it with lifted slabs and a red glow, so stepping off dodges it. Carapace can be baited out.
 - **Where to tune:** `src/shared/Combat/MyriadMoves.luau` holds every number and tail path. `Kits.luau` says which input does what in each form.
 - **Server:** still decides every hit. `Combat.Erupt` tells clients where a Burrow comes up. The attribute `GuardUntil` marks a closed shell. Drumbeat deals its later hits through the move's `hits` list.
 
@@ -730,3 +730,45 @@ Checked in Studio with one player: idle, growth, Q pressed again halfway through
 | Wound | 117107651148394 | 81579698344674 | 87804878897620 | 104387583129662 | 91604358439302 | |
 
 The Wound template needs a `Center` attribute, the middle of the mesh in the part's axes: (-0.0485, 0.1, -0.2245).
+
+### Marrow v3: four arms (Dec 25)
+
+Aaron asked for a four-armed default kagune, with every part detailed and textured. It is Hollow's own design, not a copy of an anime kagune: braided cords, bone spurs, and two kinds of tip.
+
+![[kagune_marrow4_day.jpg]]
+![[kagune_marrow4_close.jpg]]
+![[kagune_marrow4_claws.jpg]]
+![[kagune_marrow4_front.jpg]]
+
+- **Upper pair:** leaves the shoulder blades, rises, ends in a barbed **hook**. **Lower pair:** leaves the small of the back, arches out past the hips, ends in a **fork** of two parting claws.
+- **Detail is shape, not paint.** The muscle bundles, the grooves between them, the spurs, the horn's channels and barbs are in the game mesh. Vertex columns run along the bundles and wind with them (`columns`, `winding` in `blender/marrow_kit.py`), so grooves stay clean at few triangles. The baked maps add the fibres, veins, tendon and wear on top.
+- Two rows of spurs on the root, because the mesh is not mirrored: one row faces the camera on the right arms, the other on the left arms.
+
+| Part | Triangles | Model | Colour | Normal | Rough | Glow | Metal |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Root | 4512 | 115839834184176 | 87765530795675 | 131750774034976 | 118398025392942 | 119551665020248 | |
+| Strand (x3) | 2320 | 119946164193264 | 99221121220031 | 71341029359663 | 73827283954609 | 102575902289474 | |
+| Hook | 4720 | 120711402510778 | 101329062766046 | 125831352136094 | 106459297952322 | 71400095684073 | 98555577286044 |
+| Fork | 4848 | 115772539780490 | 120443144462544 | 120465503535275 | 80621432907771 | 110950269482199 | 105778021544456 |
+
+About 75k triangles for one player with all four arms and wounds (the two-armed one was about 23k). The wound is unchanged.
+
+**Code** (`Tendrils.luau`): everything that differs between the arms is one row in `ARMS`: where it leaves the back, when it tears out, its curve, its place in the block.
+
+- **Growth:** the arms tear out one after another (0.24 to 0.5 s) and are done within `DRAW_TIME`.
+- **Attacks:** `MarrowLash` paths are still written for the upper pair. The lower arm of the same side follows 0.045 s later on a lower, wider line (`lowPath`). Damage, timing and hitboxes did not change.
+- **Block:** the two arms of a side run in parallel, one above the other, so the cage now covers head to feet.
+- `Tendrils.tip(model, "R" | "L")` still means the upper hooks, so the hit effects did not change.
+
+![[kagune_marrow4_growth.jpg]]
+![[kagune_marrow4_strikes.jpg]]
+![[kagune_marrow4_block.jpg]]
+![[kagune_marrow4_night.jpg]]
+
+**Going back to two arms:** `ServerStorage.MarrowKit_two_arm_backup` in the place holds the old parts and the three old scripts. In git, revert the commit that added this section.
+
+**Checked** in Studio with one player: growth, M1 chain (all four hits, 38 damage), Skewer, block, dash, switching to Myriad and Lantern Moth, day and night. No script errors, 60 fps (median 16.7 ms, p99 18.6 ms, idle). Not checked: phones, several Marrow players at once.
+
+#### Calmer idle (Dec 24)
+
+Aaron asked for subtler movement. Standing still, the hooks now drift about 1 stud instead of 3.5 and move at about a sixth of the speed. While walking they trail and wobble roughly 40% less. Strikes, growth and block are unchanged. To tune it: `IDLE_SWAY`, `IDLE_WRITHE` and `IDLE_PACE` near the top of `Tendrils.luau`.

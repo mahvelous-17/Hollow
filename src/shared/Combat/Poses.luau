@@ -38,7 +38,6 @@ type Track = {
 type Rig = {
 	model: Model,
 	motors: { [string]: any }, -- Motor6D, or AnimationConstraint on newer avatars (same Transform)
-	newJoints: boolean,
 	track: Track?,
 	lastOff: { [string]: CFrame }?,
 	written: { [any]: CFrame },
@@ -236,8 +235,8 @@ local lash4: { Key } = {
 		t = 0.38,
 		ease = "back", -- overshoot into the contact pose: the snap that sells the hit
 		joints = {
-			Root = { -14, 0, 0, 0, -1.05, -0.4 },
-			Waist = { -42, 0, 0 },
+			Root = { -10, 0, 0, 0, -0.95, -0.35 },
+			Waist = { -30, 0, 0 },
 			Neck = { 26, 0, 0 },
 			RightShoulder = { 30, 0, 18 },
 			RightElbow = { 6, 0, 0 },
@@ -253,8 +252,8 @@ local lash4: { Key } = {
 		t = 0.58,
 		ease = "sine",
 		joints = {
-			Root = { -12, 0, 0, 0, -0.95, -0.35 },
-			Waist = { -38, 0, 0 },
+			Root = { -9, 0, 0, 0, -0.85, -0.3 },
+			Waist = { -26, 0, 0 },
 			Neck = { 22, 0, 0 },
 			RightShoulder = { 28, 0, 20 },
 			LeftShoulder = { 28, 0, -20 },
@@ -315,6 +314,109 @@ local skewer: { Key } = {
 		},
 	},
 	{ t = 0.66, ease = "inout", joints = {} },
+}
+
+-- the air combo: heave up with the target, arch over it, throw everything down
+local rise: { Key } = {
+	{ t = 0, joints = {} },
+	{ t = 0.1, joints = {
+		Root = { -8, 0, 0, 0, -0.9, 0 }, Waist = { -24, 0, 0 }, Neck = { 20, 0, 0 },
+		RightShoulder = { -30, 0, 22 }, LeftShoulder = { -30, 0, -22 }, RightElbow = { 30, 0, 0 }, LeftElbow = { 30, 0, 0 },
+		RightHip = { 46, 0, 0 }, RightKnee = { -74, 0, 0 }, LeftHip = { 40, 0, 0 }, LeftKnee = { -72, 0, 0 },
+	} },
+	{ t = 0.22, ease = "out", joints = {
+		Root = { 8, 0, 0, 0, 0.1, -0.1 }, Waist = { 18, 0, 0 }, Neck = { 4, 0, 0 },
+		RightShoulder = { 150, 0, 16 }, LeftShoulder = { 150, 0, -16 }, RightElbow = { 14, 0, 0 }, LeftElbow = { 14, 0, 0 },
+		RightHip = { 34, 0, 0 }, RightKnee = { -58, 0, 0 }, LeftHip = { -14, 0, 0 }, LeftKnee = { -22, 0, 0 },
+	} },
+	{ t = 0.4, ease = "sine", joints = {
+		Root = { 6, 0, 0 }, Waist = { 14, 0, 0 }, Neck = { -4, 0, 0 },
+		RightShoulder = { 120, 0, 34 }, LeftShoulder = { 120, 0, -34 }, RightElbow = { 24, 0, 0 }, LeftElbow = { 24, 0, 0 },
+		RightHip = { 30, 0, 0 }, RightKnee = { -52, 0, 0 }, LeftHip = { -8, 0, 0 }, LeftKnee = { -30, 0, 0 },
+	} },
+	{ t = 0.75, joints = {} },
+}
+local drop: { Key } = {
+	{ t = 0, joints = {} },
+	{ t = 0.12, joints = {
+		Root = { 12, 0, 0 }, Waist = { 30, 0, 0 }, Neck = { -20, 0, 0 },
+		RightShoulder = { 172, 0, 20 }, LeftShoulder = { 172, 0, -20 }, RightElbow = { 30, 0, 0 }, LeftElbow = { 30, 0, 0 },
+		RightHip = { -14, 0, 0 }, RightKnee = { -60, 0, 0 }, LeftHip = { -20, 0, 0 }, LeftKnee = { -66, 0, 0 },
+	} },
+	{ t = 0.22, ease = "back", joints = {
+		Root = { -12, 0, 0, 0, 0, -0.2 }, Waist = { -32, 0, 0 }, Neck = { 22, 0, 0 },
+		RightShoulder = { 40, 0, 10 }, LeftShoulder = { 40, 0, -10 }, RightElbow = { 6, 0, 0 }, LeftElbow = { 6, 0, 0 },
+		RightHip = { 48, 0, 0 }, RightKnee = { -50, 0, 0 }, LeftHip = { 26, 0, 0 }, LeftKnee = { -64, 0, 0 },
+	} },
+	{ t = 0.44, ease = "sine", joints = {
+		Root = { -8, 0, 0 }, Waist = { -24, 0, 0 }, Neck = { 18, 0, 0 },
+		RightShoulder = { 32, 0, 16 }, LeftShoulder = { 32, 0, -16 },
+		RightHip = { 40, 0, 0 }, RightKnee = { -48, 0, 0 }, LeftHip = { 20, 0, 0 }, LeftKnee = { -52, 0, 0 },
+	} },
+	{ t = 0.68, joints = {} },
+}
+-- Nightdive: coil, go flat out along the ground, and snap both arms in with the wings
+local nightdive: { Key } = {
+	{ t = 0, joints = {} },
+	{ t = 0.07, joints = {
+		Root = { -12, 0, 0, 0, -0.7, 0.2 }, Waist = { -14, 0, 0 }, Neck = { 18, 0, 0 },
+		RightShoulder = { -40, 0, 30 }, LeftShoulder = { -40, 0, -30 }, RightElbow = { 30, 0, 0 }, LeftElbow = { 30, 0, 0 },
+		RightHip = { 50, 0, 0 }, RightKnee = { -78, 0, 0 }, LeftHip = { 20, 0, 0 }, LeftKnee = { -70, 0, 0 },
+	} },
+	{ t = 0.18, ease = "out", joints = {
+		Root = { -52, 0, 0, 0, -0.6, -0.2 }, Waist = { -8, 0, 0 }, Neck = { 46, 0, 0 },
+		RightShoulder = { -58, 0, 34 }, LeftShoulder = { -58, 0, -34 }, RightElbow = { 8, 0, 0 }, LeftElbow = { 8, 0, 0 },
+		RightHip = { 10, 0, 0 }, RightKnee = { -34, 0, 0 }, LeftHip = { -18, 0, 0 }, LeftKnee = { -20, 0, 0 },
+	} },
+	{ t = 0.32, ease = "sine", joints = {
+		Root = { -46, 0, 0, 0, -0.6, -0.2 }, Waist = { 4, 0, 0 }, Neck = { 40, 0, 0 },
+		RightShoulder = { 20, 0, 84 }, LeftShoulder = { 20, 0, -84 }, RightElbow = { 10, 0, 0 }, LeftElbow = { 10, 0, 0 },
+		RightHip = { 26, 0, 0 }, RightKnee = { -44, 0, 0 }, LeftHip = { -20, 0, 0 }, LeftKnee = { -18, 0, 0 },
+	} },
+	{ t = 0.40, ease = "back", joints = {
+		Root = { -18, 0, 0, 0, -0.6, -0.3 }, Waist = { -24, 0, 0 }, Neck = { 24, 0, 0 },
+		RightShoulder = { 88, 0, -26 }, LeftShoulder = { 80, 0, 26 }, RightElbow = { 14, 0, 0 }, LeftElbow = { 14, 0, 0 },
+		RightHip = { 56, 0, 0 }, RightKnee = { -62, 0, 0 }, LeftHip = { -30, 0, 0 }, LeftKnee = { -18, 0, 0 },
+	} },
+	{ t = 0.56, ease = "sine", joints = {
+		Root = { -10, 0, 0, 0, -0.5, -0.1 }, Waist = { -16, 0, 0 }, Neck = { 16, 0, 0 },
+		RightShoulder = { 62, 0, -10 }, LeftShoulder = { 54, 0, 10 }, RightElbow = { 22, 0, 0 }, LeftElbow = { 22, 0, 0 },
+		RightHip = { 42, 0, 0 }, RightKnee = { -54, 0, 0 }, LeftHip = { -20, 0, 0 }, LeftKnee = { -18, 0, 0 },
+	} },
+	{ t = 0.80, joints = {} },
+}
+-- the one who is carried up: thrown back and limp until they come down
+local launched: { Key } = {
+	{ t = 0, joints = {} },
+	{ t = 0.08, ease = "out", joints = {
+		Root = { 14, 0, 0 }, Waist = { 26, 6, 0 }, Neck = { 28, 0, 0 },
+		RightShoulder = { -30, 0, 40 }, LeftShoulder = { -36, 0, -34 },
+		RightHip = { 30, 0, 0 }, LeftHip = { 14, 0, 0 }, RightKnee = { -30, 0, 0 }, LeftKnee = { -44, 0, 0 },
+	} },
+	{ t = 0.4, ease = "sine", joints = {
+		Root = { 22, 0, 0 }, Waist = { 20, -4, 0 }, Neck = { 24, 0, 0 },
+		RightShoulder = { 24, 0, 52 }, LeftShoulder = { 14, 0, -58 }, RightElbow = { 26, 0, 0 }, LeftElbow = { 20, 0, 0 },
+		RightHip = { 38, 0, 0 }, LeftHip = { 22, 0, 0 }, RightKnee = { -36, 0, 0 }, LeftKnee = { -50, 0, 0 },
+	} },
+	{ t = 0.95, ease = "linear", joints = {
+		Root = { 18, 0, 0 }, Waist = { 14, 0, 0 }, Neck = { 18, 0, 0 },
+		RightShoulder = { 30, 0, 44 }, LeftShoulder = { 26, 0, -48 }, RightElbow = { 24, 0, 0 }, LeftElbow = { 20, 0, 0 },
+		RightHip = { 30, 0, 0 }, LeftHip = { 20, 0, 0 }, RightKnee = { -34, 0, 0 }, LeftKnee = { -40, 0, 0 },
+	} },
+	{ t = 1.15, joints = {} },
+}
+-- breaking out of a combo: everything thrown open
+local breakout: { Key } = {
+	{ t = 0, joints = {} },
+	{ t = 0.07, ease = "out", joints = {
+		Waist = { 26, 0, 0 }, Neck = { 16, 0, 0 },
+		RightShoulder = { -14, 0, 84 }, LeftShoulder = { -14, 0, -84 }, RightElbow = { 14, 0, 0 }, LeftElbow = { 14, 0, 0 },
+	} },
+	{ t = 0.24, ease = "sine", joints = {
+		Waist = { 20, 0, 0 }, Neck = { 12, 0, 0 },
+		RightShoulder = { -8, 0, 70 }, LeftShoulder = { -8, 0, -70 }, RightElbow = { 20, 0, 0 }, LeftElbow = { 20, 0, 0 },
+	} },
+	{ t = 0.5, joints = {} },
 }
 
 local flinch: { Key } = {
@@ -572,6 +674,95 @@ local draw: { Key } = {
 	{ t = 1.85, ease = "sine", joints = {} },
 }
 
+-- Lantern Moth: a dancer. The wings do the work and the body carries them.
+local wingcut: { Key } = {
+	{ t = 0, joints = {} },
+	{ t = 0.1, joints = {
+		Root = { 0, -16, 0, 0, -0.2, 0.1 }, Waist = { 6, -30, 0 }, Neck = { 0, 38, 0 },
+		RightShoulder = { -35, 0, 40 }, LeftShoulder = { 25, 0, -45 }, RightElbow = { 20, 0, 0 }, LeftElbow = { 30, 0, 0 },
+		RightHip = { -10, 0, 0 }, RightKnee = { -20, 0, 0 }, LeftHip = { 20, 0, 0 }, LeftKnee = { -26, 0, 0 },
+	} },
+	{ t = 0.22, ease = "out", joints = {
+		Root = { -4, 22, 0, 0, -0.35, -0.2 }, Waist = { -10, 34, 0 }, Neck = { 6, -44, 0 },
+		RightShoulder = { 60, 30, 35 }, LeftShoulder = { -45, 0, -50 }, RightElbow = { 10, 0, 0 }, LeftElbow = { 14, 0, 0 },
+		RightHip = { 28, 0, 0 }, RightKnee = { -34, 0, 0 }, LeftHip = { -18, 0, 0 }, LeftKnee = { -14, 0, 0 },
+	} },
+	{ t = 0.32, ease = "sine", joints = {
+		Root = { -3, 20, 0, 0, -0.3, -0.15 }, Waist = { -8, 30, 0 }, Neck = { 5, -38, 0 },
+		RightShoulder = { 50, 26, 32 }, LeftShoulder = { -40, 0, -46 },
+		RightHip = { 22, 0, 0 }, RightKnee = { -28, 0, 0 }, LeftHip = { -14, 0, 0 },
+	} },
+	{ t = 0.5, joints = {} },
+}
+-- one full turn to the left, on past the way Wingcut was going
+local function turned(ry: number, py: number): { [string]: { number } }
+	return {
+		Root = { 0, ry, 0, 0, py, 0 }, Waist = { 6, 0, 0 }, Neck = { 4, 14, 0 },
+		RightShoulder = { 0, 0, 82 }, LeftShoulder = { 0, 0, -82 }, RightElbow = { 12, 0, 0 }, LeftElbow = { 12, 0, 0 },
+		RightHip = { 6, 0, 4 }, LeftHip = { 38, 0, -4 }, LeftKnee = { -70, 0, 0 },
+	}
+end
+local pirouette: { Key } = {
+	{ t = 0, joints = {} },
+	{ t = 0.07, joints = { Root = { 0, -14, 0, 0, -0.45, 0 }, Waist = { 0, -18, 0 }, RightShoulder = { 20, 0, 40 }, LeftShoulder = { 20, 0, -40 }, RightHip = { 26, 0, 0 }, RightKnee = { -44, 0, 0 }, LeftHip = { 26, 0, 0 }, LeftKnee = { -44, 0, 0 } } },
+	{ t = 0.13, ease = "linear", joints = turned(70, 0.35) },
+	{ t = 0.19, ease = "linear", joints = turned(150, 0.6) },
+	{ t = 0.25, ease = "linear", joints = turned(230, 0.65) },
+	{ t = 0.31, ease = "linear", joints = turned(300, 0.5) },
+	{ t = 0.4, ease = "out", joints = turned(354, 0.1) },
+	{ t = 0.62, joints = {} },
+}
+local gustBack = {
+	Root = { 8, 0, 0, 0, 0.3, 0.2 }, Waist = { 20, 0, 0 }, Neck = { -10, 0, 0 },
+	RightShoulder = { -30, 0, 65 }, LeftShoulder = { -30, 0, -65 }, RightElbow = { 25, 0, 0 }, LeftElbow = { 25, 0, 0 },
+	RightHip = { -12, 0, 0 }, LeftHip = { 14, 0, 0 }, RightKnee = { -30, 0, 0 }, LeftKnee = { -36, 0, 0 },
+}
+local gustThrow = {
+	Root = { -8, 0, 0, 0, 0.1, -0.25 }, Waist = { -18, 0, 0 }, Neck = { 14, 0, 0 },
+	RightShoulder = { 62, 0, 42 }, LeftShoulder = { 62, 0, -42 }, RightElbow = { 10, 0, 0 }, LeftElbow = { 10, 0, 0 },
+	RightHip = { -20, 0, 0 }, LeftHip = { 6, 0, 0 }, RightKnee = { -40, 0, 0 }, LeftKnee = { -26, 0, 0 },
+}
+local scalestorm: { Key } = {
+	{ t = 0, joints = {} },
+	{ t = 0.13, joints = gustBack },
+	{ t = 0.22, ease = "out", joints = gustThrow },
+	{ t = 0.29, joints = gustBack },
+	{ t = 0.36, ease = "out", joints = gustThrow },
+	{ t = 0.43, joints = gustBack },
+	{ t = 0.5, ease = "out", joints = gustThrow },
+	{ t = 0.58, ease = "linear", joints = gustThrow },
+	{ t = 0.78, joints = {} },
+}
+local lastLight: { Key } = {
+	{ t = 0, joints = {} },
+	{ t = 0.09, joints = {
+		Root = { -6, 0, 0, 0, -0.9, 0 }, Waist = { -16, 0, 0 }, Neck = { 12, 0, 0 },
+		RightShoulder = { -30, 0, 25 }, LeftShoulder = { -30, 0, -25 },
+		RightHip = { 50, 0, 0 }, RightKnee = { -78, 0, 0 }, LeftHip = { 50, 0, 0 }, LeftKnee = { -78, 0, 0 },
+	} },
+	{ t = 0.28, ease = "out", joints = {
+		Root = { 10, 0, 0, 0, 3, 0.3 }, Waist = { 20, 0, 0 }, Neck = { -22, 0, 0 },
+		RightShoulder = { -10, 0, 105 }, LeftShoulder = { -10, 0, -105 }, RightElbow = { 14, 0, 0 }, LeftElbow = { 14, 0, 0 },
+		RightHip = { -14, 0, 0 }, RightKnee = { -24, 0, 0 }, LeftHip = { 30, 0, 0 }, LeftKnee = { -62, 0, 0 },
+	} },
+	{ t = 0.38, ease = "linear", joints = {
+		Root = { 12, 0, 0, 0, 3.1, 0.35 }, Waist = { 24, 0, 0 }, Neck = { -26, 0, 0 },
+		RightShoulder = { -20, 0, 112 }, LeftShoulder = { -20, 0, -112 }, RightElbow = { 14, 0, 0 }, LeftElbow = { 14, 0, 0 },
+		RightHip = { -16, 0, 0 }, RightKnee = { -28, 0, 0 }, LeftHip = { 34, 0, 0 }, LeftKnee = { -68, 0, 0 },
+	} },
+	{ t = 0.48, ease = "sine", joints = {
+		Root = { -14, 0, 0, 0, -0.8, -0.4 }, Waist = { -30, 0, 0 }, Neck = { 28, 0, 0 },
+		RightShoulder = { 88, 0, -8 }, LeftShoulder = { 88, 0, 8 }, RightElbow = { 6, 0, 0 }, LeftElbow = { 6, 0, 0 },
+		RightHip = { 50, 0, 0 }, RightKnee = { -66, 0, 0 }, LeftHip = { -8, 0, 0 }, LeftKnee = { -50, 0, 0 },
+	} },
+	{ t = 0.64, ease = "sine", joints = {
+		Root = { -12, 0, 0, 0, -0.75, -0.35 }, Waist = { -26, 0, 0 }, Neck = { 24, 0, 0 },
+		RightShoulder = { 78, 0, 0 }, LeftShoulder = { 78, 0, 0 },
+		RightHip = { 46, 0, 0 }, RightKnee = { -62, 0, 0 }, LeftHip = { -6, 0, 0 }, LeftKnee = { -46, 0, 0 },
+	} },
+	{ t = 0.94, joints = {} },
+}
+
 local DATA: { [string]: { Key } } = {
 	Shear = shear,
 	Undertow = undertow,
@@ -585,12 +776,24 @@ local DATA: { [string]: { Key } } = {
 	Unblock = unblock,
 	Parry = parry,
 	Reel = reel,
-	Rest = { { t = 0, joints = {} }, { t = 0.12, joints = {} } },
 	Lash1 = lash1,
 	Lash2 = mirrorKeys(lash1),
 	Lash3 = lash3,
 	Lash4 = lash4,
 	Skewer = skewer,
+	Wingcut = wingcut,
+	Pirouette = pirouette,
+	Scalestorm = scalestorm,
+	LastLight = lastLight,
+	Nightdive = nightdive,
+	Uproot = rise,
+	Breach = rise,
+	Updraft = rise,
+	Hammerfall = drop,
+	Collapse = drop,
+	Cinderfall = drop,
+	Launched = launched,
+	Breakout = breakout,
 	Flinch = flinch,
 	FlinchL = mirrorKeys(flinch),
 	Knockdown = knockdown,
@@ -613,13 +816,10 @@ end
 -- ----------------------------------------------------------------- runtime
 local rigs: { [Model]: Rig } = {}
 local ID = CFrame.identity
-local BLEND_IN = 0.08
+local BLEND_IN = 0.1
 local HITSTOP_CRAWL = 0.12
-local NEW_JOINT_POSES: { [string]: boolean } = {
-	Draw = true, Block = true, Unblock = true, Parry = true, Reel = true,
-	Flinch = true, FlinchL = true, Knockdown = true, -- in a fight you have to see who was hit
-}
-local HITSTOP_RAMP = 0.08
+local HITSTOP_RAMP = 0.05
+local CATCH_UP = 0.6 -- as in Tendrils: the time lost to a hit-stop is won back after it
 
 local function smooth01(x: number): number
 	x = math.clamp(x, 0, 1)
@@ -632,17 +832,15 @@ local function getRig(model: Model): Rig?
 		return rig
 	end
 	local motors: { [string]: any } = {}
-	local newJoints = false
 	for _, d in model:GetDescendants() do
 		if (d:IsA("Motor6D") or d:IsA("AnimationConstraint")) and not d:FindFirstAncestorWhichIsA("Accessory") then
 			motors[d.Name] = d
-			newJoints = newJoints or d:IsA("AnimationConstraint")
 		end
 	end
 	if not motors.Waist then
 		return nil -- R15 only
 	end
-	rig = { model = model, motors = motors, newJoints = newJoints, written = {}, base = {} }
+	rig = { model = model, motors = motors, written = {}, base = {} }
 	rigs[model] = rig
 	model.Destroying:Once(function()
 		rigs[model] = nil
@@ -689,15 +887,6 @@ function Poses.play(model: Model, name: string, speed: number?)
 	local rig = getRig(model)
 	if not keys or not rig then
 		return
-	end
-	-- The attack poses have never shown on avatars with AnimationConstraint joints
-	-- (this file only knew Motor6D), and the moves were tuned that way. Only the
-	-- poses listed here play on them; anything else lets go of the current one.
-	if rig.newJoints and not NEW_JOINT_POSES[name] then
-		if not rig.track then
-			return
-		end
-		keys = COMPILED.Rest
 	end
 	rig.track = {
 		name = name,
@@ -762,7 +951,11 @@ RunService.PreSimulation:Connect(function()
 			elseif t < track.freezeUntil + HITSTOP_RAMP then
 				scale = HITSTOP_CRAWL + (1 - HITSTOP_CRAWL) * smooth01((t - track.freezeUntil) / HITSTOP_RAMP)
 			end
-			track.frozenFor += dt * (1 - scale)
+			if scale < 1 then
+				track.frozenFor += dt * (1 - scale)
+			else
+				track.frozenFor = math.max(track.frozenFor - dt * CATCH_UP, 0)
+			end
 			local lt = (t - track.start - track.frozenFor) * track.speed
 			local offsets = if lt >= track.duration then nil else sample(track, lt)
 			local from = track.from

@@ -46,6 +46,7 @@ Adding a key = one line in `src/shared/StateKeys.luau`. Not persisted yet (DataS
 ## Movement (server API) : ServerScriptService.Hollow.Services.Movement
 - `Movement.lock(player, reason, {move=true, jump=true, sprint=true, dodge=true})` (omit table = lock everything), `Movement.unlock(player, reason)`. Locks stack by reason.
 - `Movement.setSpeed(player, reason, multiplier)` / `Movement.setSpeed(player, reason, nil)` to clear. Multipliers multiply (e.g. hunger slow, chase adrenaline).
+- `Movement.spend(player, amount)`: takes stamina for something that lasts (flying). Returns false when it runs out.
 - Replicated as Player attributes LockMove/LockJump/LockSprint/LockDodge (bool) and SpeedMult (number). The client controller obeys them.
 
 ## Character attributes (set on the SERVER only: client attribute writes never replicate)
@@ -55,19 +56,25 @@ Adding a key = one line in `src/shared/StateKeys.luau`. Not persisted yet (DataS
 | Dodging | Movement | bool, true for exactly the i-frames |
 | DodgeKind, DodgeDir, DodgeStart | Movement | "Dash", "Roll" or "Backstep", world direction, server time |
 | IFrameUntil | Movement | number, server time |
-| Attacking | Combat | bool. Blocks sprint. A dodge is allowed from RecoverAt on, and ends the attack |
-| RecoverAt | Combat | number, server time: the attack can be cut short by a dash or roll from here. Ask `CharacterState.canDodge` |
+| Attacking | Combat | bool. Blocks sprint. A dodge or a block is allowed from RecoverAt on, and ends the attack |
+| RecoverAt | Combat | number, server time: the attack can be cut short by a dash, roll or block from here. Ask `CharacterState.canDodge` |
 | MarrowOut | Combat | bool. The kagune is out; for players only the 1 key changes it |
 | MarrowReady | Combat | number, server time. Attacks work from here (it has finished growing) |
 | Blocking | Combat | bool, true while F is held and the kagune is closed round the body. Hits from the front 200 degrees do a quarter |
 | BlockGuard, BlockHitAt | Combat | guard strength left after the last blocked hit, and its server time. Read them through `Combat/Block.guardOf` (maximum `Block.STRENGTH`) |
 | BlockBroken | Combat | bool, the guard was broken. Ask `Combat/Block.isBroken`: it can be raised again at half strength |
+| Flight | FlightService | "Fly", "Glide" or nil. Lantern Moth only; ask `Combat/FlightRules` |
+| Breakout | Combat | number 0..1, players only: fills with attacks taken. Full: the dash key while stunned by hits breaks out (`Combat.Breakout` remote) |
 | StunnedUntil | Combat | number, server time. Blocks move, sprint, dodge |
 | SafeUntil | PvPService | number, server time. Just spawned, or broke out of a long stun string: nothing hurts it. Counts as i-frames in `CharacterState.hasIFrames`. Ends at its first attack |
 
+Air combo: `performMove(model, "Rise", dir)` counts only as the fourth of a chain; if it lands, the next `"Lash"` is the form's Drop. A move with `launch` carries both up, one with `slam` throws the target down (`Combat/Push.hover`, `slam`, `fall`).
+
+A move with `rush` travels (Nightdive): the client glides between `from` and `to`, and the server checks the lane up to `reach` from where it began. `Combat.Hit` carries `"slipped"` when someone dashed through the hit and the attacker was stunned.
+
 NPC fighters: tag the model `HollowCombatant`, attack with `CombatService.performMove(model, kind, dir)`, block or parry with `CombatService.guard(model, on, tryParry)`. With the attribute `KaguneStays` the NPC sets `MarrowOut` itself. `Services.SparringService` is the example.
 
-Player attributes from PvPService: `PvPSafe` (bool, in a story part: no PvP either way), `InFightUntil` (server time; leaving before then is a loss), `Streak`. `Kills` and `Deaths` are PlayerState keys.
+Player attributes from PvPService: `PvPSafe` (bool, in a story part: no PvP either way), `InFightUntil` (server time: in combat with a real player until then. Ask `Combat/PvP.inCombat(player)`, server or client; leaving before then is a loss), `Streak`. `Kills` and `Deaths` are PlayerState keys.
 Time base everywhere: `workspace:GetServerTimeNow()`, never os.clock.
 Helpers: `ReplicatedStorage.Hollow.CharacterState` -> `hasIFrames(char)`, `isStunned(char)`, `canAct(char)`.
 
@@ -75,6 +82,7 @@ Helpers: `ReplicatedStorage.Hollow.CharacterState` -> `hasIFrames(char)`, `isStu
 Taken by the controller: LeftShift / ButtonB (hold = sprint, tap = roll), L3 sprint, LeftControl / R3 shiftlock (press on, press off), LeftAlt lets the cursor out during shiftlock. The mouse is locked only while shiftlock is on; otherwise the cursor is free and holding the right button turns the camera. Mouse wheel = zoom.
 Taken by combat: 1 / D-pad down pulls the kagune out and puts it away; attacks do nothing while it is away. Hold F / L1 / touch: block, only while it is out. F pressed just before a hit lands is a parry.
 
+Taken by flight, only with the Lantern Moth: T / D-pad left / touch, and C (hold) to sink.
 Taken by movement: Q / B / touch is the dash. Shift is sprint (hold) and roll (tap); on a gamepad sprint is L3 and there is no roll.
 
 ## Camera (client) : StarterPlayerScripts.Hollow.Controllers.CameraController
@@ -99,6 +107,7 @@ There is no Rojo server running on the shared machine yet, so Studio is updated 
 
 ## Movement feel (current numbers, see Config)
 - `Controllers.CharacterController` owns speed and heading: Jog 13, sprint 21 studs/s, with acceleration, braking and turn rates, so runs curve and turning back plants first. API: `dodged`, `isSprinting()`, `isDodging()`, `face(direction, seconds)`.
+- Attacks move the player through `strike(aim, move, target)` and `endStrike()`: a slower walk plus one smooth glide into the hit. Do not set the root's velocity for an attack. Pushes on anyone go through `Combat/Push.apply(root, velocity, duration)`. Numbers and reasons: `vault/Design/Combat feel.md`.
 - Sprint drains 14/s, regen 28/s after 0.9 s (1.6 s if you ran dry). Running dry stops the sprint until stamina reaches 35 and you press sprint again.
 - Dash (Q): 18 stamina, 18 studs in 0.36 s, i-frames 0.2 s, cooldown 0.85 s. Any direction, forward if none is held, once per jump in the air (gravity still applies). It cuts an attack short from its cancel point, and an attack cuts the dash short after the i-frames. Numbers in `Config.Dodges`.
 - Roll: 22 stamina, 12.5 studs in 0.72 s, i-frames 0.43 s. With no direction held it is a backstep (14 stamina, 6.5 studs, i-frames 0.24 s). No air dodge.

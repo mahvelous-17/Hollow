@@ -4,6 +4,7 @@
 --   Movement.lock(player, "Combat", { sprint = true })
 --   Movement.unlock(player, "Combat")
 --   Movement.setSpeed(player, "Hunger", 0.85)                -- nil clears
+--   Movement.spend(player, amount)                          -- false when stamina runs out
 -- The client predicts sprint and dodge for responsiveness; the server owns stamina, cooldowns,
 -- i-frames and the replicated character attributes (Sprinting, Dodging, IFrameUntil, and DodgeKind,
 -- DodgeDir and DodgeStart, which other clients use to draw the roll).
@@ -90,6 +91,19 @@ function Movement.setSpeed(player: Player, reason: string, multiplier: number?)
 	assert(multiplier == nil or (type(multiplier) == "number" and multiplier >= 0), "bad multiplier")
 	st(player).speeds[reason] = multiplier
 	publishLocks(player)
+end
+
+--- Take stamina for something that goes on for a while (flying). Returns false when it runs out,
+--- which also winds the player: they must recover before they can sprint again.
+function Movement.spend(player: Player, amount: number): boolean
+	local s = st(player)
+	s.lastUse = os.clock()
+	local left = PlayerState.get(player, "Stamina") - amount
+	PlayerState.set(player, "Stamina", math.max(left, 0))
+	if left <= 0 then
+		s.exhausted = true
+	end
+	return left > 0
 end
 
 function Movement.isSprinting(player: Player): boolean

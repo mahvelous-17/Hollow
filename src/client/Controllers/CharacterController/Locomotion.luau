@@ -25,6 +25,7 @@ local Hollow = ReplicatedStorage:WaitForChild("Hollow")
 local Config = require(Hollow:WaitForChild("Config"))
 local Idle = require(script.Parent:WaitForChild("Idle"))
 local Strides = require(script.Parent:WaitForChild("Strides"))
+local FlightMotion = require(script.Parent:WaitForChild("FlightMotion"))
 
 local DODGES = Config.Dodges
 local DASH_CATCH = 0.2 -- seconds into a dash when the foot comes down to catch it
@@ -521,7 +522,9 @@ local function animate(rig: Rig, dt: number, now: number)
 	local hit = workspace:Raycast(rootCF.Position, Vector3.new(0, -(rig.stand + 1.1), 0), rig.params)
 	local v = root.AssemblyLinearVelocity
 	local vy = v.Y
-	local grounded = hit ~= nil and vy < 12
+	local flight = FlightMotion.of(rig.model, root)
+	local flying = flight ~= nil and flight.mode ~= nil
+	local grounded = hit ~= nil and vy < 12 and not flying
 	if grounded and hit and hit.Instance:IsA("BasePart") then
 		v -= (hit.Instance :: BasePart):GetVelocityAtPosition(hit.Position)
 	end
@@ -544,7 +547,7 @@ local function animate(rig: Rig, dt: number, now: number)
 
 	-- ---- landing
 	if not grounded then
-		rig.fallSpeed = math.max(rig.fallSpeed, -vy)
+		rig.fallSpeed = if flying then 0 else math.max(rig.fallSpeed, -vy)
 	elseif not rig.grounded then
 		local impact = clamp(rig.fallSpeed, 0, 110)
 		if impact > 12 then
@@ -863,6 +866,33 @@ local function animate(rig: Rig, dt: number, now: number)
 			out[side .. "Elbow"] = out[side .. "Elbow"]:Lerp(deg(shape.elbow, 0, 0), dashW)
 		end
 		out[side .. "Wrist"] = deg(wrist, 0, 0)
+	end
+
+	-- ---- flight: hung from the wings, upright to hover and stretched out flat at speed
+	if flight then
+		local w = smooth(flight.w) * (1 - 0.6 * dashW) * (1 - rollW)
+		local flatOut = clamp(flight.pitch / 68, 0, 1)
+		local stroke = cos(flight.angle - 0.9) * flight.power -- the body answers a moment after the wings
+		local about = CFrame.new(0, 0.3 - 0.32 * stroke, 0)
+			* CFrame.Angles(0, 0, rad(flight.bank))
+			* deg(-flight.pitch - 3 * stroke, 0, 0)
+		pelvis = pelvis:Lerp(about * rig.pelvis0, w)
+		local function pose(name: string, goal: CFrame)
+			out[name] = out[name]:Lerp(goal, w)
+		end
+		pose("Waist", deg(6 + 10 * flatOut + 4 * stroke, 0, 0))
+		pose("Neck", deg(math.min(flight.pitch * 0.62, 46), clamp(rig.yawRate * 5, -30, 30), 0))
+		for _, side in { "Right", "Left" } do
+			local s = if side == "Right" then 1 else -1
+			local drift = 4 * sin(now * 1.9 + s) * (1 - flatOut) -- the legs never hang quite still
+			local front = if s == 1 then 1 else 0 -- one knee drawn up, the other leg trailing
+			pose(side .. "Hip", deg(mix(6 + 20 * front, -10 + 8 * front, flatOut) + drift + 6 * stroke, 0, s * 4))
+			pose(side .. "Knee", deg(-mix(22 + 34 * front, 8 + 12 * front, flatOut) + drift, 0, 0))
+			pose(side .. "Ankle", deg(-34, 0, 0))
+			pose(side .. "Shoulder", deg(mix(-8, -34, flatOut) - 5 * stroke, 0, s * (mix(34, 18, flatOut) + 5 * stroke)))
+			pose(side .. "Elbow", deg(mix(32, 12, flatOut), 0, 0))
+			pose(side .. "Wrist", ID)
+		end
 	end
 
 	-- ---- roll: the whole body turns over a ball on the ground

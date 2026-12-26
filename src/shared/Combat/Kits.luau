@@ -7,18 +7,22 @@
 
 local Players = game:GetService("Players")
 
+local LanternMoves = require(script.Parent:WaitForChild("LanternMoves"))
 local MarrowLash = require(script.Parent:WaitForChild("MarrowLash"))
 local MyriadMoves = require(script.Parent:WaitForChild("MyriadMoves"))
 
-export type Kit = { name: string, chain: { string }, Skewer: string, Guard: string? }
+-- Rise and Drop: the air combo (MarrowLash.AIR_TIME)
+export type Kit = { name: string, chain: { string }, Rise: string, Drop: string, Skewer: string, Guard: string?, flies: boolean? }
 
 local Kits = {}
 
-Kits.Marrow = { name = MarrowLash.ABILITY_NAME, chain = MarrowLash.LASH_CHAIN, Skewer = "Skewer" } :: Kit
-Kits.Myriad = { name = "Myriad", chain = MyriadMoves.CHAIN, Skewer = "Burrow", Guard = "Carapace" } :: Kit
+Kits.Marrow = { name = MarrowLash.ABILITY_NAME, chain = MarrowLash.LASH_CHAIN, Rise = "Uproot", Drop = "Hammerfall", Skewer = "Skewer" } :: Kit
+Kits.Myriad = { name = "Myriad", chain = MyriadMoves.CHAIN, Rise = "Breach", Drop = "Collapse", Skewer = "Burrow", Guard = "Carapace" } :: Kit
+-- burning wings
+Kits.Lantern = { name = "Lantern Moth", chain = LanternMoves.CHAIN, Rise = "Updraft", Drop = "Cinderfall", Skewer = "Nightdive", flies = true } :: Kit
 
 function Kits.find(moveId: string): MarrowLash.Move?
-	return MarrowLash.Moves[moveId] or MyriadMoves.Moves[moveId]
+	return MarrowLash.Moves[moveId] or MyriadMoves.Moves[moveId] or LanternMoves.Moves[moveId]
 end
 
 --- The kit of a character, from the KaguneForm attribute the server sets. A fresh
@@ -29,7 +33,7 @@ function Kits.of(model: Model): Kit
 		local owner = Players:GetPlayerFromCharacter(model)
 		form = owner and owner:GetAttribute("KaguneForm")
 	end
-	return if form == "Myriad" then Kits.Myriad else Kits.Marrow
+	return if form == "Myriad" then Kits.Myriad elseif form == "Lantern" then Kits.Lantern else Kits.Marrow
 end
 
 function Kits.cooldown(move: MarrowLash.Move): number

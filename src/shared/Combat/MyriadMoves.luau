@@ -9,6 +9,9 @@
 	    Undertow   the low tail hooks the legs and drags the target a step closer
 	    Drumbeat   three stabs, one tail after another
 	    Auger      all three tails twist into one drill and ram straight ahead
+	  Air combo (jump held)
+	    Breach     every tail comes up from below at once and lifts the target
+	    Collapse   they fold over it and bring it down
 	  E  Burrow    the tails dive into the ground and come up as a closing jaw
 	               under the nearest target ahead. The cracks show where; step off.
 	  R  Carapace  the tails wrap round the body. A hit in that window does a fifth
@@ -45,15 +48,15 @@ M.Moves = {
 		endAt = 0.48,
 		damage = 7,
 		stun = 0.55,
-		knockback = 3,
+		knockback = 7,
 		lift = 0,
 		heavy = false,
 		level = 1,
 		hitbox = box(14, 7, 11, 0, 0.5, -5.5),
-		hitstop = 0.09,
+		hitstop = 0.05,
 		shake = 0.2,
-		lunge = 16,
-		moveSpeed = 0.35,
+		step = 2.6,
+		moveSpeed = 0.55,
 		tendrils = {
 			R = { at(0, 6, 3, 0), at(0.11, 9.5, 3.6, -0.5), at(0.16, 7, 2, -7.5), at(0.2, 0.8, 1.2, -10.5), at(0.26, -3.6, 1.2, -9.5) },
 			L = { at(0, -6, 3, 0), at(0.11, -9.5, 4.4, -0.5), at(0.16, -7, 3.2, -7), at(0.2, -0.8, 2.8, -10), at(0.26, 3.6, 2.8, -9) },
@@ -71,15 +74,15 @@ M.Moves = {
 		endAt = 0.48,
 		damage = 7,
 		stun = 0.6,
-		knockback = -24, -- toward the attacker
+		knockback = -16, -- toward the attacker
 		lift = 0,
 		heavy = false,
 		level = 1,
 		hitbox = box(14, 6, 12, 0, -0.5, -6),
-		hitstop = 0.09,
+		hitstop = 0.05,
 		shake = 0.2,
-		lunge = 8,
-		moveSpeed = 0.3,
+		step = 1.4,
+		moveSpeed = 0.5,
 		tendrils = { -- the upper tails draw back and up, ready to stab
 			R = { at(0, 5, 3, -5), at(0.2, 6.8, 5.6, 0.5), at(0.26, 7, 5.8, 1) },
 			L = { at(0, -5, 3, -5), at(0.2, -6.8, 5.6, 0.5), at(0.26, -7, 5.8, 1) },
@@ -106,10 +109,10 @@ M.Moves = {
 		heavy = false,
 		level = 1,
 		hitbox = box(7, 8, 13, 0, 0, -6.5),
-		hitstop = 0.045,
+		hitstop = 0.03,
 		shake = 0.16,
-		lunge = 12,
-		moveSpeed = 0.25,
+		step = 2,
+		moveSpeed = 0.45,
 		tendrils = {
 			R = { at(0, 6.5, 5, 0), at(0.09, 5, 4.6, 2.2), at(0.17, 0.5, 1.6, -12.5), at(0.21, 0.5, 1.6, -12), at(0.37, 5.8, 4.2, -4.5) },
 			L = { at(0, -6.5, 5, 0), at(0.17, -5.4, 4.8, 2.4), at(0.27, -0.4, 0.8, -12.5), at(0.31, -0.4, 0.8, -12), at(0.42, -4.6, 3.4, -6) },
@@ -125,17 +128,17 @@ M.Moves = {
 		settleAt = 0.5,
 		cancelAt = 0.7,
 		endAt = 0.86,
-		damage = 14,
+		damage = 15,
 		stun = 1.1,
-		knockback = 58,
+		knockback = 38,
 		lift = 26,
 		heavy = true,
 		level = 3,
 		hitbox = box(9, 8, 16, 0, 0, -8),
-		hitstop = 0.16,
+		hitstop = 0.11,
 		shake = 0.55,
-		lunge = 18,
-		moveSpeed = 0.15,
+		step = 3.2,
+		moveSpeed = 0.3,
 		-- the tails wind round one line while it cocks back over the right shoulder,
 		-- and are one drill by the time it drives forward
 		braid = { from = 0.06, to = 0.26, turns = 1 },
@@ -146,6 +149,59 @@ M.Moves = {
 		low = { at(0, 0, -0.4, -11), at(0.12, 6, 1.5, -2), at(0.21, 3.6, 5.4, 4.6), at(0.29, 2.2, 3, -5.5), at(0.36, 0, 0.9, -12), at(0.44, 0, 0.8, -13) },
 		smears = {}, -- the drill itself is the picture
 		sound = { swing = "swingHeavy", swingAt = 0.22, hit = "slam" },
+	} :: Move,
+
+	Breach = {
+		id = "Breach",
+		hitAt = 0.22,
+		cancelAt = 0.4,
+		endAt = 0.54,
+		damage = 6,
+		stun = 1.1,
+		knockback = 0,
+		lift = 0,
+		pull = 6,
+		launch = 8.5,
+		heavy = false,
+		level = 2,
+		hitbox = box(11, 9, 12, 0, 0.5, -6),
+		hitstop = 0.07,
+		shake = 0.4,
+		step = 2.4,
+		moveSpeed = 0.4,
+		tendrils = {
+			R = { at(0, 5.8, 4.2, -4.5), at(0.1, 6.5, -0.4, 1), at(0.16, 4.2, -2, -7), at(0.22, 1.4, 2, -10.5), at(0.28, 1.2, 8.5, -8.5), at(0.35, 2.2, 10.8, -5) },
+			L = { at(0, -4.6, 3.4, -6), at(0.1, -6.5, -0.4, 1), at(0.16, -4.2, -2, -7), at(0.22, -1.4, 2, -10.5), at(0.28, -1.2, 8.5, -8.5), at(0.35, -2.2, 10.8, -5) },
+		},
+		low = { at(0, 0, -0.4, -11), at(0.1, 0, -1.8, -2), at(0.22, 0, -1, -10), at(0.3, 0, 5.5, -10.5) },
+		smears = { { side = "R", from = 0.08, to = 0.34 }, { side = "L", from = 0.08, to = 0.34 } },
+		sound = { swing = "swingHeavy", swingAt = 0.13, hit = "hit" },
+	} :: Move,
+
+	Collapse = {
+		id = "Collapse",
+		hitAt = 0.23,
+		cancelAt = 0.5,
+		endAt = 0.66,
+		damage = 13,
+		stun = 1.15, -- long enough for Burrow to follow
+		knockback = 12,
+		lift = 0,
+		slam = true,
+		heavy = true,
+		level = 3,
+		hitbox = box(11, 14, 12, 0, -1, -5.5),
+		hitstop = 0.1,
+		shake = 0.55,
+		step = 1.5,
+		moveSpeed = 0.3,
+		tendrils = {
+			R = { at(0, 2.2, 10.8, -5), at(0.1, 3.4, 11.5, 2), at(0.17, 2.4, 9.5, -6), at(0.23, 0.9, 0.4, -10), at(0.31, 0.9, -2.2, -8.5) },
+			L = { at(0, -2.2, 10.8, -5), at(0.1, -3.4, 11.5, 2), at(0.17, -2.4, 9.5, -6), at(0.23, -0.9, 0.4, -10), at(0.31, -0.9, -2.2, -8.5) },
+		},
+		low = { at(0, 0, 5.5, -9), at(0.12, 0, 7, -2), at(0.23, 0, 0, -11.5), at(0.31, 0, -2, -10) },
+		smears = { { side = "R", from = 0.08, to = 0.34 }, { side = "L", from = 0.08, to = 0.34 } },
+		sound = { swing = "swingHeavy", swingAt = 0.13, hit = "slam" },
 	} :: Move,
 
 	Burrow = {
@@ -165,9 +221,9 @@ M.Moves = {
 		-- the spot is fixed at lockAt, under the first target in `seek`, and shows as
 		-- cracks until hitAt; nobody there: it comes up `reach` studs ahead
 		burrow = { lockAt = 0.3, seek = box(10, 12, 32, 0, 0, -16), reach = 18 },
-		hitstop = 0.14,
+		hitstop = 0.1,
 		shake = 0.5,
-		lunge = 0,
+		step = 0,
 		moveSpeed = 0.15,
 		tendrils = {
 			R = { at(0, 5, 4, -1), at(0.18, 4.6, 8.5, 1), at(0.24, 3.6, 5, -5), at(0.3, 2.6, -4.5, -6.5), at(0.68, 2.6, -6, -6.5) },
@@ -197,7 +253,7 @@ M.Moves = {
 		hitbox = NO_BOX,
 		hitstop = 0,
 		shake = 0,
-		lunge = 0,
+		step = 0,
 		moveSpeed = 0.3,
 		tendrils = {},
 		smears = {},
@@ -213,14 +269,14 @@ M.Moves = {
 		endAt = 0.6,
 		damage = 10,
 		stun = 1.2,
-		knockback = 44,
+		knockback = 30,
 		lift = 14,
 		heavy = true,
 		level = 3,
 		hitbox = box(21, 9, 21, 0, 0.5, 0),
-		hitstop = 0.14,
+		hitstop = 0.1,
 		shake = 0.5,
-		lunge = 0,
+		step = 0,
 		moveSpeed = 0.2,
 		tendrils = {
 			R = { at(0, 4, 3, -2), at(0.14, 10.5, 3, -4), at(0.26, 10, 3, -4) },

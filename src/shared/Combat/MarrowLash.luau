@@ -2,7 +2,9 @@
 --[[
 	Marrow Lash — Hollow's first ghoul combat ability (original design).
 
-	Two bone-and-sinew tendrils burst from the shoulder blades. The kit is:
+	Four bone-and-sinew arms burst from the back: an upper pair with hooks from the
+	shoulder blades, a lower pair with forked claws from the small of the back. The
+	lower arm of a side follows the upper one's strike (Tendrils.luau). The kit is:
 	  * Lash 1-4  (M1 / R2 / touch): a four-hit chain. 1 and 2 alternate single
 	    tendril sweeps, 3 is a cross slash with both, 4 is an overhead slam finisher
 	    that launches the target.
@@ -22,12 +24,12 @@ export type Move = {
 	id: string,
 	-- timeline (seconds from the press)
 	hitAt: number, -- the single damage frame
-	cancelAt: number, -- next input is accepted from here (buffer opens 0.25 s earlier)
+	cancelAt: number, -- next input is accepted from here (buffer opens INPUT_BUFFER earlier)
 	endAt: number, -- pose and tendrils are back at rest
 	-- hit
 	damage: number,
 	stun: number, -- seconds the victim cannot act
-	knockback: number, -- studs/s away from attacker (horizontal)
+	knockback: number, -- studs/s away from attacker (horizontal), on average over Push.time(move)
 	lift: number, -- studs/s upward
 	pull: number?, -- if set: drag victim to this many studs in front of attacker
 	heavy: boolean, -- heavier feedback: longer hitstop, shockwave, knockdown
@@ -35,7 +37,8 @@ export type Move = {
 	-- feel
 	hitstop: number, -- seconds both sides freeze on a confirmed hit
 	shake: number, -- camera shake intensity (0..1)
-	lunge: number, -- studs/s forward step-in for the attacker
+	step: number, -- studs the attacker glides forward into the hit; up to twice that to reach a target
+	rush: { from: number, to: number, reach: number }?, -- a move that travels: when it glides (default: round hitAt), and how far from its start it can hit
 	moveSpeed: number, -- walk speed multiplier while the move plays
 	-- tendril tips, per side, HRP space. Missing side = that tendril stays at rest.
 	tendrils: { R: { Waypoint }?, L: { Waypoint }? },
@@ -52,21 +55,27 @@ export type Move = {
 	burrow: { lockAt: number, seek: { size: Vector3, offset: CFrame }, reach: number }?,
 	guard: { from: number, to: number }?, -- hits taken in this window are blocked
 	wrap: boolean?, -- the tails coil round the body
+	launch: number?, -- a hit carries both fighters this many studs up, to go on in the air
+	slam: boolean?, -- a hit throws the target straight down
 }
 
 local M = {}
 
 M.ABILITY_NAME = "Marrow Lash"
 M.COMBO_WINDOW = 0.65 -- seconds after a lash's cancelAt to press the next one
-M.COMBO_RESET = 0.85 -- lockout after the finisher before Lash 1 again
+M.COMBO_RESET = 0.7 -- lockout after the finisher before Lash 1 again
+-- Air combo: hold jump during the third hit and the fourth is the form's Rise instead of its
+-- finisher. If it lands, both hang in the air for AIR_TIME and the next M1 is its Drop.
+M.AIR_TIME = 0.95
 M.SKEWER_COOLDOWN = 6
 M.MARROW_LINGER = 6 -- NPC attackers only: the kagune retracts after this long without attacking
 M.DRAW_TIME = 1.6 -- seconds from pulling the kagune out (1) until it can attack; the length of both growths
-M.INPUT_BUFFER = 0.25
+M.INPUT_BUFFER = 0.4 -- a press this long before it can come out is kept
 M.SERVER_LEEWAY = 0.12 -- network jitter allowance on the server's busy check
 
 -- Rest pose of each tendril tip (HRP space), mirrored for L.
 M.REST_TIP = Vector3.new(2.8, 6.2, 0.6)
+M.REST_TIP_LOW = Vector3.new(6.2, 0.9, 0.2) -- the lower pair, out past the hips
 
 local function v(x: number, y: number, z: number): Vector3
 	return Vector3.new(x, y, z)
@@ -124,7 +133,68 @@ local skewer_R: { Waypoint } = {
 	{ t = 0.66, pos = v(2.8, 6.2, 0.6) },
 }
 
+-- Uproot: both arms rake up from the road.
+local rise_R: { Waypoint } = {
+	{ t = 0.00, pos = v(2.8, 6.2, 0.6) },
+	{ t = 0.09, pos = v(5.0, 0.2, 3.0) },
+	{ t = 0.15, pos = v(3.6, -1.6, -6.0) },
+	{ t = 0.21, pos = v(1.6, 2.6, -9.8) },
+	{ t = 0.27, pos = v(1.4, 9.0, -7.5) },
+	{ t = 0.34, pos = v(2.0, 11.8, -3.0) },
+	{ t = 0.52, pos = v(2.8, 6.2, 0.6) },
+}
+
+-- Hammerfall: both come down on whoever hangs in front.
+local drop_R: { Waypoint } = {
+	{ t = 0.00, pos = v(2.4, 10.5, -1.0) },
+	{ t = 0.09, pos = v(2.6, 12.0, 3.0) },
+	{ t = 0.16, pos = v(1.8, 10.8, -4.5) },
+	{ t = 0.22, pos = v(1.0, 0.8, -9.0) },
+	{ t = 0.30, pos = v(1.0, -3.0, -6.5) },
+	{ t = 0.62, pos = v(2.8, 6.2, 0.6) },
+}
+
 M.Moves = {
+	Uproot = {
+		id = "Uproot",
+		hitAt = 0.21,
+		cancelAt = 0.4,
+		endAt = 0.52,
+		damage = 6,
+		stun = 1.1,
+		knockback = 0,
+		lift = 0,
+		pull = 6,
+		launch = 8.5,
+		heavy = false,
+		level = 2,
+		hitbox = { size = v(11, 9, 11), offset = CFrame.new(0, 0.5, -5.5) },
+		hitstop = 0.07,
+		shake = 0.4,
+		step = 2.6,
+		moveSpeed = 0.4,
+		tendrils = { R = rise_R, L = mirror(rise_R) },
+		sound = { swing = "swingHeavy", swingAt = 0.14, hit = "hit" },
+	} :: Move,
+	Hammerfall = {
+		id = "Hammerfall",
+		hitAt = 0.22,
+		cancelAt = 0.48,
+		endAt = 0.64,
+		damage = 14,
+		stun = 0.9,
+		knockback = 12,
+		lift = 0,
+		slam = true,
+		heavy = true,
+		hitbox = { size = v(11, 14, 12), offset = CFrame.new(0, -1, -5.5) },
+		hitstop = 0.1,
+		shake = 0.6,
+		step = 1.5,
+		moveSpeed = 0.3,
+		tendrils = { R = drop_R, L = mirror(drop_R) },
+		sound = { swing = "swingHeavy", swingAt = 0.13, hit = "slam" },
+	} :: Move,
 	Lash1 = {
 		id = "Lash1",
 		hitAt = 0.19,
@@ -132,14 +202,14 @@ M.Moves = {
 		endAt = 0.46,
 		damage = 7,
 		stun = 0.5,
-		knockback = 6,
+		knockback = 8,
 		lift = 0,
 		heavy = false,
 		hitbox = { size = v(13, 7, 11), offset = CFrame.new(0, 0.5, -5.5) },
-		hitstop = 0.09,
+		hitstop = 0.05,
 		shake = 0.18,
-		lunge = 16,
-		moveSpeed = 0.35,
+		step = 2.6,
+		moveSpeed = 0.55,
 		tendrils = { R = lash1R },
 		sound = { swing = "swing", swingAt = 0.13, hit = "hit" },
 	} :: Move,
@@ -150,14 +220,14 @@ M.Moves = {
 		endAt = 0.46,
 		damage = 7,
 		stun = 0.5,
-		knockback = 6,
+		knockback = 8,
 		lift = 0,
 		heavy = false,
 		hitbox = { size = v(13, 7, 11), offset = CFrame.new(0, 0.5, -5.5) },
-		hitstop = 0.09,
+		hitstop = 0.05,
 		shake = 0.18,
-		lunge = 16,
-		moveSpeed = 0.35,
+		step = 2.6,
+		moveSpeed = 0.55,
 		tendrils = { L = mirror(lash1R) },
 		sound = { swing = "swing", swingAt = 0.13, hit = "hit" },
 	} :: Move,
@@ -168,14 +238,14 @@ M.Moves = {
 		endAt = 0.50,
 		damage = 9,
 		stun = 0.6,
-		knockback = 8,
+		knockback = 9,
 		lift = 0,
 		heavy = false,
 		hitbox = { size = v(11, 9, 11), offset = CFrame.new(0, 0.5, -5.5) },
-		hitstop = 0.11,
+		hitstop = 0.06,
 		shake = 0.25,
-		lunge = 18,
-		moveSpeed = 0.3,
+		step = 2.8,
+		moveSpeed = 0.5,
 		tendrils = { R = cross_R, L = mirror(cross_R) },
 		sound = { swing = "swingHeavy", swingAt = 0.14, hit = "hit" },
 	} :: Move,
@@ -184,16 +254,16 @@ M.Moves = {
 		hitAt = 0.38,
 		cancelAt = 0.62,
 		endAt = 0.80,
-		damage = 15,
+		damage = 14,
 		stun = 1.1,
-		knockback = 55,
+		knockback = 36,
 		lift = 32,
 		heavy = true,
 		hitbox = { size = v(9, 10, 13), offset = CFrame.new(0, 0.5, -6.5) },
-		hitstop = 0.2,
+		hitstop = 0.12,
 		shake = 0.6,
-		lunge = 10,
-		moveSpeed = 0.1,
+		step = 2.2,
+		moveSpeed = 0.3,
 		tendrils = { R = slam_R, L = mirror(slam_R) },
 		sound = { swing = "swingHeavy", swingAt = 0.30, hit = "slam" },
 	} :: Move,
@@ -209,10 +279,10 @@ M.Moves = {
 		pull = 5,
 		heavy = false,
 		hitbox = { size = v(5, 6, 20), offset = CFrame.new(0, 0.5, -10) },
-		hitstop = 0.13,
+		hitstop = 0.08,
 		shake = 0.35,
-		lunge = 0,
-		moveSpeed = 0.15,
+		step = 0,
+		moveSpeed = 0.3,
 		tendrils = { R = skewer_R, L = mirror(skewer_R) },
 		sound = { swing = "skewer", swingAt = 0.21, hit = "pierce" },
 	} :: Move,
@@ -230,6 +300,11 @@ M.Sounds = {
 	slam = { ids = { "rbxassetid://9125484367" }, volume = 0.55, pitch = { 0.95, 1.05 } },
 	pierce = { ids = { "rbxassetid://9114484128" }, volume = 0.5, pitch = { 1.1, 1.25 } },
 	parry = { ids = { "rbxassetid://9119747138" }, volume = 0.6, pitch = { 1.1, 1.2 } },
+	-- the Lantern Moth: fire catching, flaring open and going out
+	ignite = { ids = { "rbxassetid://103911273184692" }, volume = 0.6, pitch = { 0.95, 1.05 } },
+	flare = { ids = { "rbxassetid://104235765288348" }, volume = 0.6, pitch = { 0.85, 0.95 } },
+	gutter = { ids = { "rbxassetid://104235765288348" }, volume = 0.4, pitch = { 1.15, 1.3 } },
+	wingbeat = { ids = { "rbxassetid://9120972321" }, volume = 0.4, pitch = { 0.5, 0.58 } },
 	emerge = { ids = { "rbxassetid://9113660936" }, volume = 0.45, pitch = { 0.6, 0.7 } },
 }
 

@@ -12,6 +12,8 @@ Aaron's ask (Dec 23): a working PvP system with a parry, the kagune on 1, and a 
 | Dash | Q | B |
 | Parry | tap F as the hit comes | L1 |
 | Block | hold F | L1 |
+| Air combo | hold Space during the third M1 | A |
+| Break out of a combo | Q with a full meter | B |
 | Roll | tap Shift | none |
 | Sprint | hold Shift | L3 |
 
@@ -27,6 +29,8 @@ Aaron's ask (Dec 23): a working PvP system with a parry, the kagune on 1, and a 
 
 ![[dash_before_after.jpg]]
 
+**Punish (Dec 26).** Dash through a hit during the untouchable 0.2 s and the attacker stumbles, open for 0.6 s: enough to start a combo, less than a parry's 1.1 s. One dash pays once. Works on the sparring partner too. Number: `SLIP_STUN` in `Combat/PvP`.
+
 ## Parry
 F must go down at most 0.3 s before the hit, with the attacker in front. No damage; the attacker is stunned for 1.1 s and thrown back a little, which is enough for a free combo. A try that catches nothing starts a 0.75 s cooldown, so mashing F does not work, but holding F still blocks. Numbers: `Combat/Block`.
 
@@ -39,17 +43,19 @@ A lash lands 0.2 s after it starts, so a parry is mostly a read of the rhythm. T
 In shiftlock an attack goes where the camera looks. With a free camera it goes where you are walking, and if you stand still it turns to the closest target, the ones in front first. While you block with a free camera the body keeps turning to the closest target, because the block only covers the front.
 
 ## Sparring partner
-A masked ghoul stands on the street south of the spawn, so fights can be practised alone. Walk up with the kagune out and it fights with the same moves as a player: strings of two to four lashes on a steady 0.5 s beat, a Skewer from range, and sometimes a block or a parry. Put the kagune away or walk off and it goes home and heals. Players in the story are left alone. Numbers and the on/off switch: `Config.Sparring`.
+A masked ghoul stands on the street south of the spawn, so fights can be practised alone. Walk up with the kagune out and it fights with the same moves as a player: strings of two to four lashes on a steady 0.5 s beat, sometimes one that ends in an air combo, a Skewer from range, and sometimes a block or a parry. Put the kagune away or walk off and it goes home and heals. Players in the story are left alone. Numbers and the on/off switch: `Config.Sparring`.
 
 ![[pvp_kill_feed_sparring.jpg]]
 
 ## Rules between players
 All in `Combat/PvP`.
-- Players do 80% damage to each other. Each hit of a string does 8% less than the one before, down to 40%.
+- Players do 80% damage to each other. Each attack of a string does 8% less than the one before, down to 40%. An attack with several hits counts once, and what rounding takes from one hit goes to the next.
+- 8 attacks taken fill the breakout meter (two full combos): Q then ends the combo you are in and throws the attacker off. See [[Combat feel]].
 - After 3 s of being stunlocked a player breaks free with 0.7 s of safety, however many people are hitting them.
 - 4 s of safety after spawning. Attacking ends it.
 - No PvP during the story: Intro, Apartment, Hunt and Chase.
-- For 12 s after a hit both players are in a fight. Leaving the game then counts as a loss.
+- **In combat:** when one real player hits another, both are in combat for 12 s, and every new hit restarts it. Blocked and parried hits count. NPCs and the sparring partner never start it. It ends early on death. The screen shows `In combat` with the seconds left.
+- **While in combat** the Lantern Moth cannot fly, and leaving the game counts as a loss. The time is `FIGHT_TIME` in `Combat/PvP`.
 - Wins, losses and a streak are kept. Kill feed top left, banner for the two players. Nothing is paid out yet; `PvPService.beaten` is there for rewards.
 
 ## Fairness over the network
