@@ -1,0 +1,38 @@
+# Combat: Stormline
+
+The fast one. A kagune worn on the arms and legs: copper cords run from a cage on the back to porcelain cuffs and greaves, and glass-edged blades grow out of the forearms, elbows and calves, with mint lightning in the glass. Our own design. Aaron asked (Dec 26) for a fast fighter in the spirit of a lightning ghoul, quick like Executioner but not like it, and not more tentacles. The electric stun comes later.
+
+Numbers are in `Combat/StormlineMoves`, body poses in `Combat/Poses`, sounds in `Combat/MyriadSounds`, the look in `CombatController/Stormline`. The model is built by `blender/stormline_kit.py` (then `stormline_holes.py`).
+
+![[stormline_model.jpg]]
+*The seven pieces on a stand-in body, in Blender.*
+
+## Moves
+
+| Move | Input | Lands after | Damage |
+|---|---|---|---|
+| Jolt, a straight right | M1 1 | 0.15 s | 5 |
+| Rake, the left elbow | M1 2 | 0.15 s | 6 |
+| Cyclone, a spinning kick | M1 3 | 0.19 s | 7 |
+| Thunderclap, a somersault into a heel drop | M1 4 | 0.30 s | 13 |
+| Skyhook, a flip kick that launches | M1 4 with jump held | 0.18 s | 5 |
+| Groundstrike | M1 in the air after it | 0.22 s | 12 |
+| Surge, a dash up to 22 studs | E, 6 s | 0.34 s | 11 |
+| Tempest, a spin on the hands, hits all round | R, 9 s | 0.20 s, then every 0.13 s | 3 + 3 + 3 + 5 |
+
+## Balance
+
+Worked out from the move data with the PvP rules (80% damage, 8% less per attack in a string), as in [[Combat - Bellwether]].
+
+| M1 string on a player | Damage | Time | Damage per second | First hit lands after |
+|---|---|---|---|---|
+| Marrow Lash | 25 | 2.5 s | 10.1 | 0.19 s |
+| Bellwether | 37 | 3.7 s | 10.0 | 0.36 s |
+| **Stormline** | **21** | **2.2 s** | **9.6** | **0.15 s** |
+
+- **Strength:** the first hit lands before anyone else's, so it wins a straight M1 race up close, and it is ready again soonest.
+- **Weakness:** the M1s reach 8 to 10 studs against 11 to 13 for Marrow, one string does the least damage, and four blocked M1s take little from a guard. Breakout fills per attack taken, so it gives the target a way out after less damage than any other form.
+
+## Adding the stun later
+
+`StormlineMoves.CHARGE` says how much charge one hit of each move should leave on its target. Nothing reads it yet. The server would add it up where a hit lands (`CombatService`, `land`), and `Stormline.arc(a, b, width, life)` draws a bolt between any two points for the look.
