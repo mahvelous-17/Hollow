@@ -49,19 +49,22 @@ Worked out from the move data with the PvP rules (80% damage, 8% less per attack
 
 ## Effects
 
-Aaron asked (Dec 26) for better effects than the thin white lines of the first version. All of the light is now painted by `tools/ui_art/stormline_vfx.py` and drawn by `StormlineFX` on beams and particles.
+Aaron asked twice on Dec 26: first for better effects than thin white lines, then for a more 3D, realistic feel, because painted pictures still looked like flat images. So the effects are now solid meshes (`blender/stormline_fx_kit.py`, in `ReplicatedStorage.Hollow.Combat.StormlineFxKit`), played by `StormlineFX`.
 
-- **Lightning:** four pictures of forked lightning. A bolt changes picture and bend about 30 times a second, which makes it flicker.
-- **Slashes:** each move has its own crescent along the path of the blade, tilted so a camera behind the player sees its face and not its edge.
-- **Hits:** a 16-frame burst, sparks, a bolt from the blade that hit, and current crawling over the target. A heavy hit is bigger and crawls for longer.
-- **Road:** Thunderclap, Groundstrike, Surge and Tempest send a web of lightning over the ground.
-- **Brightness:** the place blooms a lot at night, so big lights are tinted mint and kept under a brightness of 1. Above that they turn into a white blob that hides the target.
-- **A beam draws its picture from its second end to its first**, and its width can't be negative. Turn the attachments round to flip one.
+- **Lightning:** four forked bolts with a bright channel inside a glow. A bolt swaps to another mesh, turned another way, about 20 times a second.
+- **Slashes:** a sharp edge with torn streams behind it that spread and fall away, and current twisting round it. They pass behind and in front of a body.
+- **Hits:** a star of shards, lightning thrown out on all sides, embers that bounce off the road, smoke, and small arcs that leap over the target.
+- **Road:** Thunderclap and Groundstrike heave up slabs with light in the cracks, throw chunks and roll out smoke. Surge and Tempest send lightning over the road without breaking it.
+- **Light:** each hit and slam has a lamp with real shadows. The smoke (`tools/ui_art/stormline_smoke.py`) has no light of its own, so it takes the colour of whatever is near.
+- **Brightness:** the place blooms a lot at night, and neon over about half green turns white or cyan. That is why the colours in the script look darker than they do on screen, and why dying light cools to mint.
+- **Still painted** (`tools/ui_art/stormline_vfx.py`): the fine sparks and the thin trail on each blade. Its other sheets are no longer used.
+- **Limits:** 18 bolts, 70 chunks and embers and 5 lamps at once, for everybody together.
 
-![[stormline_thunderclap.jpg]]
 ![[stormline_groundstrike.jpg]]
-![[stormline_surge_vfx.jpg]]
+![[stormline_tempest_vfx.jpg]]
 ![[stormline_skyhook.jpg]]
+![[stormline_jolt.jpg]]
+![[stormline_surge_vfx.jpg]]
 ![[stormline_cyclone_hit_day.jpg]]
 ![[stormline_thunderclap_day.jpg]]
 

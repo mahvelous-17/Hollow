@@ -284,7 +284,7 @@ local function buildPiece(mount: Mount, side: number, folder: Model): Piece
 		trail.LightInfluence = 0
 		trail.Brightness = 0.8
 		trail.Color = ColorSequence.new(Color3.new(0.6, 1, 0.9))
-		trail.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.5), NumberSequenceKeypoint.new(0.25, 0.3), NumberSequenceKeypoint.new(1, 1) })
+		trail.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.7), NumberSequenceKeypoint.new(0.25, 0.55), NumberSequenceKeypoint.new(1, 1) })
 		trail.Enabled = false
 		trail.Parent = part
 		piece.edge, piece.trail = { a, b }, trail
@@ -821,7 +821,7 @@ local function stage(model: Model, rig: Rig, strike: Strike)
 		end
 		at(move.hitAt, function(root, aim)
 			local ground = root.Position + aim * 5.5 - Vector3.new(0, 2, 0)
-			FX.ground(ground, if id == "Thunderclap" then 19 else 16, 0.55, { model, fxFolder })
+			FX.ground(ground, if id == "Thunderclap" then 19 else 16, 0.55, { model, fxFolder }, true)
 			FX.burst(ground - Vector3.new(0, 0.2, 0), Vector3.yAxis, 9)
 			for k = 1, 4 do
 				local a = (k + math.random() * 0.6) / 4 * math.pi * 2
@@ -829,11 +829,8 @@ local function stage(model: Model, rig: Rig, strike: Strike)
 				FX.bolt(ground, far + Vector3.new(0, 0.6 + math.random() * 2.2, 0), 1, 0.24, 0.6)
 			end
 			rig.flash = 1
-			if id == "Thunderclap" then
-				Fx.slam(ground - Vector3.new(0, 0.5, 0), true)
-				if mine then
-					Fx.shake(0.4, 0.3)
-				end
+			if mine and id == "Thunderclap" then
+				Fx.shake(0.4, 0.3)
 			end
 		end)
 	elseif id == "Surge" then
