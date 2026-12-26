@@ -47,13 +47,32 @@ Worked out from the move data with the PvP rules (80% damage, 8% less per attack
 - **Strength:** the first hit lands before anyone else's, so it wins a straight M1 race up close, and it is ready again soonest.
 - **Weakness:** the M1s reach 8 to 10 studs against 11 to 13 for Marrow, one string does the least damage, and four blocked M1s take little from a guard. Breakout fills per attack taken, so it gives the target a way out after less damage than any other form.
 
+## Effects
+
+Aaron asked (Dec 26) for better effects than the thin white lines of the first version. All of the light is now painted by `tools/ui_art/stormline_vfx.py` and drawn by `StormlineFX` on beams and particles.
+
+- **Lightning:** four pictures of forked lightning. A bolt changes picture and bend about 30 times a second, which makes it flicker.
+- **Slashes:** each move has its own crescent along the path of the blade, tilted so a camera behind the player sees its face and not its edge.
+- **Hits:** a 16-frame burst, sparks, a bolt from the blade that hit, and current crawling over the target. A heavy hit is bigger and crawls for longer.
+- **Road:** Thunderclap, Groundstrike, Surge and Tempest send a web of lightning over the ground.
+- **Brightness:** the place blooms a lot at night, so big lights are tinted mint and kept under a brightness of 1. Above that they turn into a white blob that hides the target.
+- **A beam draws its picture from its second end to its first**, and its width can't be negative. Turn the attachments round to flip one.
+
+![[stormline_thunderclap.jpg]]
+![[stormline_groundstrike.jpg]]
+![[stormline_surge_vfx.jpg]]
+![[stormline_skyhook.jpg]]
+![[stormline_cyclone_hit_day.jpg]]
+![[stormline_thunderclap_day.jpg]]
+
 ## Adding the stun later
 
-`StormlineMoves.CHARGE` says how much charge one hit of each move should leave on its target. Nothing reads it yet. The server would add it up where a hit lands (`CombatService`, `land`), and `Stormline.arc(a, b, width, life)` draws a bolt between any two points for the look.
+`StormlineMoves.CHARGE` says how much charge one hit of each move should leave on its target. Nothing reads it yet. The server would add it up where a hit lands (`CombatService`, `land`), and `StormlineFX.crawl(part, size, life)` keeps current crawling over a body and `StormlineFX.bolt(a, b)` draws lightning between two points, for the look.
 
 ## Tested in Studio (Dec 26, one player)
 
 - Every move hit the sparring partner for the damage in the table. The four M1s landed 0.24, 0.31 and 0.45 s apart, and the air string (Jolt, Rake, Cyclone, Skyhook, Groundstrike) connected.
 - 60 frames a second with it out, and no script errors from it.
 - G goes through all six forms. The Kagune page had no room for six tabs, so they now sit three to a line.
+- With the new effects: checked at night, and two moves by day. 60 frames a second through an M1 string, Surge and Tempest, no script errors, and nothing left behind after.
 - Not tested: two players, a phone, a parry, and how loud the lightning is. Studio's sound was off, so the start and peak times of the seven `zap` and `sizzle` clips in `MyriadSounds` are guesses.

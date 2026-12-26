@@ -14,9 +14,9 @@
 	too. What moves by itself is the length of a blade: short at rest, shot out to full reach for
 	the part of a move that cuts (StormlineMoves.BLADES), with a trail along its edge.
 
-	Lightning is a small pool of neon splinters laid out as jagged lines, each gone within a
-	tenth of a second. It crawls between the blades at rest, runs down a blade that cuts and
-	jumps to whatever it hits. The electric stun comes later and can use Stormline.arc.
+	The light it gives off (forked lightning, the slash of a swing, hits) is StormlineFX. Current
+	crawls between the blades at rest, runs down a blade that cuts and jumps to whatever it hits.
+	The electric stun comes later and can use StormlineFX too.
 
 	Rendering: anchored MeshParts placed with one Workspace:BulkMoveTo per frame; sizes change
 	only while a piece grows or a blade moves.
@@ -37,6 +37,7 @@ local StormlineMoves = require(Shared:WaitForChild("StormlineMoves"))
 local Kits = require(Shared:WaitForChild("Kits"))
 local MarrowLash = require(Shared:WaitForChild("MarrowLash"))
 local Fx = require(script.Parent:WaitForChild("Fx"))
+local FX = require(script.Parent:WaitForChild("StormlineFX"))
 local Tendrils = require(script.Parent:WaitForChild("Tendrils"))
 
 local Stormline = {}
@@ -53,15 +54,11 @@ local BLOCK_REACH = 1.05
 local RECOIL_TIME = 0.28 -- parried: the blades stay shrunk this long
 
 local IDLE_ARC = { 0.35, 1.1 } -- seconds between small arcs at rest
-local CUT_ARC = 0.035 -- and along a blade that cuts
-local MAX_BOLTS = 18 -- on screen at once, everybody's together
-local FAR = 180 -- studs from the camera at which arcs stop
+local CUT_ARC = 0.045 -- and along a blade that cuts
 local FLASH_FADE = 7 -- how fast a flash of light dies (1/s)
 
 local MINT = Color3.fromRGB(96, 255, 178)
 Stormline.GLOW = MINT
-local PALE = Color3.fromRGB(206, 255, 232)
-local DEEP = Color3.fromRGB(10, 120, 96)
 local KIT_TINT = Color3.fromRGB(96, 74, 58) -- seen until the textures load
 
 --[[ Blender kit (blender/stormline_kit.py, 1 unit = 1 stud). Each piece points along Blender
@@ -212,79 +209,7 @@ local function jitter(r: number): Vector3
 	return Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5) * (2 * r)
 end
 
--- ------------------------------------------------------------------ lightning
-local SPLINTERS = 5
-type Bolt = { parts: { BasePart }, start: number, life: number, width: number, lens: { number } }
-local bolts: { Bolt } = {}
-local spare: { { BasePart } } = {}
 local AWAY = CFrame.new(0, -5000, 0)
-
-local function splinters(): { BasePart }
-	local set = table.remove(spare)
-	if set then
-		return set
-	end
-	local parts: { BasePart } = {}
-	for i = 1, SPLINTERS do
-		local p = Instance.new("Part")
-		p.Name = "Arc"
-		p.Material = Enum.Material.Neon
-		p.Color = if i % 2 == 0 then PALE else MINT
-		p.Anchored = true
-		p.CanCollide = false
-		p.CanQuery = false
-		p.CanTouch = false
-		p.CastShadow = false
-		p.Size = Vector3.one * 0.05
-		p.CFrame = AWAY
-		p.Parent = fxFolder
-		parts[i] = p
-	end
-	return parts
-end
-
---- One jagged line of lightning from a to b. `width` in studs, `life` in seconds.
-function Stormline.arc(a: Vector3, b: Vector3, width: number, life: number, wild: number?)
-	if #bolts >= MAX_BOLTS or (a - eye).Magnitude > FAR then
-		return
-	end
-	local parts = splinters()
-	local lens = table.create(SPLINTERS, 0)
-	local stray = (b - a).Magnitude * (wild or 0.16)
-	local from = a
-	for i, p in parts do
-		local to = if i == SPLINTERS then b else a:Lerp(b, i / SPLINTERS) + jitter(stray)
-		local len = math.max((to - from).Magnitude, 0.02)
-		lens[i] = len
-		p.Size = Vector3.new(width, width, len)
-		p.CFrame = CFrame.lookAt((from + to) / 2, to + Vector3.new(0, 1e-3, 0))
-		p.Transparency = 0
-		from = to
-	end
-	table.insert(bolts, { parts = parts, start = os.clock(), life = life, width = width, lens = lens })
-end
-
-local function stepBolts(clock: number)
-	for i = #bolts, 1, -1 do
-		local bolt = bolts[i]
-		local x = (clock - bolt.start) / bolt.life
-		if x >= 1 then
-			for _, p in bolt.parts do
-				p.CFrame = AWAY
-			end
-			table.insert(spare, bolt.parts)
-			table.remove(bolts, i)
-		else
-			-- full for the first third, then it thins out and fades
-			local fade = smooth((x - 0.33) / 0.67)
-			local w = bolt.width * (1 - 0.7 * fade)
-			for k, p in bolt.parts do
-				p.Size = Vector3.new(w, w, bolt.lens[k])
-				p.Transparency = 0.75 * fade
-			end
-		end
-	end
-end
 
 -- ------------------------------------------------------------------ build
 local kitWarned = false
@@ -351,14 +276,15 @@ local function buildPiece(mount: Mount, side: number, folder: Model): Piece
 		a.Parent, b.Parent = part, part
 		local trail = Instance.new("Trail")
 		trail.Attachment0, trail.Attachment1 = a, b
-		trail.Lifetime = 0.13
+		trail.Lifetime = 0.16
 		trail.MinLength = 0.05
-		trail.LightEmission = 0.9
+		trail.Texture = FX.SLASH
+		trail.TextureMode = Enum.TextureMode.Stretch
+		trail.LightEmission = 1
 		trail.LightInfluence = 0
-		trail.Brightness = 2
-		trail.Color = ColorSequence.new(PALE, DEEP)
-		trail.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.35), NumberSequenceKeypoint.new(0.4, 0.6), NumberSequenceKeypoint.new(1, 1) })
-		trail.WidthScale = NumberSequence.new(1, 0.55)
+		trail.Brightness = 0.8
+		trail.Color = ColorSequence.new(Color3.new(0.6, 1, 0.9))
+		trail.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.5), NumberSequenceKeypoint.new(0.25, 0.3), NumberSequenceKeypoint.new(1, 1) })
 		trail.Enabled = false
 		trail.Parent = part
 		piece.edge, piece.trail = { a, b }, trail
@@ -410,7 +336,7 @@ local function buildRig(model: Model): Rig
 	local light = Instance.new("PointLight")
 	light.Name = "ArcLight"
 	light.Color = MINT
-	light.Range = 14
+	light.Range = 12
 	light.Brightness = 0
 	light.Shadows = false
 	light.Parent = host
@@ -600,7 +526,7 @@ local function drawArcs(rig: Rig, clock: number)
 		for _, cut in StormlineMoves.BLADES[strike.move.id] or {} do
 			local tip, base = rig.tips[cut.blade], rig.roots[cut.blade]
 			if tip and base and lt >= cut.from and lt <= cut.to then
-				Stormline.arc(base + jitter(0.25), tip + (tip - base).Unit * 0.5 + jitter(0.5), 0.07, 0.07, 0.12)
+				FX.bolt(base + jitter(0.25), tip + (tip - base).Unit * 0.8 + jitter(0.5), 1.05, 0.09, 0.25)
 				rig.flash = math.max(rig.flash, 0.45)
 			end
 		end
@@ -610,7 +536,7 @@ local function drawArcs(rig: Rig, clock: number)
 	if rig.blocking then
 		local a, b = rig.tips.RF, rig.tips.LF
 		if a and b then
-			Stormline.arc(a, b, 0.06, 0.09, 0.2)
+			FX.bolt(a, b, 0.9, 0.12, 0.35)
 		end
 		rig.nextArc = clock + 0.12
 		return
@@ -620,7 +546,7 @@ local function drawArcs(rig: Rig, clock: number)
 	local pair = limbs[math.random(#limbs)]
 	local a, b = rig.tips[pair[1]], rig.roots[pair[2]]
 	if a and b then
-		Stormline.arc(a, b, 0.035, 0.09, 0.14)
+		FX.bolt(a, b, 0.6, 0.14, 0.4)
 		rig.flash = math.max(rig.flash, 0.2)
 	end
 	rig.nextArc = clock + IDLE_ARC[1] + math.random() * (IDLE_ARC[2] - IDLE_ARC[1])
@@ -677,7 +603,7 @@ local function advanceGrowth(rig: Rig, want: boolean, torso: BasePart, dt: numbe
 		for _, name in { "RightLowerArm", "LeftLowerArm", "RightLowerLeg", "LeftLowerLeg" } do
 			local limb = limbOf(rig, name)
 			if limb then
-				Stormline.arc(home, limb.part.Position, 0.08, 0.14, 0.14)
+				FX.bolt(home, limb.part.Position, 1, 0.2, 0.4)
 			end
 		end
 		rig.flash = 1
@@ -696,7 +622,7 @@ local function step()
 	isNight = ct >= 18 or ct < 6.3
 	local cam = Workspace.CurrentCamera
 	eye = if cam then cam.CFrame.Position else eye
-	stepBolts(clock)
+	FX.step(clock, eye)
 	table.clear(bulkParts)
 	table.clear(bulkCFrames)
 
@@ -739,7 +665,7 @@ local function step()
 		drawArcs(rig, clock)
 
 		rig.flash *= math.exp(-dt * FLASH_FADE)
-		rig.light.Brightness = rig.flash * (if isNight then 3 else 1.5)
+		rig.light.Brightness = rig.flash * (if isNight then 1.1 else 1.5)
 		local key = math.round(rig.flash * 6) + (if isNight then 10 else 0)
 		if rig.glowKey ~= key then
 			rig.glowKey = key
@@ -785,6 +711,7 @@ end
 -- ------------------------------------------------------------------ API
 function Stormline.init(folder: Folder, growCallback: GrowCallback)
 	fxFolder = folder
+	FX.init(folder)
 	onGrow = growCallback
 	RunService:BindToRenderStep("HollowStormline", Enum.RenderPriority.Character.Value + 5, step)
 	-- fetch the kit early, or the first attack shows bare white meshes
@@ -839,8 +766,9 @@ function Stormline.shudder(model: Model)
 		local a, b = rig.roots.RF, rig.roots.LF
 		if a and b then
 			for _ = 1, 3 do
-				Stormline.arc(a + jitter(0.4), b + jitter(0.4), 0.09, 0.12, 0.3)
+				FX.bolt(a + jitter(0.4), b + jitter(0.4), 1.2, 0.14, 0.5)
 			end
+			FX.sparks((a + b) / 2, a - b, 10, 30)
 		end
 	end
 end
@@ -855,54 +783,99 @@ local function stage(model: Model, rig: Rig, strike: Strike)
 			end
 		end)
 	end
+	-- a cut along a circle round the chest. tilt: degrees it rolls (90 stands it up, right side
+	-- on top); up, ahead: where its middle is. A flat cut is lifted at the front and a standing
+	-- one turned a little, or a camera behind the player would see them edge on
+	local function cut(t: number, tilt: number, def: FX.Slash, up: number?, ahead: number?, side: number?)
+		local face = if math.abs(tilt) < 45 then CFrame.Angles(math.rad(18), 0, 0) else CFrame.Angles(0, math.rad(if tilt > 90 then -32 else 32), 0)
+		local place = CFrame.new(side or 0, up or 0.4, -(ahead or 0)) * face * CFrame.Angles(0, 0, math.rad(tilt))
+		at(t, function(root)
+			FX.slash(function()
+				return if root.Parent then root.CFrame * place else nil
+			end, def)
+		end)
+	end
 	local mine = model == Players.LocalPlayer.Character
 	local move = strike.move
 	local id = move.id
 	if id == "Jolt" then
-		at(move.hitAt - 0.04, function(root, aim)
-			Fx.airRing(root.Position + aim * 5 + Vector3.new(0, 1, 0), aim, 0.5, 2.6, 5, 0.14)
+		cut(0.08, -18, { radius = 7.5, width = 3.4, from = 75, to = -30, sweep = 0.08, fade = 0.14 }, 0.9, 0.5)
+		at(move.hitAt - 0.05, function(root, aim)
+			local fist = root.Position + aim * 2.6 + Vector3.new(0, 0.7, 0)
+			FX.bolt(fist, fist + aim * 7, 1.25, 0.13, 0.12)
+			FX.sparks(fist + aim * 3, aim, 6, 34)
 		end)
+	elseif id == "Rake" then
+		cut(0.07, 14, { radius = 7, width = 3.8, from = -115, to = 65, sweep = 0.1, fade = 0.16 }, 0.8, 0.3)
+	elseif id == "Cyclone" then
+		cut(0.1, 7, { radius = 7.6, width = 4.2, from = 130, to = -175, sweep = 0.2, fade = 0.17 }, 0)
+		cut(0.13, -5, { radius = 6, width = 2.4, from = 120, to = -140, sweep = 0.2, fade = 0.14 }, 0.8)
+	elseif id == "Skyhook" then
+		cut(0.09, 84, { radius = 8, width = 4.4, from = -75, to = 125, sweep = 0.14, fade = 0.2 }, 0.8, 0.4)
 	elseif id == "Thunderclap" or id == "Groundstrike" then
+		if id == "Thunderclap" then
+			cut(0.2, 86, { radius = 8.6, width = 4.8, from = 150, to = -42, sweep = 0.12, fade = 0.2 }, 0.6, 0.6)
+		else
+			cut(0.12, 80, { radius = 7.6, width = 3.8, from = 120, to = -50, sweep = 0.11, fade = 0.18 }, 0.4, 0.4, 0.9)
+			cut(0.12, 100, { radius = 7.6, width = 3.8, from = 120, to = -50, sweep = 0.11, fade = 0.18 }, 0.4, 0.4, -0.9)
+		end
 		at(move.hitAt, function(root, aim)
-			local spot = root.Position + aim * 6 - Vector3.new(0, 2.8, 0)
-			for i = 0, 6 do
-				local a = i / 7 * math.pi * 2 + math.random() * 0.6
-				Stormline.arc(spot, spot + Vector3.new(math.cos(a), 0.05, math.sin(a)) * (4.5 + math.random() * 3), 0.13, 0.18, 0.14)
+			local ground = root.Position + aim * 5.5 - Vector3.new(0, 2, 0)
+			FX.ground(ground, if id == "Thunderclap" then 19 else 16, 0.55, { model, fxFolder })
+			FX.burst(ground - Vector3.new(0, 0.2, 0), Vector3.yAxis, 9)
+			for k = 1, 4 do
+				local a = (k + math.random() * 0.6) / 4 * math.pi * 2
+				local far = ground + Vector3.new(math.cos(a), 0, math.sin(a)) * (4 + math.random() * 3)
+				FX.bolt(ground, far + Vector3.new(0, 0.6 + math.random() * 2.2, 0), 1, 0.24, 0.6)
 			end
 			rig.flash = 1
 			if id == "Thunderclap" then
-				Fx.slam(spot + Vector3.new(0, 0.3, 0), true)
-				Fx.shockRing(spot + Vector3.new(0, 0.3, 0), Vector3.yAxis, 1.5, 9, 0.22)
+				Fx.slam(ground - Vector3.new(0, 0.5, 0), true)
 				if mine then
 					Fx.shake(0.4, 0.3)
 				end
 			end
 		end)
 	elseif id == "Surge" then
-		at(0.06, function(root, aim)
-			Fx.airRing(root.Position - aim * 1.5, aim, 1, 5, -7, 0.2)
+		at(0.05, function(root, aim)
+			FX.ground(root.Position - Vector3.new(0, 1.5, 0), 10, 0.4, { model, fxFolder })
+			FX.sparks(root.Position - Vector3.new(0, 1.8, 0), -aim + Vector3.new(0, 0.5, 0), 12, 40)
 			if mine then
-				Fx.speedLines(0.3)
 				Fx.punchFov(8, 0.35)
 			end
 		end)
-		-- it leaves its own light behind on the road
+		-- it leaves its own light behind on the way
+		local last: Vector3? = nil
 		for k = 0, 6 do
-			at(0.09 + 0.035 * k, function(root, aim)
-				local low = root.Position - Vector3.new(0, 2.7, 0)
-				Stormline.arc(low - aim * 5 + jitter(1), low + root.CFrame.RightVector * (if k % 2 == 0 then 1.2 else -1.2), 0.1, 0.16, 0.12)
+			at(0.07 + 0.04 * k, function(root)
+				local here = root.Position + jitter(0.5) - Vector3.new(0, 1.2, 0)
+				local before = last
+				if before then
+					FX.bolt(before, here, 1.35, 0.26, 0.35)
+				end
+				last = here
 				rig.flash = 0.8
 				if k % 2 == 0 then
 					Fx.afterimage(model, 0.24, MINT)
 				end
 			end)
 		end
+		cut(0.27, 38, { radius = 8, width = 4.2, from = 95, to = -80, sweep = 0.09, fade = 0.2 }, 0.2, 0.8)
+		cut(0.29, -38, { radius = 8, width = 4.2, from = -95, to = 80, sweep = 0.09, fade = 0.2 }, 0.2, 0.8)
 	elseif id == "Tempest" then
-		at(0.16, function(root)
-			Fx.shockRing(root.Position - Vector3.new(0, 1, 0), Vector3.yAxis, 2, 8.5, 0.3)
-		end)
-		at(0.42, function(root)
-			Fx.shockRing(root.Position - Vector3.new(0, 1, 0), Vector3.yAxis, 2, 8.5, 0.3)
+		-- both heels, two and a half times round
+		cut(0.1, 4, { radius = 8.2, width = 4, from = 90, to = 820, sweep = 0.5, fade = 0.2, span = 150 }, 0.8)
+		cut(0.1, -4, { radius = 8.2, width = 4, from = -90, to = 640, sweep = 0.5, fade = 0.2, span = 150 }, 0.8)
+		for k = 0, 3 do
+			at(0.2 + 0.133 * k, function(root)
+				local a = math.random() * math.pi * 2
+				local rim = root.Position + Vector3.new(math.cos(a) * 7.5, 0.6, math.sin(a) * 7.5)
+				FX.bolt(root.Position, rim, 1.1, 0.13, 0.4)
+				FX.sparks(rim, Vector3.new(-math.sin(a), 0.3, math.cos(a)), 6, 36)
+			end)
+		end
+		at(0.2, function(root)
+			FX.ground(root.Position - Vector3.new(0, 1.5, 0), 17, 0.5, { model, fxFolder })
 		end)
 	end
 end
@@ -944,18 +917,26 @@ function Stormline.freeze(model: Model, duration: number)
 	end
 	strike.freezeUntil = math.max(strike.freezeUntil, os.clock() + duration)
 	rig.flash = 1
-	local root = model:FindFirstChild("HumanoidRootPart") :: BasePart?
-	if not root then
-		return
-	end
-	local aim = root.CFrame.LookVector
-	for _, cut in StormlineMoves.BLADES[strike.move.id] or {} do
-		local base = rig.roots[cut.blade]
-		if base then
-			for _ = 1, 2 do
-				Stormline.arc(base, root.Position + aim * 5.5 + jitter(1.6), 0.11, 0.13, 0.16)
+end
+
+--- A strike landed on `victim`: the charge jumps from the blades into them and crawls over them.
+function Stormline.hit(model: Model, victim: Model, pos: Vector3, aim: Vector3, heavy: boolean)
+	local rig = rigs[model]
+	local strike = rig and rig.strike
+	local id = if strike then strike.move.id else ""
+	local many = id == "Tempest" -- four hits in half a second: smaller ones
+	FX.burst(pos, aim + Vector3.new(0, 0.25, 0), if heavy then 12 elseif many then 6.5 else 8.5)
+	if rig and strike then
+		for _, cut in StormlineMoves.BLADES[id] or {} do
+			local base = rig.roots[cut.blade]
+			if base then
+				FX.bolt(base, pos + jitter(0.8), if heavy then 1.6 else 1.2, 0.16, 0.35)
 			end
 		end
+	end
+	local body = victim:FindFirstChild("UpperTorso") or victim:FindFirstChild("HumanoidRootPart")
+	if body and body:IsA("BasePart") then
+		FX.crawl(body, if heavy then 6.5 else 5, if heavy then 0.6 else 0.28)
 	end
 end
 

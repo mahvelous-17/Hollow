@@ -308,7 +308,9 @@ local function impactAt(attacker: Model, victim: Model, move: MarrowLash.Move, a
 		return
 	end
 	if move.launch then
-		Fx.airRing(pos - Vector3.new(0, 2, 0), Vector3.yAxis, 1.5, 6, 7, 0.3)
+		if formOf(attacker) ~= "Stormline" then
+			Fx.airRing(pos - Vector3.new(0, 2, 0), Vector3.yAxis, 1.5, 6, 7, 0.3)
+		end
 		if mine and from then
 			riseWith(from, move)
 		end
@@ -323,6 +325,9 @@ local function impactAt(attacker: Model, victim: Model, move: MarrowLash.Move, a
 		Fx.sound("hitWet", pos, if move.heavy then 1.3 else 1)
 	end
 	victimReact(victim, move, crimson)
+	if formOf(attacker) == "Stormline" then
+		Stormline.hit(attacker, victim, pos, aim, move.heavy)
+	end
 	Poses.freeze(attacker, move.hitstop)
 	kagune(attacker).freeze(attacker, move.hitstop)
 	if mine then
