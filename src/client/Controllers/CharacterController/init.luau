@@ -1,0 +1,480 @@
+--!strict
+-- How the local character moves: weight, not switches. The stick asks for a heading and a speed; the
+-- body accelerates, curves, plants to turn back, commits to jumps and rolls, and recovers from falls.
+-- Sprint and dodge are predicted here and confirmed by the server (Services.Movement), which owns
+-- stamina, cooldowns and i-frames. The body animation is in the Locomotion child module.
+-- API:  CharacterController.dodged:Connect(function(direction, kind) end)
+--       CharacterController.isSprinting()
+--       CharacterController.isDodging()
+--       CharacterController.face(direction, seconds)   -- attacks: turn to a direction and hold it
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local ContextActionService = game:GetService("ContextActionService")
+local UserInputService = game:GetService("UserInputService")
+
+local Hollow = ReplicatedStorage:WaitForChild("Hollow")
+local Config = require(Hollow:WaitForChild("Config"))
+local Net = require(Hollow:WaitForChild("Net"))
+local CharacterState = require(Hollow:WaitForChild("CharacterState"))
+local Signal = require(Hollow:WaitForChild("Signal"))
+local CameraController = require(script.Parent:WaitForChild("CameraController"))
+local Locomotion = require(script:WaitForChild("Locomotion"))
+
+local M = Config.Movement
+local DODGES = Config.Dodges
+local player = Players.LocalPlayer
+
+local CharacterController = {}
+CharacterController.dodged = Signal.new() :: Signal.Signal<Vector3, string>
+
+local sprintRemote: RemoteEvent
+local dodgeRemote: RemoteEvent
+
+local char: Model? = nil
+local hum: Humanoid? = nil
+local root: BasePart? = nil
+local baseJump = 7.2
+
+-- input
+local stick = Vector3.zero -- where the player is pushing, world space, length 0..1
+local sprintHeld = false -- the dedicated sprint button
+local tapAt: number? = nil -- roll/sprint key went down at
+local sprintToggle = false -- touch uses a toggle
+local needRepress = false -- after running dry, let go of sprint and press again
+local sprinting = false -- what we told the server
+local wantDodgeAt = -math.huge
+
+-- motion
+local speed = 0
+local heading = 0 -- yaw we travel along
+local pivoting = false
+local grounded = true
+local fallSpeed = 0
+local recoverUntil = 0
+local recoverMult = 1
+local driving = false -- we called Humanoid:Move last frame
+
+type ActiveDodge = { kind: string, dir: Vector3, yaw: number, start: number, spec: Config.Dodge }
+local dodge: ActiveDodge? = nil
+local nextDodge = 0
+
+local aimYaw = 0
+local aimUntil = 0
+
+-- ------------------------------------------------------------------ maths
+local TAU = math.pi * 2
+local function wrap(a: number): number
+	return (a + math.pi) % TAU - math.pi
+end
+local function yawOf(v: Vector3): number
+	return math.atan2(-v.X, -v.Z)
+end
+local function dirOf(yaw: number): Vector3
+	return Vector3.new(-math.sin(yaw), 0, -math.cos(yaw))
+end
+local function approach(v: number, goal: number, step: number): number
+	return if v < goal then math.min(goal, v + step) else math.max(goal, v - step)
+end
+local function turnTo(yaw: number, goal: number, step: number): number
+	return yaw + math.clamp(wrap(goal - yaw), -step, step)
+end
+
+-- Speed over a dodge, 0..1 in time. The roll carries through the tuck and settles as you stand up;
+-- the backstep is one push. Scaled so the area covers exactly Distance.
+local PROFILE: { [string]: (number) -> number } = {
+	Roll = function(k)
+		if k < 0.1 then
+			return 0.65 + 3.5 * k
+		elseif k < 0.45 then
+			return 1
+		end
+		return 1 - 0.45 * ((k - 0.45) / 0.55) ^ 1.2
+	end,
+	Backstep = function(k)
+		return math.min(1, 0.45 + 5 * k) * (1 - k) ^ 1.3
+	end,
+}
+local PEAK: { [string]: number } = {}
+for kind, f in PROFILE do
+	local area = 0
+	for i = 1, 100 do
+		area += f((i - 0.5) / 100) / 100
+	end
+	PEAK[kind] = DODGES[kind].Distance / DODGES[kind].Duration / area
+end
+
+-- ------------------------------------------------------------------ state
+local function attr(name: string): any
+	return player:GetAttribute(name)
+end
+
+local function stamina(): number
+	local s = attr("Stamina")
+	return if type(s) == "number" then s else M.StaminaMax
+end
+
+local function setSprinting(on: boolean)
+	if sprinting == on then
+		return
+	end
+	sprinting = on
+	sprintRemote:FireServer(on)
+end
+
+local function wantsSprint(moving: boolean): boolean
+	local held = sprintHeld or sprintToggle or (tapAt ~= nil and os.clock() - tapAt >= M.TapTime)
+	if not held or needRepress or not moving then
+		return false
+	end
+	-- shiftlocked, only running forward is a sprint: sideways and backward are a jog
+	local lockYaw = CameraController.getShiftLockYaw()
+	if lockYaw and dirOf(lockYaw):Dot(stick.Unit) < 0.5 then
+		return false
+	end
+	if attr("LockSprint") or attr("Exhausted") or stamina() <= 0 or os.clock() < recoverUntil then
+		return false
+	end
+	return CharacterState.canAct(char)
+end
+
+-- ------------------------------------------------------------------ dodge
+-- Returns true when the press is spent (started, or can't be afforded).
+local function tryDodge(): boolean
+	if not hum or not root or not char then
+		return true
+	end
+	local now = os.clock()
+	if now < nextDodge or not grounded or not CharacterState.canAct(char) or attr("LockDodge") then
+		return false
+	end
+	local input = stick
+	local kind = if input.Magnitude > 0.1 then "Roll" else "Backstep"
+	local spec = DODGES[kind]
+	if stamina() < spec.Cost then
+		return true
+	end
+	local _, facing = root.CFrame:ToOrientation()
+	local dir = if kind == "Roll" then input.Unit else -dirOf(facing)
+
+	nextDodge = now + spec.Cooldown
+	dodge = { kind = kind, dir = dir, yaw = if kind == "Roll" then yawOf(dir) else facing, start = now, spec = spec }
+	recoverUntil = 0
+	aimUntil = 0
+	pivoting = false
+	dodgeRemote:FireServer(dir, kind)
+	Locomotion.dodge(char, kind)
+	CharacterController.dodged:Fire(dir, kind)
+	return true
+end
+
+function CharacterController.isDodging(): boolean
+	return dodge ~= nil
+end
+
+function CharacterController.isSprinting(): boolean
+	return sprinting
+end
+
+--- Turn quickly to `direction` and keep facing it. Used by attacks.
+function CharacterController.face(direction: Vector3, seconds: number)
+	aimYaw = yawOf(direction)
+	aimUntil = os.clock() + seconds
+end
+
+-- ------------------------------------------------------------------ landing
+local function land()
+	local impact = fallSpeed
+	fallSpeed = 0
+	if impact < 25 then
+		return
+	end
+	local now = os.clock()
+	if impact >= M.LandHeavySpeed then
+		recoverUntil, recoverMult = now + M.LandHeavyRecover, 0.12
+		speed *= 0.2
+		CameraController.shake(1.6, 0.35)
+	elseif impact >= M.LandSpeed then
+		recoverUntil, recoverMult = now + M.LandRecover, 0.5
+		speed *= 0.55
+		CameraController.shake(0.7, 0.22)
+	else
+		speed *= 0.85
+	end
+end
+
+-- ------------------------------------------------------------------ per frame
+local OWN_STATES = {
+	[Enum.HumanoidStateType.Running] = true,
+	[Enum.HumanoidStateType.RunningNoPhysics] = true,
+	[Enum.HumanoidStateType.Jumping] = true,
+	[Enum.HumanoidStateType.Freefall] = true,
+	[Enum.HumanoidStateType.Landed] = true,
+}
+
+local function step(dt: number)
+	if not hum or not root or not root.Parent or hum.Health <= 0 then
+		return
+	end
+	dt = math.min(dt, 0.1)
+	local now = os.clock()
+	-- Roblox's control script (Input priority) has just written keys, thumbstick or touch into
+	-- MoveDirection. Read it here, before our own Move call below replaces it.
+	stick = hum.MoveDirection * Vector3.new(1, 0, 1)
+	local input = stick
+	local moving = input.Magnitude > 0.1
+
+	-- ladders, water and seats keep the stock controller
+	if not OWN_STATES[hum:GetState()] then
+		hum.AutoRotate = true
+		hum.WalkSpeed = M.WalkSpeed
+		setSprinting(false)
+		speed, dodge, driving = 0, nil, false
+		return
+	end
+	hum.AutoRotate = false
+
+	-- airborne and landing
+	local inAir = hum.FloorMaterial == Enum.Material.Air
+	if inAir then
+		fallSpeed = math.max(fallSpeed, -root.AssemblyLinearVelocity.Y)
+	elseif not grounded then
+		land()
+	end
+	grounded = not inAir
+
+	local locked = attr("LockMove") == true or CharacterState.isStunned(char)
+	setSprinting(not locked and dodge == nil and wantsSprint(moving))
+
+	if wantDodgeAt > 0 then
+		if now - wantDodgeAt > M.DodgeBuffer or (not locked and tryDodge()) then
+			wantDodgeAt = -math.huge
+		end
+	end
+
+	hum.JumpHeight = if locked or dodge or attr("LockJump") or now < recoverUntil then 0 else baseJump
+	if locked then
+		-- stunned or in a scene: whatever locked us owns the body
+		speed, dodge, pivoting = 0, nil, false
+		hum.WalkSpeed = 0
+		local _, y = root.CFrame:ToOrientation()
+		heading = y
+		return
+	end
+
+	local mult = attr("SpeedMult")
+	mult = if type(mult) == "number" then mult else 1
+	local _, facing = root.CFrame:ToOrientation()
+	local faceGoal: number? = nil
+	local faceRate = M.TurnSlow
+
+	local d = dodge
+	if d then
+		local k = (now - d.start) / d.spec.Duration
+		if k >= 1 then
+			dodge = nil
+			d = nil
+			-- come out of it already moving if the stick is held
+			speed = if moving then M.WalkSpeed * 0.85 else M.WalkSpeed * 0.3
+		else
+			speed = PROFILE[d.kind](k) * PEAK[d.kind]
+			heading = yawOf(d.dir)
+			faceGoal, faceRate = d.yaw, 26
+		end
+	end
+
+	if not d then
+		local lockYaw = CameraController.getShiftLockYaw()
+		local target = 0
+		if moving then
+			target = (if sprinting then M.SprintSpeed else M.WalkSpeed * math.clamp(input.Magnitude, 0.3, 1)) * mult
+			if now < recoverUntil then
+				target *= recoverMult
+			end
+		end
+		local want = if moving then yawOf(input) else heading
+		local off = wrap(want - heading)
+		-- strafe: shiftlock or an attack decides where we look, the stick only where we go
+		local strafe = lockYaw ~= nil or now < aimUntil
+
+		if not grounded then
+			pivoting = false
+			if moving then
+				speed = approach(speed, target, M.AirAccel * dt)
+				if speed < 3 then
+					heading = want
+				end
+				heading = turnTo(heading, want, M.AirTurn * dt)
+			end
+		elseif strafe then
+			pivoting = false
+			if moving then
+				local travel = math.cos(wrap(want - facing))
+				if travel < -0.3 then
+					target *= M.BackpedalMult
+				end
+				-- dip through the reversal instead of flipping velocity
+				if math.abs(off) > 1.4 and speed > 5 then
+					speed = approach(speed, 0, M.PivotBrake * dt)
+				else
+					heading = if speed < 5 then want else turnTo(heading, want, 12 * dt)
+					speed = approach(speed, target, (if target > speed then M.Accel else M.Brake) * dt)
+				end
+			else
+				speed = approach(speed, 0, M.Brake * dt)
+			end
+		elseif moving then
+			if not pivoting and math.abs(off) > M.PivotAngle and speed > 9 then
+				pivoting = true
+				Locomotion.puff(root.Position - Vector3.new(0, hum.HipHeight + root.Size.Y / 2, 0), if speed > 17 then 6 else 2)
+			end
+			if pivoting then
+				speed = approach(speed, 0, M.PivotBrake * dt)
+				if speed < 3 or math.abs(off) < 1 then
+					pivoting = false
+				end
+			else
+				local fast = math.clamp((speed - M.WalkSpeed * 0.6) / (M.SprintSpeed - M.WalkSpeed * 0.6), 0, 1)
+				if speed < 4 then
+					heading = want -- first step goes where the stick points, the body catches up
+				else
+					heading = turnTo(heading, want, (M.TurnSlow + (M.TurnFast - M.TurnSlow) * fast) * dt)
+				end
+				if target > speed then
+					local a = if speed < M.WalkSpeed * mult then M.Accel else M.SprintAccel
+					-- no full thrust until the body has come round
+					a *= math.clamp(0.35 + 0.65 * math.cos(wrap(heading - facing)), 0.35, 1)
+					speed = approach(speed, target, a * dt)
+				else
+					speed = approach(speed, target, M.SprintBrake * dt)
+				end
+			end
+		else
+			pivoting = false
+			speed = approach(speed, 0, (if speed > M.WalkSpeed + 1 then M.SprintBrake else M.Brake) * dt)
+		end
+
+		if now < aimUntil then
+			faceGoal, faceRate = aimYaw, 30
+		elseif lockYaw then
+			faceGoal, faceRate = lockYaw, 30
+		elseif moving and not pivoting then
+			faceGoal = heading
+			faceRate = if grounded then M.TurnSlow else M.AirTurn * 2
+		end
+	end
+
+	-- running into a wall should not store up speed
+	local v = root.AssemblyLinearVelocity
+	local actual = Vector3.new(v.X, 0, v.Z).Magnitude
+	if not d and speed > M.WalkSpeed and actual < speed * 0.4 then
+		speed = approach(speed, M.WalkSpeed, 90 * dt)
+	end
+
+	-- hand the result to the Humanoid, which still does floors, slopes, steps and jumping
+	hum.WalkSpeed = speed
+	if speed > 0.05 then
+		hum:Move(dirOf(heading), false)
+		driving = true
+	elseif driving then
+		hum:Move(Vector3.zero, false)
+		driving = false
+	end
+
+	if faceGoal then
+		-- ease into the goal so turns start and stop softly
+		local diff = wrap(faceGoal - facing)
+		local rate = math.min(faceRate, math.abs(diff) * faceRate * 1.15 + 0.4)
+		local turn = math.clamp(diff, -rate * dt, rate * dt)
+		if math.abs(turn) > 1e-4 then
+			root.CFrame *= CFrame.Angles(0, turn, 0)
+		end
+	end
+end
+
+-- ------------------------------------------------------------------ setup
+local function bindCharacter(c: Model)
+	char = c
+	hum = c:WaitForChild("Humanoid") :: Humanoid
+	root = c:WaitForChild("HumanoidRootPart") :: BasePart
+	assert(hum and root)
+	sprinting, dodge, pivoting, driving = false, nil, false, false
+	speed, fallSpeed, recoverUntil, aimUntil, nextDodge = 0, 0, 0, 0, 0
+	grounded = true
+	wantDodgeAt = -math.huge
+	local _, y = root.CFrame:ToOrientation()
+	heading = y
+	baseJump = hum.JumpHeight
+end
+
+function CharacterController.init()
+	sprintRemote = Net.event("Movement", "Sprint")
+	dodgeRemote = Net.event("Movement", "Dodge")
+end
+
+function CharacterController.start()
+	Net.event("Movement", "SprintDenied").OnClientEvent:Connect(function()
+		sprinting = false
+		sprintToggle = false
+		needRepress = sprintHeld or tapAt ~= nil
+	end)
+	-- DodgeDenied (cooldown or stamina mismatch) needs no rollback: the roll plays out without i-frames
+
+	local function press(name: string, keys: { any }, touch: string?, fn: (boolean, InputObject) -> ())
+		ContextActionService:BindAction(name, function(_, state, input)
+			if state == Enum.UserInputState.Begin then
+				fn(true, input)
+			elseif state == Enum.UserInputState.End or state == Enum.UserInputState.Cancel then
+				fn(false, input)
+			end
+			return Enum.ContextActionResult.Sink
+		end, touch ~= nil, table.unpack(keys))
+		if touch then
+			ContextActionService:SetTitle(name, touch)
+		end
+	end
+	press("Hollow_Sprint", Config.Keys.Sprint, "Run", function(down, input)
+		if input.UserInputType == Enum.UserInputType.Touch then
+			if down then
+				sprintToggle = not sprintToggle
+			end
+			return
+		end
+		sprintHeld = down
+		needRepress = needRepress and not down
+	end)
+	ContextActionService:SetPosition("Hollow_Sprint", UDim2.new(1, -100, 1, -220))
+	press("Hollow_RollSprint", Config.Keys.RollSprint, nil, function(down)
+		local now = os.clock()
+		if down then
+			tapAt = now
+			needRepress = false
+		else
+			if tapAt and now - tapAt < M.TapTime then
+				wantDodgeAt = now
+			end
+			tapAt = nil
+		end
+	end)
+	press("Hollow_Dodge", Config.Keys.Dodge, "Dodge", function(down)
+		if down then
+			wantDodgeAt = os.clock()
+		end
+	end)
+	ContextActionService:SetPosition("Hollow_Dodge", UDim2.new(1, -170, 1, -100))
+
+	UserInputService.WindowFocusReleased:Connect(function()
+		sprintHeld = false
+		tapAt = nil
+	end)
+
+	Locomotion.onStep = CameraController.footfall
+	Locomotion.start()
+	player.CharacterAdded:Connect(bindCharacter)
+	if player.Character then
+		task.spawn(bindCharacter, player.Character)
+	end
+	RunService:BindToRenderStep("HollowCharacter", Enum.RenderPriority.Input.Value + 1, step)
+end
+
+return CharacterController

@@ -1,0 +1,103 @@
+# Hollow runtime foundation
+
+
+## Layout (repo -> Studio, Rojo rules)
+| Repo | Studio |
+| --- | --- |
+| src/shared/ | ReplicatedStorage.Hollow (Folder) |
+| src/server/ | ServerScriptService.Hollow (Folder) |
+| src/server/Main.server.luau | ServerScriptService.Hollow.Main (the ONLY server Script) |
+| src/server/Services/*.luau | ServerScriptService.Hollow.Services.* (ModuleScripts) |
+| src/client/ | StarterPlayer.StarterPlayerScripts.Hollow (Folder) |
+| src/client/Main.client.luau | ...Hollow.Main (the ONLY LocalScript) |
+| src/client/Controllers/*.luau | ...Hollow.Controllers.* (ModuleScripts) |
+
+- Main requires every ModuleScript directly inside Services (or Controllers), calls `.init()` on all of them, then `task.spawn(.start)` on all. Module order is not guaranteed, so only rely on other modules after init.
+- A system with several files: `Services/HuntService/init.luau` (= the ModuleScript) + children. Shared helpers in `src/shared/<System>/`.
+- The old city build scripts stay in `src/*.lua` (ServerStorage, run by hand). Not part of runtime.
+- `.luau`, `--!strict`, tabs.
+
+## Remotes: ReplicatedStorage.Hollow.Net
+```lua
+local Net = require(ReplicatedStorage.Hollow.Net)
+local ev = Net.event("Combat", "Attack")   -- RemoteEvent at ReplicatedStorage.Hollow.Remotes.Combat.Attack
+local fn = Net.func("Shop", "Buy")         -- RemoteFunction
+Net.allow(player, "Combat.Attack", 8)      -- true if under 8 calls/second (server rate limit)
+```
+Server creates on first call; client waits for it. Validate every argument on the server.
+
+## Player state (server-authoritative, mirrored to Player attributes)
+Server: `local PlayerState = require(ServerScriptService.Hollow.Services.PlayerState)`
+- `PlayerState.get(player, key)`, `.set(player, key, value)`, `.add(player, key, delta)` (clamped to range)
+- `PlayerState.changed:Connect(function(player, key, new, old) end)`
+Client/any side: `player:GetAttribute(key)` or `require(ReplicatedStorage.Hollow.StateKeys).observe(player, key, fn)`.
+
+| Key | Range | Default | Meaning |
+| --- | --- | --- | --- |
+| Hunger | 0..100 | 20 | 0 = fed, 100 = starving |
+| Morality | -100..100 | 0 | -100 ruthless, +100 compassionate |
+| Suspicion | 0..100 | 0 | how much the authorities know |
+| Stamina | 0..MaxStamina | 100 | sprint/dodge resource (Movement owns drain/regen) |
+| MaxStamina | 50..300 | 100 | |
+| Money | 0.. | 0 | yen |
+| Rating | "E".."SSS" | "E" | public threat rating |
+Adding a key = one line in `src/shared/StateKeys.luau`. Not persisted yet (DataStore comes later behind the same API).
+
+## Movement (server API) : ServerScriptService.Hollow.Services.Movement
+- `Movement.lock(player, reason, {move=true, jump=true, sprint=true, dodge=true})` (omit table = lock everything), `Movement.unlock(player, reason)`. Locks stack by reason.
+- `Movement.setSpeed(player, reason, multiplier)` / `Movement.setSpeed(player, reason, nil)` to clear. Multipliers multiply (e.g. hunger slow, chase adrenaline).
+- Replicated as Player attributes LockMove/LockJump/LockSprint/LockDodge (bool) and SpeedMult (number). The client controller obeys them.
+
+## Character attributes (set on the SERVER only: client attribute writes never replicate)
+| Attribute | Set by | Type |
+| --- | --- | --- |
+| Sprinting | Movement | bool |
+| Dodging | Movement | bool, true for exactly the i-frames |
+| DodgeKind, DodgeDir, DodgeStart | Movement | "Roll" or "Backstep", world direction, server time |
+| IFrameUntil | Movement | number, server time |
+| Attacking | Combat | bool. Blocks sprint and dodge |
+| StunnedUntil | Combat | number, server time. Blocks move, sprint, dodge |
+Time base everywhere: `workspace:GetServerTimeNow()`, never os.clock.
+Helpers: `ReplicatedStorage.Hollow.CharacterState` -> `hasIFrames(char)`, `isStunned(char)`, `canAct(char)`.
+
+## Input (ContextActionService, names prefixed "Hollow_")
+Taken by the controller: LeftShift / ButtonB (hold = sprint, tap = roll), L3 sprint, Q roll, LeftControl / R3 shiftlock (press on, press off), LeftAlt lets the cursor out during shiftlock. The mouse is locked only while shiftlock is on; otherwise the cursor is free and holding the right button turns the camera. Mouse wheel = zoom.
+
+## Camera (client) : StarterPlayerScripts.Hollow.Controllers.CameraController
+- `shake(intensity, duration)`, `punchFov(deltaDegrees, duration)`
+- `setShiftLock(on)`, `isShiftLocked()`, `shiftLockChanged`, `getShiftLockYaw()` : shiftlock; the character faces where the camera looks. There is no target lock-on.
+- `isReticleShown()` : true while the shiftlock icon is on screen (`ShiftlockIcon` draws it)
+- `ShiftlockIcon.hit("light" | "heavy" | "kill" | "guard")` : the icon reacts to a hit the local player landed; CombatController calls it
+- `setScripted(on)` : hands workspace.CurrentCamera to you (cutscenes, the train intro). Call setScripted(false) to give it back.
+- `CameraController.ShoulderOffset` is tunable in Config.
+
+## Config : ReplicatedStorage.Hollow.Config
+All movement/camera numbers. Change tuning there, not in controllers.
+
+## Studio etiquette
+Only edit inside your own named modules. The foundation thread owns Main, Net, Config, StateKeys, CharacterState, Signal, Services.PlayerState, Services.Movement, Controllers.Character/Camera/HUD/Input.
+
+## Getting code into Studio
+There is no Rojo server running on the shared machine yet, so Studio is updated by hand or by Claude through the Studio MCP:
+- Write the code in this repo first, then copy it into the matching Studio instance (same name, same place in the tree).
+- Keep them identical. When Claude syncs, it compares byte length and a checksum of each Source against the repo file.
+- If you install Rojo later: `rojo serve` with the `default.project.json` at the repo root. It only maps the three Hollow folders and ignores everything else (`$ignoreUnknownInstances`), so the city, props and other people's work are never touched.
+
+## Movement feel (current numbers, see Config)
+- `Controllers.CharacterController` owns speed and heading: Jog 13, sprint 21 studs/s, with acceleration, braking and turn rates, so runs curve and turning back plants first. API: `dodged`, `isSprinting()`, `isDodging()`, `face(direction, seconds)`.
+- Sprint drains 14/s, regen 28/s after 0.9 s (1.6 s if you ran dry). Running dry stops the sprint until stamina reaches 35 and you press sprint again.
+- Roll: 22 stamina, 12.5 studs in 0.72 s, i-frames 0.43 s. With no direction held it is a backstep (14 stamina, 6.5 studs, i-frames 0.24 s). No air dodge.
+- Camera: centred behind the character, mouse always turns the view, drifts behind you slowly, FOV 66 -> 71 while sprinting. The cursor frees itself when a menu or button shows.
+- StarterPlayer.EnableMouseLockOption is off because Shift is sprint.
+
+## Body animation (client) : CharacterController.Locomotion
+- Every client animates all nearby R15 players from replicated velocity and the Dodge attributes, through `Combat.Poses.before`, so attack poses stack on top.
+- Everything is made by code: feet are placed first, then hips, chest, head and arms. Players keep their own avatar's body.
+- Standing still plays the swaying clip in `CharacterController.Idle`. Aaron picked it: leave it exactly as it is.
+- The jog, sprint and backpedal are keyframed in Blender by `blender/run_anim.py`, which saves `blender/out/hollow_run.blend` and bakes 40 frames a stride into `CharacterController.Strides`. Change the keys there and run it again, or edit the .blend by hand and run it with `-- --bake`. `Locomotion` mixes jog and sprint by speed, uses the backpedal when moving away from where the character faces and its upper body for sidesteps, keeps the feet on the ground and adds lean. The chest hangs on a spring, so it follows starts, stops and turns a moment late.
+- Each landing calls `footfall`: a step sound, dust when sprinting, and `Locomotion.onStep(weight, side)`, which drives `CameraController.footfall`. The stock `Running` loop is muted.
+
+## Not done yet (next steps)
+- Rolls, jumps, strafing and backpedalling are still formula driven, not human motion clips.
+- DataStore persistence behind `PlayerState` (same API).
+- Server-side speed sanity check (anti-cheat) once combat is in.

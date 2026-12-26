@@ -1,0 +1,66 @@
+# Player controller and camera
+
+The runtime foundation every other system builds on. Full API: `docs/FOUNDATION.md` in the repo.
+
+![[81_sprint_ingame.jpg]]
+*Sprinting down the main street, camera centred behind the character.*
+
+## The run
+The base is the first Elden Ring version (23 December 2026) with a new run. The idle is the swaying one Aaron picked, which shifts weight from foot to foot (`CharacterController/Idle.luau`); leave it untouched. Motion capture, a Roblox-made run ("Beast"), human proportions and the stock Roblox run were all turned down.
+
+What changed in the run: Aaron asked for the feel of Project Slayers. We stepped through [gameplay footage](https://www.youtube.com/watch?v=qJeguw_ghow) frame by frame and keyed our own poses from what makes it read as anime; none of its animation files are used:
+
+- **Deep lean.** 31° at sprint and 14° at a jog (was 24° and 11°), head still up.
+- **Arms thrown back long, brought forward folded.** The back hand rises to about shoulder height, close behind the shoulder. The front fist comes in ahead of its own side of the chest.
+- **Hold, then whip.** Each arm hangs on at both ends of the swing for about a quarter of the stride and crosses the middle fast. This matters more than any single pose.
+- **Shoulders twist hard** (21° each way at sprint) while the hips stay square.
+- **Back foot kicks up** to about knee height, sole showing.
+
+Keep from before: hips square and level, feet shoulder-wide, arms never crossing the chest. Aaron said the run looked girly when they did the opposite. Sprint is 21 studs/s, because at 24 the legs blur.
+
+**Always check the front too.** The first pass was only looked at from the side and behind, and from the front it looked odd: both arms stuck out sideways, the body rocked left and right because the lean turned with the shoulders, and the legs were straight posts. Now the arms stay close, the lean always points straight ahead, the knees lift higher and turn out 7°.
+
+![[84_run_front_side_back.jpg]]
+
+**Moving while shiftlocked.** Backward and sideways used to run on the old code-made walk, with the feet close together and the hips rolling, which Aaron called girly. Now going backward plays its own Blender backpedal: low, feet wide, chest square to the camera's view, fists up. Sidesteps turn the hips about 45° into the move and run on the jog's legs, with the same guard on top.
+
+![[85_locked_back_and_side.jpg]]
+
+Aaron wants animations made in Blender. The jog, sprint and backpedal now are: 11 foot poses and 10 arm poses a stride, 40 baked frames, on a rig of the classic avatar body (`blender/run_anim.py`, `blender/out/hollow_run.blend`).
+
+## Shiftlock
+Aaron had the automatic target lock-on removed on 23 December 2026 and asked for a normal shiftlock with our own icon. The character faces wherever the camera looks and the view sits over the right shoulder. Sprint only works forward; sideways and backward stay at a jog. It survives a respawn. It is on Left Ctrl because Shift is sprint and roll. The mouse is locked only while shiftlock is on: Aaron didn't like it being locked all the time.
+
+The icon is a wet, slit-pupilled eye with bone lids, ringed by four braided kagune tendrils that end in bone hooks, so it matches the Marrow Lash and the HUD. It is about 27 pixels wide, sculpted and rendered in Blender (`blender/shiftlock_icon.py`), uploaded as one picture sheet and moved by `ShiftlockIcon`. Aaron turned down two line drawings as too basic and wanted it realistic, and found a first render with plain bone talons better but not there yet. The iris leads the camera as you turn, wanders a little when you stand still, and snaps dead ahead on a hit. It blinks every few seconds, and hides while a menu is open or Left Alt frees the cursor.
+
+![[88_shiftlock_icon_render.jpg]]
+
+It reacts to every hit you land, on the same frame as the hit effect: the tendrils fly out in a spin and light up blood red, then snap shut a touch too far and settle, the pupil goes wide, and red streaks tear out behind it. A finisher throws them further with fuller streaks, and a kill adds a red shock ring. The finisher had a white ring too, but Aaron didn't like it. Quick hits in a row make it grow a little. A blocked hit only makes the eye flinch, with no red. A miss does nothing.
+
+![[87_shiftlock_icon_hits.jpg]]
+
+To change the art, edit and run the script, upload `assets/ui/shiftlock_atlas.png` as an Image, and put the new id in `SHEET` in `ShiftlockIcon`.
+
+## Controls
+| Key | Action |
+| --- | --- |
+| WASD | Run |
+| Left Shift (hold) | Sprint, uses stamina |
+| Left Shift (tap) or Q | Roll in the direction you move, backstep when standing still |
+| Left Ctrl | Shiftlock on or off |
+| Right mouse (hold) | Turn the camera when shiftlock is off |
+| Left Alt | Let the cursor out during shiftlock |
+| Mouse wheel | Zoom |
+
+## How FromSoftware animates, and what we took
+| What they do | Source | In Hollow |
+| --- | --- | --- |
+| Player motion is mostly made by hand from scratch in 3ds Max Biped, sometimes from motion capture | [Staff interview, machine translated](https://www.neogaf.com/threads/from-software-hiring-spree-continues-recruitment-page-interviews-with-18-employees-on-making-of-elden-ring-and-more.1638563/) | The run is keyframed in Blender; motion capture was turned down |
+| Poses are exaggerated beyond what a real person does, and judged from the back view | Same interview | Not used now |
+| Force comes from the waist, not only the upper body | [CGWORLD on the Demon Prince](https://cgworld.jp/regular/from2.html) | Hips lead; chest, then arms, follow a moment later |
+| Heavy strides, not quick ones | Our own observation, not sourced | Not used now |
+| Committed starts, stops and rolls | Our own observation, not sourced | Slower acceleration and braking, a lean that overshoots and settles |
+
+## Design choices
+- Jog is 13 studs/s (about 4.5 m/s) so the city reads at street pace; sprint is 21. Running dry stops the sprint until you recover and press again.
+- The server owns stamina, cooldowns and i-frames so PvP can't be cheated by editing the client.
