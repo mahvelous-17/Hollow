@@ -11,6 +11,16 @@ Numbers are in `Combat/StormlineMoves`, body poses in `Combat/Poses`, sounds in 
 ![[stormline_back.jpg]]
 *In the game, on a square avatar.*
 
+![[stormline_night.jpg]]
+![[stormline_punch.jpg]]
+*Jolt: the forearm blades shoot out to full length for the hit.*
+![[stormline_cyclone.jpg]]
+*Cyclone.*
+![[stormline_surge.jpg]]
+*Surge.*
+![[stormline_tempest.jpg]]
+*Tempest.*
+
 ## Moves
 
 | Move | Input | Lands after | Damage |
@@ -40,3 +50,10 @@ Worked out from the move data with the PvP rules (80% damage, 8% less per attack
 ## Adding the stun later
 
 `StormlineMoves.CHARGE` says how much charge one hit of each move should leave on its target. Nothing reads it yet. The server would add it up where a hit lands (`CombatService`, `land`), and `Stormline.arc(a, b, width, life)` draws a bolt between any two points for the look.
+
+## Tested in Studio (Dec 26, one player)
+
+- Every move hit the sparring partner for the damage in the table. The four M1s landed 0.24, 0.31 and 0.45 s apart, and the air string (Jolt, Rake, Cyclone, Skyhook, Groundstrike) connected.
+- 60 frames a second with it out, and no script errors from it.
+- G goes through all six forms. The Kagune page had no room for six tabs, so they now sit three to a line.
+- Not tested: two players, a phone, a parry, and how loud the lightning is. Studio's sound was off, so the start and peak times of the seven `zap` and `sizzle` clips in `MyriadSounds` are guesses.
