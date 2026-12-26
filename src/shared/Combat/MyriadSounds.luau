@@ -1,7 +1,7 @@
 --!strict
 --[[
-	How Myriad sounds. Pure data plus the timing maths; Controllers/CombatController/
-	MyriadAudio plays it.
+	How Myriad sounds, and how every kagune's hits sound (Hits). Pure data plus the
+	timing maths; Controllers/CombatController/MyriadAudio plays it.
 
 	Every sound is built the way film foley is: several recordings of real things
 	stacked on one moment. A hit is meat being chopped, plus bone cracking, plus a dull
@@ -50,10 +50,19 @@ M.Clips = {
 	creak = { take(9125405369, 0.157, 0.875, 0.38), take(9125407481, 0.179, 0.753, 0.52) },
 	strain = { take(9125405388, 0.237, 1.041, 0.6) },
 	-- flesh
-	chop = { take(9116482367, 0.082, 0.096, 0.48), take(9116484222, 0.078, 0.083, 0.5), take(9116484665, 0.083, 0.108, 0.51), take(9116481543, 0.084, 0.092, 0.51) },
+	chop = { take(9116482367, 0.082, 0.096, 0.48), take(9116484222, 0.078, 0.083, 0.5), take(9116484665, 0.083, 0.108, 0.51), take(9116481543, 0.084, 0.092, 0.51), take(9116484667, 0.069, 0.072, 0.52), take(9116482861, 0.085, 0.087, 0.54) },
 	hack = { take(9116485127, 0.106, 0.169, 0.99), take(9116485130, 0.117, 0.19, 0.97) },
 	stab = { take(9125619646, 0.059, 0.079, 0.71), take(9113511790, 0.004, 0.01, 0.93), take(9125619589, 0.066, 0.067, 0.62), take(9125619609, 0.1, 0.101, 0.57) },
 	gut = { take(9113484620, 0.036, 0.043, 0.57), take(9113513536, 0.022, 0.054, 0.3) },
+	-- the weight of a hit: a dense blow, a punch, a body taking it (rings for 0.2 s), a body
+	-- thrown down
+	impact = { take(71854224710325, 0, 0.016, 1) },
+	punch = { take(9117969687, 0.022, 0.038, 1), take(9113525487, 0.105, 0.148, 0.8), take(9113525391, 0.098, 0.112, 0.66), take(9113525643, 0.104, 0.109, 0.64) },
+	thud = { take(9116488391, 0.217, 0.241, 0.32), take(9116488784, 0.218, 0.243, 0.33), take(9116488632, 0.218, 0.242, 0.33), take(9116488438, 0.216, 0.24, 0.27), take(9116488191, 0.217, 0.242, 0.33), take(9116487032, 0.186, 0.221, 0.29) },
+	thrown = { take(9113481033, 0.471, 0.568, 1), take(9113482129, 1.067, 1.105, 1), take(9113482032, 1.227, 1.287, 1) },
+	-- and the wet of it: a sharp smack, then a squelch
+	smack = { take(9113511610, 0.003, 0.006, 0.72), take(9113510976, 0.003, 0.005, 0.76), take(9113510991, 0.002, 0.007, 0.77), take(9113511933, 0.003, 0.016, 0.73) },
+	squelch = { take(9119229504, 0.327, 0.34, 1), take(9119228387, 0.548, 0.57, 1), take(9114616147, 0.014, 0.017, 0.56), take(9114616114, 0.012, 0.014, 0.56) },
 	skull = { take(9113509723, 0.029, 0.03, 0.55), take(9113510005, 0.002, 0.004, 0.53), take(9113510003, 0.003, 0.006, 0.55), take(9113510153, 0.003, 0.005, 0.56) },
 	splat = { take(9114741337, 0.557, 0.591, 0.68), take(9114741339, 0.584, 0.64, 0.6) },
 	slime = { take(9119990452, 0.128, 0.165, 0.54), take(9119990528, 0.337, 0.394, 0.31) },
@@ -138,38 +147,95 @@ M.Moves = {
 	},
 } :: { [string]: { Layer } }
 
--- At the body that was hit. 0 is the contact frame, so everything peaks at once.
-local LIGHT: { Layer } = {
-	{ clip = "chop", vol = 0.6, pitch = { 0.92, 1.06 }, peakAt = 0.012 },
-	{ clip = "gut", vol = 0.4, pitch = { 0.9, 1.05 }, peakAt = 0.012 },
-	{ clip = "crack", vol = 0.2, pitch = { 1.05, 1.2 }, peakAt = 0.02, stop = 0.25 },
-	{ clip = "slime", vol = 0.12, pitch = { 1, 1.15 }, from = 0.05, stop = 0.4, detail = true },
-}
-local STAB: { Layer } = {
-	{ clip = "stab", vol = 0.5, pitch = { 0.95, 1.1 }, peakAt = 0.012 },
-	{ clip = "gut", vol = 0.32, pitch = { 1, 1.15 }, peakAt = 0.012 },
-	{ clip = "clack", vol = 0.14, pitch = { 1.1, 1.25 }, peakAt = 0.02, detail = true },
-}
+-- At the body that was hit, for every kagune. 0 is the contact frame. A hit is a smack
+-- and a punch together, a thud that rings on under them for 0.2 s, then a squelch: drop
+-- the last two and it sounds dry.
+type Edge = { clip: string, vol: number, pitch: { number } }
+
+-- `weight` is how hard it lands, and also how deep. `edge` is what the arm is made of.
+local function light(weight: number, edge: Edge): { Layer }
+	local deep = 1.12 - 0.14 * weight
+	return {
+		{ clip = "impact", vol = 0.36 * weight, pitch = { 0.88 * deep, 0.96 * deep }, peakAt = 0.016 },
+		{ clip = "smack", vol = 0.3 * weight, pitch = { 0.92 * deep, 1.04 * deep }, peakAt = 0.01 },
+		{ clip = "punch", vol = 0.62 * weight, pitch = { 0.94 * deep, 1.02 * deep }, peakAt = 0.014 },
+		{ clip = "thud", vol = 0.8 * weight, pitch = { 0.84 * deep, 0.92 * deep }, peakAt = 0.028 },
+		{ clip = edge.clip, vol = edge.vol * weight, pitch = edge.pitch, peakAt = 0.012 },
+		{ clip = "crack", vol = 0.16 * weight, pitch = { 0.95, 1.1 }, peakAt = 0.03, stop = 0.25 },
+		{ clip = "squelch", vol = 0.42 * weight, pitch = { 0.95, 1.12 }, peakAt = 0.06, stop = 0.4 },
+		{ clip = "slime", vol = 0.12, pitch = { 0.95, 1.1 }, from = 0.1, stop = 0.4, detail = true },
+	}
+end
+
+-- One of several quick hits: the same, cut short so they stay apart.
+local function quick(edge: Edge): { Layer }
+	return {
+		{ clip = "impact", vol = 0.26, pitch = { 1.02, 1.12 }, peakAt = 0.014, stop = 0.08 },
+		{ clip = "smack", vol = 0.28, pitch = { 1, 1.14 }, peakAt = 0.01 },
+		{ clip = "punch", vol = 0.48, pitch = { 1.04, 1.14 }, peakAt = 0.012 },
+		{ clip = "thud", vol = 0.55, pitch = { 0.95, 1.05 }, peakAt = 0.022, stop = 0.1 },
+		{ clip = edge.clip, vol = edge.vol * 0.9, pitch = edge.pitch, peakAt = 0.012 },
+		{ clip = "squelch", vol = 0.2, pitch = { 1.1, 1.25 }, peakAt = 0.04, stop = 0.16, detail = true },
+	}
+end
+
+-- Run through: more blade and tearing, less fist.
+local function pierce(edge: Edge): { Layer }
+	return {
+		{ clip = "impact", vol = 0.32, pitch = { 0.8, 0.88 }, peakAt = 0.018 },
+		{ clip = "hack", vol = 0.46, pitch = { 0.98, 1.08 }, peakAt = 0.014 },
+		{ clip = "punch", vol = 0.5, pitch = { 0.84, 0.92 }, peakAt = 0.014 },
+		{ clip = "thud", vol = 0.78, pitch = { 0.74, 0.82 }, peakAt = 0.03 },
+		{ clip = edge.clip, vol = edge.vol, pitch = edge.pitch, peakAt = 0.012 },
+		{ clip = "crack", vol = 0.26, pitch = { 0.9, 1 }, peakAt = 0.03, stop = 0.35 },
+		{ clip = "squelch", vol = 0.42, pitch = { 0.84, 0.94 }, peakAt = 0.07, stop = 0.5 },
+		{ clip = "gristle", vol = 0.2, pitch = { 0.9, 1 }, from = 0.12, stop = 0.5, detail = true },
+	}
+end
+
 local HEAVY: { Layer } = {
-	{ clip = "hack", vol = 0.62, pitch = { 0.85, 0.93 }, peakAt = 0.015 },
-	{ clip = "gut", vol = 0.6, pitch = { 0.7, 0.78 }, peakAt = 0.015 },
-	{ clip = "skull", vol = 0.3, pitch = { 0.8, 0.9 }, peakAt = 0.015 },
-	{ clip = "crack", vol = 0.4, pitch = { 0.85, 0.95 }, peakAt = 0.04, stop = 0.5 },
-	{ clip = "splat", vol = 0.26, pitch = { 0.9, 1 }, from = 0.07, stop = 1, detail = true },
+	{ clip = "impact", vol = 0.36, pitch = { 0.7, 0.76 }, peakAt = 0.02 },
+	{ clip = "smack", vol = 0.3, pitch = { 0.78, 0.86 }, peakAt = 0.01 },
+	{ clip = "punch", vol = 0.62, pitch = { 0.74, 0.8 }, peakAt = 0.014 },
+	{ clip = "thrown", vol = 0.62, pitch = { 0.82, 0.9 }, peakAt = 0.025, stop = 0.7 },
+	{ clip = "thud", vol = 0.8, pitch = { 0.64, 0.7 }, peakAt = 0.035 },
+	{ clip = "hack", vol = 0.36, pitch = { 0.85, 0.93 }, peakAt = 0.015 },
+	{ clip = "skull", vol = 0.24, pitch = { 0.8, 0.9 }, peakAt = 0.015 },
+	{ clip = "crack", vol = 0.36, pitch = { 0.8, 0.9 }, peakAt = 0.045, stop = 0.5 },
+	{ clip = "squelch", vol = 0.42, pitch = { 0.76, 0.86 }, peakAt = 0.08, stop = 0.6 },
+	{ clip = "splat", vol = 0.26, pitch = { 0.85, 0.95 }, from = 0.12, stop = 1, detail = true },
 }
 
+local TENDRIL: Edge = { clip = "chop", vol = 0.34, pitch = { 0.92, 1.04 } } -- Marrow: meat on meat
+local PLATE: Edge = { clip = "clack", vol = 0.26, pitch = { 0.85, 1 } } -- Myriad: bone armour
+local WING: Edge = { clip = "stab", vol = 0.36, pitch = { 1, 1.12 } } -- Lantern Moth: a slice
+
 M.Hits = {
-	Shear = LIGHT,
-	Undertow = {
-		{ clip = "chop", vol = 0.55, pitch = { 0.85, 0.95 }, peakAt = 0.012 },
-		{ clip = "gut", vol = 0.42, pitch = { 0.8, 0.9 }, peakAt = 0.012 },
-		{ clip = "gristle", vol = 0.2, pitch = { 1, 1.15 }, from = 0.03, stop = 0.35 }, -- the hook dragging
-		{ clip = "slime", vol = 0.16, pitch = { 0.85, 0.95 }, from = 0.05, stop = 0.5, detail = true },
-	},
-	Drumbeat = STAB,
+	-- Marrow. Each hit of a chain lands harder than the one before.
+	Lash1 = light(0.88, TENDRIL),
+	Lash2 = light(0.96, TENDRIL),
+	Lash3 = light(1.08, TENDRIL),
+	Lash4 = HEAVY,
+	Skewer = pierce(TENDRIL),
+	Uproot = light(1.12, TENDRIL),
+	Hammerfall = HEAVY,
+	-- Myriad
+	Shear = light(0.9, PLATE),
+	Undertow = light(1, PLATE),
+	Drumbeat = quick(PLATE),
 	Auger = HEAVY,
+	Breach = light(1.12, PLATE),
+	Collapse = HEAVY,
 	Burrow = HEAVY,
 	Bristle = HEAVY,
+	-- Lantern Moth
+	Wingcut = light(0.88, WING),
+	Pirouette = quick(WING),
+	Scalestorm = quick(WING),
+	LastLight = HEAVY,
+	Nightdive = pierce(WING),
+	Updraft = light(1.12, WING),
+	Cinderfall = HEAVY,
 	-- a hit landing on the closed shell
 	Guarded = {
 		{ clip = "clack", vol = 0.55, pitch = { 0.6, 0.68 }, peakAt = 0.01 },
