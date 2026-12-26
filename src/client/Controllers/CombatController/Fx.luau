@@ -1593,7 +1593,7 @@ end
 --- Crimson afterimage of the attacker: a hollow, glowing copy of the body
 --- (ForceField material, so only the rims glow) that hangs where they were and
 --- dissolves, so a dash reads as a blur of speed instead of a solid block.
-function Fx.afterimage(model: Model, life: number)
+function Fx.afterimage(model: Model, life: number, color: Color3?)
 	if not Fx.HIT_ART then
 		return
 	end
@@ -1616,7 +1616,7 @@ function Fx.afterimage(model: Model, life: number)
 				c.CastShadow = false
 				c.Massless = true
 				c.Material = Enum.Material.ForceField
-				c.Color = COLORS.glow
+				c.Color = color or COLORS.glow
 				c.Transparency = 0.1
 				if c:IsA("MeshPart") then
 					pcall(function()
