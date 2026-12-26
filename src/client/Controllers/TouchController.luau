@@ -34,7 +34,7 @@ local LOOKS: { [string]: Look } = {
 	Hollow_KaguneForm = { icon = "Form", size = 46, x = 148, y = 206 },
 }
 -- the button's name on screen when it is not the move itself
-local BY_TITLE = { Burrow = "Burrow", Skewer = "Skewer", Nightdive = "Nightdive", Carapace = "Carapace", Lash = "Lash", Rend = "Rend" }
+local BY_TITLE = { Burrow = "Burrow", Skewer = "Skewer", Nightdive = "Nightdive", Carapace = "Carapace", Toll = "Toll", Stampede = "Stampede", Devour = "Devour", Lash = "Lash", Rend = "Rend" }
 
 type Styled = { look: Look, art: ImageLabel?, title: string, shade: Frame, timer: TextLabel }
 local styled: { [ImageButton]: Styled } = {}

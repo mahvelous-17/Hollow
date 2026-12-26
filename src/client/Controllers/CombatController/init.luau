@@ -52,6 +52,7 @@ local Hud = require(script:WaitForChild("Hud"))
 local ShiftlockIcon = require(script.Parent:WaitForChild("ShiftlockIcon"))
 local Tendrils = require(script:WaitForChild("Tendrils"))
 local Myriad = require(script:WaitForChild("Myriad"))
+local Bellwether = require(script:WaitForChild("Bellwether"))
 local LanternWings = require(script:WaitForChild("LanternWings"))
 local MyriadAudio = require(script:WaitForChild("MyriadAudio"))
 
@@ -113,7 +114,7 @@ local function formOf(model: Model): string
 		local owner = Players:GetPlayerFromCharacter(model)
 		form = owner and owner:GetAttribute("KaguneForm")
 	end
-	return if form == "Myriad" or form == "Lantern" then form else "Marrow"
+	return if form == "Myriad" or form == "Lantern" or form == "Bellwether" then form else "Marrow"
 end
 local function isMyriad(model: Model): boolean
 	return formOf(model) == "Myriad"
@@ -121,7 +122,7 @@ end
 local function isMarrow(model: Model): boolean
 	return formOf(model) == "Marrow"
 end
-local RENDERERS: { [string]: any } = { Marrow = Tendrils, Myriad = Myriad, Lantern = LanternWings }
+local RENDERERS: { [string]: any } = { Marrow = Tendrils, Myriad = Myriad, Lantern = LanternWings, Bellwether = Bellwether }
 local function kagune(model: Model): any
 	return RENDERERS[formOf(model)]
 end
@@ -484,7 +485,11 @@ local function predictHit(attacker: Model, move: MarrowLash.Move, aim: Vector3)
 	if not attacker.Parent or not hum or hum.Health <= 0 or Deps.isStunned(attacker) then
 		return
 	end
-	for _, v in Hitbox.query(attacker, aim, move.hitbox, { fxFolder }) do
+	local victims = Hitbox.query(attacker, aim, move.hitbox, { fxFolder })
+	if move.pull and #victims > 1 then
+		victims = { victims[1] } -- as on the server: a pull takes the first body in line
+	end
+	for _, v in victims do
 		if not Deps.hasIFrames(v) and PvP.canHurt(attacker, v) then
 			notePredicted(v)
 			impactAt(attacker, v, move, aim, true)
@@ -492,12 +497,12 @@ local function predictHit(attacker: Model, move: MarrowLash.Move, aim: Vector3)
 	end
 end
 
---- The extra beats of a Myriad move: a trail per tail, and the later hits.
+--- The extra beats of a Myriad or Bellwether move: a trail per tail, and the later hits.
 local function playMyriadExtras(attacker: Model, root: BasePart?, move: MarrowLash.Move, aim: Vector3, predicted: boolean, live: () -> boolean)
 	for _, smear in move.smears or {} do
 		task.delay(smear.from, function()
 			if live() then
-				Fx.swoosh(attacker, smear.side, Myriad.tip :: any, smear.to - smear.from, move.heavy)
+				Fx.swoosh(attacker, smear.side, kagune(attacker).tip, smear.to - smear.from, move.heavy)
 			end
 		end)
 	end
@@ -1191,7 +1196,9 @@ function CombatController.init()
 		end
 	end
 	Fx.init(fxFolder, camera)
-	MyriadAudio.init(Myriad.tip)
+	MyriadAudio.init(function(model: Model, side: string): Vector3?
+		return kagune(model).tip(model, side)
+	end)
 	-- both forms tear out of the back with the same blood, sounds and hunched body
 	local function onGrow(model: Model, event: any, tail: number, pos: Vector3, dir: Vector3, quick: boolean)
 		Fx.grow(model, event, tail, pos, dir, quick)
@@ -1202,6 +1209,7 @@ function CombatController.init()
 	end
 	Tendrils.init(fxFolder, onGrow)
 	Myriad.init(fxFolder, onGrow)
+	Bellwether.init(fxFolder, onGrow)
 	-- the Lantern Moth burns its way out instead: fire, no blood
 	LanternWings.init(fxFolder, function(model: Model, event: string, pos: Vector3, quick: boolean)
 		if event == "swell" or event == "spread" or event == "retract" then
@@ -1214,7 +1222,7 @@ function CombatController.init()
 end
 
 --- G / D-pad up: ask the server for the next kagune form.
-local NEXT_FORM = { Marrow = "Myriad", Myriad = "Lantern", Lantern = "Marrow" }
+local NEXT_FORM = { Marrow = "Myriad", Myriad = "Lantern", Lantern = "Bellwether", Bellwether = "Marrow" }
 local function onForm(_: string, state: Enum.UserInputState, _input: InputObject): Enum.ContextActionResult
 	if state == Enum.UserInputState.Begin then
 		local char = player.Character

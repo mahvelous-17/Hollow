@@ -1003,7 +1003,7 @@ function CombatService.start()
 		if not Deps.allow(player, "Combat.Form", 2) then
 			return
 		end
-		if form ~= "Marrow" and form ~= "Myriad" and form ~= "Lantern" then
+		if form ~= "Marrow" and form ~= "Myriad" and form ~= "Lantern" and form ~= "Bellwether" then
 			return
 		end
 		local char = player.Character

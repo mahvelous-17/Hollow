@@ -169,6 +169,15 @@ local FORMS: { { form: string, text: string, moves: { MoveInfo } } } = {
 			{ icon = "Nightdive", name = "Nightdive", keys = { "E", "Y" }, text = "A low dive to a target up to 18 studs away. The wings shut on it like scissors.", move = "Nightdive" },
 		},
 	},
+	{
+		form = "Bellwether",
+		text = "A chimera: two ram-headed arms and a serpent. Slow to start, and the hardest hits of all.",
+		moves = {
+			{ icon = "Toll", name = "Toll", keys = { "M1", "R2" }, text = "One ram, the other, a bite that drags them in, then both rams come down together." },
+			{ icon = "Stampede", name = "Stampede", keys = { "E", "Y" }, text = "The rams lock in front and you charge. Hits up to 24 studs away.", move = "Stampede" },
+			{ icon = "Devour", name = "Devour", keys = { "R", "L2" }, text = "The serpent bites 21 studs out and hauls its catch back to the rams.", move = "Devour" },
+		},
+	},
 }
 
 function Pages.build.Kagune(page: Frame)

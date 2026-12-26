@@ -95,6 +95,16 @@ local function join(lists: { { Layer } }): { Layer }
 	return all
 end
 
+-- One ram hauled round by its arm (Bellwether).
+local function ramSwing(tail: string): { Layer }
+	return {
+		{ clip = "creak", vol = 0.22, pitch = { 1.05, 1.15 }, from = 0, skip = 0.25, stop = 0.2, tail = tail },
+		{ clip = "sweep", vol = 0.38, pitch = { 0.86, 0.94 }, peakAt = 0.23, tail = tail },
+		{ clip = "push", vol = 0.36, pitch = { 0.72, 0.8 }, peakAt = 0.24, tail = tail },
+		{ clip = "clack", vol = 0.16, pitch = { 0.6, 0.68 }, peakAt = 0.29, detail = true },
+	}
+end
+
 -- Heard whether or not anything is hit. Times are the move's own (see MyriadMoves).
 M.Moves = {
 	Shear = {
@@ -137,6 +147,39 @@ M.Moves = {
 		{ clip = "clack", vol = 0.38, pitch = { 0.68, 0.75 }, peakAt = 0.12 }, -- it locks shut
 		{ clip = "gut", vol = 0.25, pitch = { 0.8, 0.9 }, peakAt = 0.13 },
 		{ clip = "strain", vol = 0.13, pitch = { 0.75, 0.8 }, from = 0.15, skip = 0.2, stop = 0.9, detail = true },
+	},
+	-- Bellwether: weight first. Bone groans as a ram is hauled back, then a deep push of air
+	Toll = ramSwing("R"),
+	Peal = ramSwing("L"),
+	Maw = {
+		{ clip = "slime", vol = 0.22, pitch = { 0.8, 0.9 }, from = 0.02, stop = 0.2, tail = "Low", detail = true }, -- the jaw opens
+		{ clip = "whip", vol = 0.26, pitch = { 0.8, 0.88 }, peakAt = 0.2, tail = "Low" },
+		{ clip = "clack", vol = 0.4, pitch = { 0.78, 0.86 }, peakAt = 0.25, tail = "Low" }, -- and shuts
+	},
+	Knell = {
+		{ clip = "strain", vol = 0.26, pitch = { 0.8, 0.88 }, from = 0, skip = 0.3, stop = 0.4 },
+		{ clip = "crackle", vol = 0.2, pitch = { 0.8, 0.9 }, from = 0.02, stop = 0.36, detail = true },
+		{ clip = "sweep", vol = 0.45, pitch = { 0.72, 0.8 }, peakAt = 0.42 },
+		{ clip = "push", vol = 0.45, pitch = { 0.62, 0.7 }, peakAt = 0.43 },
+		{ clip = "rock", vol = 0.6, pitch = { 0.74, 0.82 }, peakAt = 0.47, stop = 1.4 },
+		{ clip = "skull", vol = 0.35, pitch = { 0.55, 0.62 }, peakAt = 0.47 }, -- the two rams ring together
+		{ clip = "debris", vol = 0.16, pitch = { 0.85, 0.95 }, from = 0.56, detail = true },
+	},
+	Stampede = {
+		{ clip = "creak", vol = 0.24, pitch = { 1, 1.1 }, from = 0, skip = 0.2, stop = 0.2 },
+		{ clip = "dirt", vol = 0.45, pitch = { 0.6, 0.68 }, peakAt = 0.18 }, -- three strides
+		{ clip = "dirt", vol = 0.4, pitch = { 0.66, 0.74 }, peakAt = 0.3 },
+		{ clip = "dirt", vol = 0.45, pitch = { 0.62, 0.7 }, peakAt = 0.42 },
+		{ clip = "rumble", vol = 0.35, pitch = { 1.2, 1.3 }, from = 0.12, skip = 0.6, stop = 0.45 },
+		{ clip = "push", vol = 0.48, pitch = { 0.65, 0.72 }, peakAt = 0.49 },
+		{ clip = "rock", vol = 0.45, pitch = { 0.8, 0.88 }, peakAt = 0.53, stop = 1.2 },
+	},
+	Devour = {
+		{ clip = "slime", vol = 0.26, pitch = { 0.72, 0.8 }, from = 0.04, stop = 0.24, tail = "Low", detail = true },
+		{ clip = "ripple", vol = 0.2, pitch = { 1.1, 1.2 }, from = 0.06, stop = 0.3, tail = "Low" }, -- the crest rattles past
+		{ clip = "whip", vol = 0.34, pitch = { 0.72, 0.8 }, peakAt = 0.28, tail = "Low" },
+		{ clip = "clack", vol = 0.46, pitch = { 0.7, 0.78 }, peakAt = 0.33, tail = "Low" },
+		{ clip = "gristle", vol = 0.2, pitch = { 0.8, 0.9 }, from = 0.38, stop = 0.35, tail = "Low", detail = true },
 	},
 	Bristle = {
 		{ clip = "crack", vol = 0.5, pitch = { 0.8, 0.88 }, peakAt = 0.03 },
@@ -208,6 +251,7 @@ local HEAVY: { Layer } = {
 
 local TENDRIL: Edge = { clip = "chop", vol = 0.34, pitch = { 0.92, 1.04 } } -- Marrow: meat on meat
 local PLATE: Edge = { clip = "clack", vol = 0.26, pitch = { 0.85, 1 } } -- Myriad: bone armour
+local HORN: Edge = { clip = "skull", vol = 0.3, pitch = { 0.66, 0.76 } } -- Bellwether: a horned ram
 local WING: Edge = { clip = "stab", vol = 0.36, pitch = { 1, 1.12 } } -- Lantern Moth: a slice
 
 M.Hits = {
@@ -236,6 +280,15 @@ M.Hits = {
 	Nightdive = pierce(WING),
 	Updraft = light(1.12, WING),
 	Cinderfall = HEAVY,
+	-- Bellwether
+	Toll = light(1.12, HORN),
+	Peal = light(1.18, HORN),
+	Maw = pierce(HORN),
+	Knell = HEAVY,
+	Upheave = light(1.2, HORN),
+	Felling = HEAVY,
+	Stampede = HEAVY,
+	Devour = pierce(HORN),
 	-- a hit landing on the closed shell
 	Guarded = {
 		{ clip = "clack", vol = 0.55, pitch = { 0.6, 0.68 }, peakAt = 0.01 },
