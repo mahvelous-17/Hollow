@@ -69,38 +69,78 @@ def muscle(p, u, v, seed):
 
 
 # ------------------------------------------------------------------ pieces
-def look_ram(p, ob, K):
+def look_gaunt(p, ob, K):
     q = K.both(p)
-    dh, u, i = K.COIL.at(q)
-    on = sstep(0.05, -0.02, (dh - K.coil_r(u)) - K.boss(p))                 # 1 on the coil, 0 on the boss
-    f = (u * 21) % 1
-    # coil: a dark groove under every ring, finer growth lines between, polished dark tip
+    near = lambda d, w=0.035: sstep(w, 0.0, d)
+    # flesh first: the forearm inside the plates, the palm and the wrist
+    ang, _ = K.arm_shape(p)
+    h, c, r, glow = muscle(p, p[:, 1] * 1.4, ang / TAU * 26 + 0.8 * noise(p, 1.8, 11, 2), 12)
+    hollow = sstep(-0.84, -0.92, p[:, 1]) * sstep(0.86, 0.78, K.arm_shape(p)[1])
+    c, glow = mix(c, 0.4 * DEEP + 0.6 * BLOOD, hollow), glow * (1 - hollow)
+    layers = []                                              # (mask, height, colour, roughness, glow)
+
+    # forearm plates: growth rings across, worn pale rims, dark where they slide under the next one
+    for k in range(3):
+        d, v = K.plate_dist(p, k)
+        front, back, _, _ = K.PLATES[k]
+        g = (v + 0.05 * noise(p, 4, 61 + k, 2)) * 4.0 + 0.6 * noise(p, 1.7, 64 + k, 2)
+        f = g % 1
+        groove = np.maximum(gauss(f, 0.09), gauss(f - 1, 0.09)) * sstep(-0.5, 0.4, noise(p, 1.9, 67 + k, 2))
+        lat = np.abs(ang) / math.pi
+        hk, ck, rk, crk = keratin(p, p[:, 1], 70 + 5 * k, 0.40 + 0.20 * lat - 0.30 * sstep(0.3, 0.9, v) + 0.06 * k)
+        g2 = (v * 23 + 3 * noise(p, 2.5, 90 + k, 2)) % 1
+        hk = hk + 0.012 * np.minimum(f / 0.75, (1 - f) / 0.25) - 0.014 * groove + 0.004 * np.minimum(g2, 1 - g2)
+        ck = mix(ck, UMBER * 0.8, 0.55 * groove)
+        rim = gauss(v - 0.96, 0.07)
+        ck = mix(ck, IVORY * 1.2, 0.60 * rim + 0.45 * gauss(ang, 0.09) * (1 - groove))
+        ck = mix(ck, UMBER * 0.45, 0.80 * sstep(0.34, 0.12, v) * (k > 0))
+        inside = sstep(-0.02, -0.07, (K.arm_shape(p)[1] - (K.PLATES[k][2] + 0.10 + K.PLATES[k][3] * np.clip(v, 0, 1.2) ** 1.7)) * 0.5)
+        ck = mix(ck, mix(DEEP, BLOOD, sstep(-0.4, 0.6, noise(p, 5, 93, 2))), inside)
+        layers.append((near(d), hk * (1 - 0.7 * inside), ck, mix(rk, 0.35, inside), 0.7 * crk * sstep(0.2, 0.7, noise(p, 1.3, 94 + k, 2)) * (1 - inside)))
+
+    # the fist: battered bone, a separate shade for every bone, amber deep in the seams
+    front = sstep(1.05, 1.40, p[:, 1])
+    bones = [b for f in K.FINGERS for b in f] + K.THUMB + [K.SHIELD]
+    ds = np.stack([b(p) for b in bones])
+    order = np.sort(ds, axis=0)
+    hf, cf, rf, kf = keratin(p, p[:, 1], 31, 0.20 + 0.22 * sstep(0.7, 0.1, p[:, 1]) - 0.10 * front)
+    shade = np.random.default_rng(32).uniform(0.86, 1.10, len(bones))[ds.argmin(0)]
+    cf = cf * shade[:, None]
+    joint = 0.6 * gauss(order[1] - order[0], 0.018) * near(order[0], 0.06)                   # dark lines between the bones
+    parts = np.sort(np.stack([ds[i:i + 3].min(0) for i in range(0, 15, 3)]), axis=0)
+    seam = gauss(parts[1] - parts[0], 0.026) * near(order[0], 0.06)                          # light only between two fingers
+    dent_d, _, rv = cells(p, 34, 43, ((-1.4, 0.2, -1.2), (1.4, 1.8, 1.2)))
+    dent = np.clip(1 - (dent_d / (0.07 + 0.08 * rv)) ** 2, 0, 1) * front
+    big_crk = cracks(p, 1.8, 47, 0.026) * sstep(0.2, 0.9, p[:, 1])
+    hf = hf - 0.034 * np.maximum(seam, joint * 0.6) - 0.026 * dent - 0.034 * big_crk
+    cf = mix(cf, IVORY * 1.2, 0.5 * front * (1 - dent))
+    cf = mix(cf, UMBER, 0.35 * dent)
+    cf = mix(cf, UMBER * 0.5, 0.75 * np.maximum(seam, joint))
+    lit = np.clip(seam * sstep(-0.3, 0.4, noise(p, 3, 49, 2)) * sstep(0.35, 0.9, p[:, 1]) + big_crk, 0, 1)
+    cf = mix(cf, AMBER * 0.6, 0.85 * lit)
+    cf = mix(cf, BLOOD, 0.50 * front * sstep(0.45, 0.8, noise(p, 3.1, 50, 3)))               # old blood on the face of it
+    dome = K.knuckles(p)
+    layers.append((np.maximum(near(order[0]), near(dome, 0.06)), hf, cf, rf, lit))
+
+    # the spike over the elbow and the two coiled horns
+    d, u, _ = K.ELBOW.at(p)
+    he, ce, re, _ = keratin(p, u * 3, 111, 0.22 + 0.85 * u)
+    layers.append((near(d - K.ELBOW.rad(u)) * sstep(0.10, 0.30, u), he, mix(ce, PITCH * 1.5, sstep(0.60, 0.95, u)), mix(re, 0.20, sstep(0.5, 0.9, u)), 0 * u))
+    dh, u, _ = K.COIL.at(q)
+    f = (u * K.COIL_RINGS) % 1
     groove = np.maximum(gauss(f, 0.09), gauss(f - 1, 0.09)) * (1 - sstep(0.74, 0.95, u))
-    g2 = (u * 21 * 5 + 0.9 * noise(p, 3, 5, 2)) % 1
+    g2 = (u * K.COIL_RINGS * 5 + 0.9 * noise(p, 3, 5, 2)) % 1
     lines = np.minimum(g2, 1 - g2) * 2
-    h1, c1, r1, k1 = keratin(p, u * 6, 11, 0.26 + 0.75 * u ** 1.5)
-    h1 = h1 + 0.010 * lines * (1 - sstep(0.7, 0.9, u)) - 0.020 * groove
-    c1 = mix(c1, UMBER * 0.7, 0.80 * groove + 0.22 * (1 - lines))
-    c1 = mix(c1, IVORY * 1.15, 0.45 * gauss(f - 0.68, 0.10) * (1 - u) * (1 - groove))        # worn ring crests
-    c1 = mix(c1, PITCH * 1.6, sstep(0.80, 0.98, u))
-    r1 = mix(r1 + 0.2 * groove, 0.22, sstep(0.75, 0.95, u))
-    # boss: battered bone, scarred at the front, split between the knuckles
-    front = sstep(1.0, 1.7, p[:, 1])
-    h2, c2, r2, k2 = keratin(p, p[:, 1], 31, 0.16 + 0.35 * sstep(0.5, -0.3, p[:, 1]) - 0.08 * front)
-    seam_x = np.minimum(np.abs(q[:, 0] - 0.215 - 0.02 * noise(p, 5, 41, 2)), 9)
-    seam = gauss(seam_x, 0.030) * sstep(0.95, 1.25, p[:, 1]) * sstep(-0.45, -0.15, p[:, 2])
-    dent_d, _, rv = cells(p, 26, 43, ((-1, -1, -1), (1, 2.2, 1)))
-    dent = np.clip(1 - (dent_d / (0.08 + 0.09 * rv)) ** 2, 0, 1) * front
-    big_crk = cracks(p, 1.7, 47, 0.022) * sstep(-0.2, 0.6, p[:, 1])
-    socket = gauss(np.maximum(dh - K.coil_r(u), 0), 0.07) * (1 - on)                          # bruised skin round each horn
-    h2 = h2 - 0.055 * seam - 0.030 * dent - 0.035 * big_crk + 0.012 * socket
-    c2 = mix(c2, IVORY * 1.2, 0.5 * front * (1 - dent))
-    c2 = mix(c2, UMBER, 0.35 * dent)
-    c2 = mix(c2, MEAT * 0.8, 0.85 * socket * sstep(-0.6, 0.5, noise(p, 6, 48, 2)))
-    glow = np.clip(seam * sstep(-0.5, 0.4, noise(p, 4, 49, 2)) + 0.9 * big_crk, 0, 1)
-    c2 = mix(c2, AMBER * 0.6, 0.9 * glow)
-    c2 = mix(c2, BLOOD, 0.55 * front * sstep(0.45, 0.8, noise(p, 3.1, 50, 3)))                # old blood on the face of it
-    return done(h2 * (1 - on) + h1 * on, mix(c2, c1, on), mix(r2, r1, on), glow * (1 - on))
+    hc, cc, rc, _ = keratin(p, u * 6, 21, 0.30 + 0.72 * u ** 1.5)
+    hc = hc + 0.009 * lines * (1 - sstep(0.7, 0.9, u)) - 0.018 * groove
+    cc = mix(cc, UMBER * 0.7, 0.80 * groove + 0.22 * (1 - lines))
+    cc = mix(cc, IVORY * 1.15, 0.45 * gauss(f - 0.68, 0.10) * (1 - u) * (1 - groove))        # worn ring crests
+    cc = mix(cc, PITCH * 1.6, sstep(0.80, 0.98, u))
+    rc = mix(rc + 0.2 * groove, 0.22, sstep(0.75, 0.95, u))
+    layers.append((near(dh - K.coil_r(u), 0.03) * sstep(0.06, 0.16, u), hc, cc, rc, 0 * u))
+    for on, h1, c1, r1, g1 in layers:
+        h, c, r, glow = h * (1 - on) + h1 * on, mix(c, c1, on), mix(r, r1, on), glow * (1 - on) + g1 * on
+    return done(h, c, r, glow)
 
 
 def look_plate(p, ob, K):
@@ -326,10 +366,10 @@ def look_root(p, ob, K):
 
 
 LOOKS = {
-    "BellRam": look_ram, "BellPlate": look_plate, "BellSpur": tapered("SPUR", 13, 171, 0.22), "BellCrest": tapered("CREST", 9, 181, 0.25),
+    "BellGauntR": look_gaunt, "BellPlate": look_plate, "BellSpur": tapered("SPUR", 13, 171, 0.22), "BellCrest": tapered("CREST", 9, 181, 0.25),
     "BellFlesh": look_flesh, "BellScale": look_scale, "BellHead": look_head, "BellJaw": look_jaw, "BellRoot": look_root,
 }
-CAGE = {"BellRam": 0.09, "BellFlesh": 0.09, "BellScale": 0.09, "BellPlate": 0.04, "BellRoot": 0.08, "BellHead": 0.05, "BellJaw": 0.04}
+CAGE = {"BellGauntR": 0.05, "BellFlesh": 0.09, "BellScale": 0.09, "BellPlate": 0.04, "BellRoot": 0.08, "BellHead": 0.05, "BellJaw": 0.04}
 
 
 def unwrap_ring(ob):

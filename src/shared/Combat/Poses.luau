@@ -39,6 +39,9 @@ type Rig = {
 	model: Model,
 	motors: { [string]: any }, -- Motor6D, or AnimationConstraint on newer avatars (same Transform)
 	track: Track?,
+	stance: { [string]: CFrame }?,
+	wantStance: boolean,
+	stanceShare: number, -- 0..1
 	lastOff: { [string]: CFrame }?,
 	written: { [any]: CFrame },
 	base: { [any]: CFrame },
@@ -565,6 +568,17 @@ local block: { Key } = {
 	{ t = 0.12, ease = "out", joints = blockJoints },
 	{ t = 1e6, ease = "linear", joints = blockJoints },
 }
+-- Bellwether's own: both gauntlets upright in front of the face, side by side like a gate
+local bulwarkJoints = {
+	Waist = { -14, 0, 0 }, Neck = { -4, 0, 0 },
+	RightShoulder = { 76, 0, -2 }, LeftShoulder = { 76, 0, 2 },
+	RightElbow = { 94, 0, 0 }, LeftElbow = { 94, 0, 0 },
+}
+local bulwark: { Key } = {
+	{ t = 0, joints = {} },
+	{ t = 0.12, ease = "out", joints = bulwarkJoints },
+	{ t = 1e6, ease = "linear", joints = bulwarkJoints },
+}
 local unblock: { Key } = {
 	{ t = 0, joints = blockJoints },
 	{ t = 0.32, joints = {} },
@@ -763,84 +777,119 @@ local lastLight: { Key } = {
 	{ t = 0.94, joints = {} },
 }
 
--- The same pose with a longer wind-up: everything after the first key comes `by` seconds later.
-local function later(keys: { Key }, by: number): { Key }
-	local out = {}
-	for i, k in keys do
-		out[i] = { t = if i == 1 then k.t else k.t + by, ease = k.ease, joints = k.joints }
-	end
-	return out
-end
-
--- Bellwether: the body is the counterweight. It winds far round and is dragged after the rams.
+-- Bellwether: a gauntlet on each arm, so these poses are the attacks. Slow to wind up, with the
+-- whole body dragged after the fist. At 90 degrees of shoulder X the arm is level, and shoulder Z
+-- then turns it: out to the side, or across the body when it changes sign.
+-- Toll: a right hook from far behind the shoulder; the other fist guards the chin
 local toll: { Key } = {
 	{ t = 0, joints = {} },
 	{ t = 0.25, joints = {
-		Root = { 4, -26, 0, 0, -0.4, 0.3 }, Waist = { 8, -36, 0 }, Neck = { -4, 48, 0 },
-		RightShoulder = { -36, 0, 46 }, LeftShoulder = { 46, 0, -12 }, LeftElbow = { 46, 0, 0 },
-		RightHip = { -12, 0, 0 }, RightKnee = { -34, 0, 0 }, LeftHip = { 34, 0, 0 }, LeftKnee = { -46, 0, 0 },
+		Root = { 2, -30, 0, 0, -0.45, 0.35 }, Waist = { 6, -44, 0 }, Neck = { -2, 60, 0 },
+		RightShoulder = { 58, 0, 96 }, RightElbow = { 62, 0, 0 }, LeftShoulder = { 66, 0, 6 }, LeftElbow = { 96, 0, 0 },
+		RightHip = { -12, 0, 0 }, RightKnee = { -36, 0, 0 }, LeftHip = { 34, 0, 0 }, LeftKnee = { -48, 0, 0 },
 	} },
 	{ t = 0.36, ease = "out", joints = {
-		Root = { -8, 26, 0, 0, -0.7, -0.4 }, Waist = { -18, 32, 0 }, Neck = { 12, -44, 0 },
-		RightShoulder = { 72, 0, -12 }, LeftShoulder = { -44, 0, -40 }, RightElbow = { 20, 0, 0 },
-		RightHip = { 46, 0, 0 }, RightKnee = { -60, 0, 0 }, LeftHip = { -18, 0, 0 }, LeftKnee = { -32, 0, 0 },
+		Root = { -8, 26, 0, 0, -0.75, -0.7 }, Waist = { -14, 34, 0 }, Neck = { 12, -48, 0 },
+		RightShoulder = { 106, 0, 12 }, RightElbow = { 16, 0, 0 }, LeftShoulder = { 34, 0, -30 }, LeftElbow = { 104, 0, 0 },
+		RightHip = { -26, 0, 0 }, RightKnee = { -28, 0, 0 }, LeftHip = { 56, 0, 0 }, LeftKnee = { -66, 0, 0 },
 	} },
 	{ t = 0.46, ease = "sine", joints = {
-		Root = { -7, 32, 0, 0, -0.65, -0.35 }, Waist = { -15, 38, 0 }, Neck = { 10, -52, 0 },
-		RightShoulder = { 62, 0, -16 }, LeftShoulder = { -38, 0, -36 }, RightElbow = { 24, 0, 0 },
-		RightHip = { 42, 0, 0 }, RightKnee = { -56, 0, 0 }, LeftHip = { -16, 0, 0 }, LeftKnee = { -30, 0, 0 },
+		Root = { -7, 34, 0, 0, -0.7, -0.6 }, Waist = { -12, 48, 0 }, Neck = { 10, -66, 0 },
+		RightShoulder = { 98, 0, -26 }, RightElbow = { 34, 0, 0 }, LeftShoulder = { 26, 0, -34 }, LeftElbow = { 100, 0, 0 },
+		RightHip = { -22, 0, 0 }, RightKnee = { -30, 0, 0 }, LeftHip = { 50, 0, 0 }, LeftKnee = { -60, 0, 0 },
 	} },
 	{ t = 0.78, joints = {} },
 }
--- the bite: a crouch, then the whole back throws the serpent forward
+-- Maw: both arms thrown wide, clapped shut on the target like a jaw, and hauled in to the chest
 local maw: { Key } = {
 	{ t = 0, joints = {} },
 	{ t = 0.23, joints = {
-		Root = { 8, -14, 0, 0, -0.55, 0.35 }, Waist = { 18, -16, 0 }, Neck = { -14, 26, 0 },
-		RightShoulder = { -30, 0, 34 }, LeftShoulder = { -24, 0, -34 }, RightElbow = { 40, 0, 0 }, LeftElbow = { 40, 0, 0 },
-		RightHip = { 26, 0, 0 }, RightKnee = { -50, 0, 0 }, LeftHip = { 18, 0, 0 }, LeftKnee = { -46, 0, 0 },
+		Root = { 6, 0, 0, 0, -0.5, 0.35 }, Waist = { 20, 0, 0 }, Neck = { -14, 0, 0 },
+		RightShoulder = { 74, 0, 94 }, LeftShoulder = { 74, 0, -94 }, RightElbow = { 26, 0, 0 }, LeftElbow = { 26, 0, 0 },
+		RightHip = { 30, 0, 0 }, RightKnee = { -54, 0, 0 }, LeftHip = { -6, 0, 0 }, LeftKnee = { -40, 0, 0 },
 	} },
 	{ t = 0.34, ease = "out", joints = {
-		Root = { -12, 6, 0, 0, -0.85, -0.5 }, Waist = { -32, 8, 0 }, Neck = { 38, -12, 0 },
-		RightShoulder = { -46, 0, 58 }, LeftShoulder = { -46, 0, -58 },
-		RightHip = { 56, 0, 0 }, RightKnee = { -74, 0, 0 }, LeftHip = { -16, 0, 0 }, LeftKnee = { -34, 0, 0 },
+		Root = { -10, 0, 0, 0, -0.8, -0.7 }, Waist = { -20, 0, 0 }, Neck = { 26, 0, 0 },
+		RightShoulder = { 112, 0, -8 }, LeftShoulder = { 112, 0, 8 }, RightElbow = { 14, 0, 0 }, LeftElbow = { 14, 0, 0 },
+		RightHip = { 58, 0, 0 }, RightKnee = { -74, 0, 0 }, LeftHip = { -20, 0, 0 }, LeftKnee = { -34, 0, 0 },
 	} },
-	{ t = 0.46, ease = "sine", joints = { -- and drags it back
-		Root = { 2, 0, 0, 0, -0.6, 0.2 }, Waist = { 8, -6, 0 }, Neck = { 0, 4, 0 },
-		RightShoulder = { -14, 0, 40 }, LeftShoulder = { -14, 0, -40 },
-		RightHip = { 38, 0, 0 }, RightKnee = { -60, 0, 0 }, LeftHip = { 2, 0, 0 }, LeftKnee = { -38, 0, 0 },
+	{ t = 0.48, ease = "sine", joints = {
+		Root = { 6, 0, 0, 0, -0.6, 0.3 }, Waist = { 14, 0, 0 }, Neck = { -4, 0, 0 },
+		RightShoulder = { 52, 0, 8 }, LeftShoulder = { 52, 0, -8 }, RightElbow = { 98, 0, 0 }, LeftElbow = { 98, 0, 0 },
+		RightHip = { 36, 0, 0 }, RightKnee = { -60, 0, 0 }, LeftHip = { 4, 0, 0 }, LeftKnee = { -44, 0, 0 },
 	} },
 	{ t = 0.76, joints = {} },
 }
+-- Knell: both fists over the head, held there, then the whole weight down on them
 local knell: { Key } = {
 	{ t = 0, joints = {} },
 	{ t = 0.42, joints = {
-		Root = { 14, 0, 0, 0, 0.1, 0.35 }, Waist = { 28, 0, 0 }, Neck = { -20, 0, 0 },
-		RightShoulder = { 152, 0, 22 }, LeftShoulder = { 152, 0, -22 }, RightElbow = { 24, 0, 0 }, LeftElbow = { 24, 0, 0 },
+		Root = { 14, 0, 0, 0, 0.1, 0.35 }, Waist = { 26, 0, 0 }, Neck = { -18, 0, 0 },
+		RightShoulder = { 176, 0, 14 }, LeftShoulder = { 176, 0, -14 }, RightElbow = { 40, 0, 0 }, LeftElbow = { 40, 0, 0 },
 		RightHip = { -10, 0, 0 }, RightKnee = { -20, 0, 0 }, LeftHip = { 26, 0, 0 }, LeftKnee = { -24, 0, 0 },
 	} },
 	{ t = 0.5, ease = "linear", joints = {
-		Root = { 16, 0, 0, 0, 0.15, 0.4 }, Waist = { 31, 0, 0 }, Neck = { -22, 0, 0 },
-		RightShoulder = { 158, 0, 22 }, LeftShoulder = { 158, 0, -22 }, RightElbow = { 24, 0, 0 }, LeftElbow = { 24, 0, 0 },
+		Root = { 16, 0, 0, 0, 0.15, 0.4 }, Waist = { 29, 0, 0 }, Neck = { -20, 0, 0 },
+		RightShoulder = { 184, 0, 14 }, LeftShoulder = { 184, 0, -14 }, RightElbow = { 44, 0, 0 }, LeftElbow = { 44, 0, 0 },
 		RightHip = { -12, 0, 0 }, RightKnee = { -20, 0, 0 }, LeftHip = { 28, 0, 0 }, LeftKnee = { -24, 0, 0 },
 	} },
 	{ t = 0.62, ease = "out", joints = {
-		Root = { -16, 0, 0, 0, -1.15, -0.5 }, Waist = { -42, 0, 0 }, Neck = { 40, 0, 0 },
-		RightShoulder = { 34, 0, 26 }, LeftShoulder = { 34, 0, -26 }, RightElbow = { 12, 0, 0 }, LeftElbow = { 12, 0, 0 },
+		Root = { -16, 0, 0, 0, -1.15, -0.9 }, Waist = { -36, 0, 0 }, Neck = { 40, 0, 0 },
+		RightShoulder = { 98, 0, 4 }, LeftShoulder = { 98, 0, -4 }, RightElbow = { 2, 0, 0 }, LeftElbow = { 2, 0, 0 },
 		RightHip = { 66, 0, 0 }, RightKnee = { -88, 0, 0 }, LeftHip = { 4, 0, 0 }, LeftKnee = { -66, 0, 0 },
 	} },
-	{ t = 0.82, ease = "sine", joints = {
-		Root = { -14, 0, 0, 0, -1.05, -0.45 }, Waist = { -36, 0, 0 }, Neck = { 34, 0, 0 },
-		RightShoulder = { 26, 0, 30 }, LeftShoulder = { 26, 0, -30 }, RightElbow = { 16, 0, 0 }, LeftElbow = { 16, 0, 0 },
-		RightHip = { 62, 0, 0 }, RightKnee = { -84, 0, 0 }, LeftHip = { 6, 0, 0 }, LeftKnee = { -62, 0, 0 },
+	{ t = 0.86, ease = "sine", joints = {
+		Root = { -15, 0, 0, 0, -1.1, -0.85 }, Waist = { -33, 0, 0 }, Neck = { 36, 0, 0 },
+		RightShoulder = { 92, 0, 7 }, LeftShoulder = { 92, 0, -7 }, RightElbow = { 6, 0, 0 }, LeftElbow = { 6, 0, 0 },
+		RightHip = { 64, 0, 0 }, RightKnee = { -86, 0, 0 }, LeftHip = { 5, 0, 0 }, LeftKnee = { -64, 0, 0 },
 	} },
 	{ t = 1.3, joints = {} },
 }
--- the charge: down on the haunches, then head low behind the rams for three long strides
+-- Upheave: down between the knees, then both fists up under the chin
+local upheave: { Key } = {
+	{ t = 0, joints = {} },
+	{ t = 0.23, joints = {
+		Root = { -10, 0, 0, 0, -1, 0.1 }, Waist = { -30, 0, 0 }, Neck = { 28, 0, 0 },
+		RightShoulder = { 8, 0, 16 }, LeftShoulder = { 8, 0, -16 }, RightElbow = { 34, 0, 0 }, LeftElbow = { 34, 0, 0 },
+		RightHip = { 50, 0, 0 }, RightKnee = { -82, 0, 0 }, LeftHip = { 38, 0, 0 }, LeftKnee = { -78, 0, 0 },
+	} },
+	{ t = 0.36, ease = "out", joints = {
+		Root = { 6, 0, 0, 0, 0.1, -0.5 }, Waist = { 12, 0, 0 }, Neck = { 8, 0, 0 },
+		RightShoulder = { 122, 0, 2 }, LeftShoulder = { 122, 0, -2 }, RightElbow = { 34, 0, 0 }, LeftElbow = { 34, 0, 0 },
+		RightHip = { 30, 0, 0 }, RightKnee = { -50, 0, 0 }, LeftHip = { -18, 0, 0 }, LeftKnee = { -20, 0, 0 },
+	} },
+	{ t = 0.5, ease = "sine", joints = {
+		Root = { 10, 0, 0, 0, 0.1, -0.2 }, Waist = { 20, 0, 0 }, Neck = { 0, 0, 0 },
+		RightShoulder = { 166, 0, 12 }, LeftShoulder = { 166, 0, -12 }, RightElbow = { 22, 0, 0 }, LeftElbow = { 22, 0, 0 },
+		RightHip = { 26, 0, 0 }, RightKnee = { -46, 0, 0 }, LeftHip = { -12, 0, 0 }, LeftKnee = { -26, 0, 0 },
+	} },
+	{ t = 0.78, joints = {} },
+}
+-- Felling: the same two fists, brought down on whoever is up there
+local felling: { Key } = {
+	{ t = 0, joints = {} },
+	{ t = 0.25, joints = {
+		Root = { 12, 0, 0 }, Waist = { 30, 0, 0 }, Neck = { -20, 0, 0 },
+		RightShoulder = { 184, 0, 12 }, LeftShoulder = { 184, 0, -12 }, RightElbow = { 46, 0, 0 }, LeftElbow = { 46, 0, 0 },
+		RightHip = { -14, 0, 0 }, RightKnee = { -60, 0, 0 }, LeftHip = { -20, 0, 0 }, LeftKnee = { -66, 0, 0 },
+	} },
+	{ t = 0.36, ease = "out", joints = {
+		Root = { -12, 0, 0, 0, 0, -0.4 }, Waist = { -32, 0, 0 }, Neck = { 22, 0, 0 },
+		RightShoulder = { 94, 0, 4 }, LeftShoulder = { 94, 0, -4 }, RightElbow = { 2, 0, 0 }, LeftElbow = { 2, 0, 0 },
+		RightHip = { 48, 0, 0 }, RightKnee = { -50, 0, 0 }, LeftHip = { 26, 0, 0 }, LeftKnee = { -64, 0, 0 },
+	} },
+	{ t = 0.58, ease = "sine", joints = {
+		Root = { -8, 0, 0 }, Waist = { -26, 0, 0 }, Neck = { 18, 0, 0 },
+		RightShoulder = { 70, 0, 10 }, LeftShoulder = { 70, 0, -10 }, RightElbow = { 14, 0, 0 }, LeftElbow = { 14, 0, 0 },
+		RightHip = { 40, 0, 0 }, RightKnee = { -48, 0, 0 }, LeftHip = { 20, 0, 0 }, LeftKnee = { -52, 0, 0 },
+	} },
+	{ t = 0.86, joints = {} },
+}
+-- Stampede: down on the haunches, three long strides behind both fists, then they drive forward
 local function stride(t: number, right: number, left: number): Key
 	return { t = t, ease = "sine", joints = {
 		Root = { -18, 0, 0, 0, -0.75, -0.3 }, Waist = { -26, right * 0.12, 0 }, Neck = { 40, 0, 0 },
-		RightShoulder = { -52, 0, 26 }, LeftShoulder = { -52, 0, -26 }, RightElbow = { 34, 0, 0 }, LeftElbow = { 34, 0, 0 },
+		RightShoulder = { 96, 0, -4 }, LeftShoulder = { 96, 0, 4 }, RightElbow = { 66, 0, 0 }, LeftElbow = { 66, 0, 0 },
 		RightHip = { right, 0, 0 }, RightKnee = { if right > 0 then -64 else -30, 0, 0 },
 		LeftHip = { left, 0, 0 }, LeftKnee = { if left > 0 then -64 else -30, 0, 0 },
 	} }
@@ -849,25 +898,25 @@ local stampede: { Key } = {
 	{ t = 0, joints = {} },
 	{ t = 0.26, joints = {
 		Root = { 4, 0, 0, 0, -0.95, 0.5 }, Waist = { -14, 0, 0 }, Neck = { 12, 0, 0 },
-		RightShoulder = { 30, 0, 40 }, LeftShoulder = { 30, 0, -40 },
+		RightShoulder = { 20, 0, 24 }, LeftShoulder = { 20, 0, -24 }, RightElbow = { 104, 0, 0 }, LeftElbow = { 104, 0, 0 },
 		RightHip = { 58, 0, 0 }, RightKnee = { -92, 0, 0 }, LeftHip = { 30, 0, 0 }, LeftKnee = { -84, 0, 0 },
 	} },
 	stride(0.36, 64, -34),
 	stride(0.46, -34, 64),
 	stride(0.56, 64, -34),
 	{ t = 0.64, ease = "out", joints = {
-		Root = { -10, 0, 0, 0, -0.9, -0.6 }, Waist = { -36, 0, 0 }, Neck = { 40, 0, 0 },
-		RightShoulder = { 78, 0, 20 }, LeftShoulder = { 78, 0, -20 }, RightElbow = { 10, 0, 0 }, LeftElbow = { 10, 0, 0 },
+		Root = { -10, 0, 0, 0, -0.9, -0.9 }, Waist = { -30, 0, 0 }, Neck = { 38, 0, 0 },
+		RightShoulder = { 128, 0, 2 }, LeftShoulder = { 128, 0, -2 }, RightElbow = { -8, 0, 0 }, LeftElbow = { -8, 0, 0 },
 		RightHip = { 66, 0, 0 }, RightKnee = { -80, 0, 0 }, LeftHip = { -28, 0, 0 }, LeftKnee = { -30, 0, 0 },
 	} },
 	{ t = 0.8, ease = "sine", joints = {
-		Root = { -6, 0, 0, 0, -0.75, -0.4 }, Waist = { -26, 0, 0 }, Neck = { 30, 0, 0 },
-		RightShoulder = { 60, 0, 24 }, LeftShoulder = { 60, 0, -24 }, RightElbow = { 18, 0, 0 }, LeftElbow = { 18, 0, 0 },
+		Root = { -6, 0, 0, 0, -0.75, -0.6 }, Waist = { -24, 0, 0 }, Neck = { 30, 0, 0 },
+		RightShoulder = { 112, 0, 8 }, LeftShoulder = { 112, 0, -8 }, RightElbow = { 10, 0, 0 }, LeftElbow = { 10, 0, 0 },
 		RightHip = { 56, 0, 0 }, RightKnee = { -72, 0, 0 }, LeftHip = { -20, 0, 0 }, LeftKnee = { -30, 0, 0 },
 	} },
 	{ t = 1.2, joints = {} },
 }
--- the long bite: thrown from the hips, then hauled in with the whole back
+-- Devour, the tail's bite: thrown from the hips, then hauled in with the whole back
 local devour: { Key } = {
 	{ t = 0, joints = {} },
 	{ t = 0.29, joints = {
@@ -1087,8 +1136,8 @@ local DATA: { [string]: { Key } } = {
 	Peal = mirrorKeys(toll),
 	Maw = maw,
 	Knell = knell,
-	Upheave = later(rise, 0.13),
-	Felling = later(drop, 0.13),
+	Upheave = upheave,
+	Felling = felling,
 	Stampede = stampede,
 	Devour = devour,
 	Shear = shear,
@@ -1100,6 +1149,7 @@ local DATA: { [string]: { Key } } = {
 	Bristle = bristle,
 	Draw = draw,
 	Block = block,
+	Bulwark = bulwark,
 	Unblock = unblock,
 	Parry = parry,
 	Reel = reel,
@@ -1140,6 +1190,19 @@ for name, keys in DATA do
 	COMPILED[name] = list
 end
 
+-- Stances: how a form carries itself while no pose plays. Added to the walk, run and idle.
+local STANCES: { [string]: { [string]: CFrame } } = {
+	Laden = { -- Bellwether: the arms bent under the weight of the gauntlets and held off the hips
+		Waist = cfOf({ -5, 0, 0 }),
+		Neck = cfOf({ 4, 0, 0 }),
+		RightShoulder = cfOf({ 4, 0, 18 }),
+		LeftShoulder = cfOf({ 4, 0, -18 }),
+		RightElbow = cfOf({ 40, 0, 0 }),
+		LeftElbow = cfOf({ 40, 0, 0 }),
+	},
+}
+local STANCE_IN, STANCE_OUT = 7, 16 -- how fast it settles in, and makes way for a pose (1/s)
+
 -- ----------------------------------------------------------------- runtime
 local rigs: { [Model]: Rig } = {}
 local ID = CFrame.identity
@@ -1167,7 +1230,7 @@ local function getRig(model: Model): Rig?
 	if not motors.Waist then
 		return nil -- R15 only
 	end
-	rig = { model = model, motors = motors, written = {}, base = {} }
+	rig = { model = model, motors = motors, written = {}, base = {}, wantStance = false, stanceShare = 0 }
 	rigs[model] = rig
 	model.Destroying:Once(function()
 		rigs[model] = nil
@@ -1255,6 +1318,38 @@ function Poses.playing(model: Model): string?
 	return if rig and rig.track then rig.track.name else nil
 end
 
+--- Hold a stance (see STANCES) until it is called with nil. Poses play over it.
+function Poses.stance(model: Model, name: string?)
+	local rig = if name then getRig(model) else rigs[model]
+	if rig then
+		rig.wantStance = name ~= nil
+		if name then
+			rig.stance = STANCES[name]
+		end
+	end
+end
+
+--- What the stance adds this frame. It fades out under a pose and back in after it.
+local function heldStance(rig: Rig, dt: number, posing: boolean): { [string]: CFrame }?
+	local stance = rig.stance
+	if not stance then
+		return nil
+	end
+	local want = if rig.wantStance and not posing then 1 else 0
+	local share = rig.stanceShare
+	share += (want - share) * (1 - math.exp(-dt * (if want > share then STANCE_IN else STANCE_OUT)))
+	rig.stanceShare = share
+	local held: { [string]: CFrame } = {}
+	if share < 0.005 and not rig.wantStance then
+		rig.stance = nil -- one last pass with nothing in it puts the joints back
+		return held
+	end
+	for joint, cf in stance do
+		held[joint] = ID:Lerp(cf, share)
+	end
+	return held
+end
+
 function Poses.has(name: string): boolean
 	return COMPILED[name] ~= nil
 end
@@ -1269,6 +1364,7 @@ RunService.PreSimulation:Connect(function()
 	end
 	for model, rig in rigs do
 		local track = rig.track
+		local offsets: { [string]: CFrame }? = nil
 		if track then
 			-- soft hit-stop: crawl at HITSTOP_CRAWL speed, then ease back to full speed
 			-- over HITSTOP_RAMP (same curve as the tendrils)
@@ -1284,7 +1380,7 @@ RunService.PreSimulation:Connect(function()
 				track.frozenFor = math.max(track.frozenFor - dt * CATCH_UP, 0)
 			end
 			local lt = (t - track.start - track.frozenFor) * track.speed
-			local offsets = if lt >= track.duration then nil else sample(track, lt)
+			offsets = if lt >= track.duration then nil else sample(track, lt)
 			local from = track.from
 			if offsets and from then
 				if lt < BLEND_IN then
@@ -1307,11 +1403,18 @@ RunService.PreSimulation:Connect(function()
 			if not offsets then
 				rig.track = nil
 			end
+		end
+		local held = heldStance(rig, dt, offsets ~= nil)
+		if track or held then
 			for name, motor in rig.motors do
 				local current = motor.Transform
 				local wrote = rig.written[motor]
 				local base = if wrote and current:FuzzyEq(wrote, 1e-3) then (rig.base[motor] or current) else current
 				local off = offsets and offsets[name]
+				local under = held and held[name]
+				if under then
+					off = if off then under * off else under
+				end
 				if off then
 					local out = base * off
 					motor.Transform = out

@@ -2,20 +2,21 @@
 --[[
 	Bellwether: the Chimera kagune (client only, purely visual).
 
-	Two kinds of limb grow from one back. A pair of heavy arms, ringed with bone over green
-	muscle, each ends in a ram-horned battering head and hangs over a shoulder. Below them one
-	long scaled serpent, crested and horned, coils round the right hip with its head raised.
+	Two kinds of limb grow from one back. A pair of huge horned gauntlets is worn on the user's own
+	arms: plates of horn over green muscle, a bone fist, and a ram's horn coiled on each side. A thin
+	stem of muscle joins each one to its shoulder blade. Below them hangs one long scaled serpent,
+	crested and horned, which is simply a tail until Devour throws it forward.
 	Our own design; the parts are Blender meshes (blender/bellwether_kit.py) with a sculpted
 	surface baked to colour, normal, roughness and glow maps (blender/bellwether_surface.py).
 	Their MeshParts live in ReplicatedStorage.Hollow.Combat.BellwetherKit.
 
-	The motion is Myriad's chain of fixed links (see the notes there), tuned heavier: it trails
-	a turn further, carries through longer and comes back slower. What is new here is the
-	serpent's jaw, which opens for a bite (BellwetherMoves.BITES) and snaps shut on the hit, and
-	the dust and cracked road of the rams.
+	The gauntlets are fixed to the forearms, so the body poses (shared Combat/Poses) are the attacks,
+	and the stance held here (Poses.stance) keeps the arms bent under the weight. The tail is Myriad's
+	chain of fixed links (see the notes there), tuned heavier: it trails a turn further and swings
+	against the turn of the chest in a punch. Its jaw opens for a bite (BellwetherMoves.BITES).
 
 	Rendering: anchored MeshParts placed with one Workspace:BulkMoveTo per frame; sizes change
-	only while growing or reaching.
+	only while growing, reaching or hitting.
 
 	API mirrors the other forms: init, setOut, hide, strike, freeze, deflect, block, shudder, tip.
 	The moves themselves are data in shared Combat/BellwetherMoves.
@@ -32,8 +33,8 @@ local Workspace = game:GetService("Workspace")
 local Shared = ReplicatedStorage:WaitForChild("Hollow"):WaitForChild("Combat")
 local BellwetherMoves = require(Shared:WaitForChild("BellwetherMoves"))
 local Kits = require(Shared:WaitForChild("Kits"))
-local Block = require(Shared:WaitForChild("Block"))
 local MarrowLash = require(Shared:WaitForChild("MarrowLash"))
+local Poses = require(Shared:WaitForChild("Poses"))
 local Fx = require(script.Parent:WaitForChild("Fx"))
 local Tendrils = require(script.Parent:WaitForChild("Tendrils"))
 
@@ -46,22 +47,34 @@ type Side = "R" | "L" | "Low"
 -- screen clear in fights. Visual only; hit range, damage and timing never change.
 local KAGUNE_SIZE = 0.8
 
--- The pull-out, in seconds. The back swells, then each arm in turn tears through
--- the skin, slides out in three heaves while it uncurls, and last its armour
--- thickens and its spurs swing open from the root to the head.
-local SWELL_TIME = 0.24 -- the bulge before the first arm breaks out
-local TEAR_AT = { 0.24, 0.38, 0.5 } -- when each arm breaks the skin
-local SLIDE_TIME = 0.95 -- one arm, wound to full length
-local ARMOUR_FROM = 0.3 -- how far out (0..1) an arm is when its armour starts to open
+-- The pull-out, in seconds. The back swells, then each limb in turn tears through the skin. A stem
+-- runs down to its arm and the gauntlet closes over it from the elbow to the fist; the tail slides
+-- out in three heaves while it uncurls, and its crest opens last.
+local SWELL_TIME = 0.24 -- the bulge before the first one breaks out
+local TEAR_AT = { 0.24, 0.38, 0.5 } -- when each breaks the skin: right arm, left arm, tail
+local STEM_TIME, TAIL_TIME = 0.4, 0.95 -- wound to full length
+local STEM_ARMOUR_FROM, TAIL_ARMOUR_FROM = 0.8, 0.3 -- how far out (0..1) it is when its armour starts
 local ARMOUR_TIME = 0.8
--- attacking before it is out: a striking arm must reach full length by the hit
-local STRIKE_SLIDE_TIME, STRIKE_ARMOUR_TIME = 0.15, 0.3
-local RUSH = 1.8 -- how much faster the other arms finish once a fight has started
+-- attacking before it is out: a striking limb must be whole by the hit
+local STRIKE_SLIDE_TIME, STRIKE_ARMOUR_TIME = 0.12, 0.2
+local RUSH = 1.8 -- how much faster the others finish once a fight has started
 local RETRACT_ARMOUR_TIME, RETRACT_SLIDE_TIME = 0.3, 0.6
 local CURL = math.rad(230) -- how tightly a new arm is rolled up toward its spear
 local STRAND_SNAP = 3.2 -- studs a strand of flesh stretches before it lets go
 local STRANDS, STRAND_LINKS = 3, 5 -- per arm
 local LUMP_COLOR = Color3.fromRGB(40, 24, 22)
+
+-- the gauntlets. Sizes are for the slim R15 forearm and grow with a thicker one
+local GAUNT_WIDTH, GAUNT_LENGTH = 1.12, 0.98
+local GAUNT_LIFT = 0.12 -- studs its wrist sits above the user's own, along the forearm
+local CUFF_END = 1.36 -- from its wrist back to the rim of the cuff (Blender units)
+local KNUCKLES = Vector3.new(0, 1.62, 0.1) -- what hits (Blender axes)
+local SOCKET = Vector3.new(0.34, -0.98, 0.62) -- where the stem goes in, behind the elbow (right arm)
+local FOREARM = Vector3.new(0.7, 1.1, 0.85) -- the limb all this was fitted on
+local PUNCH_SWELL = 0.13 -- how much bigger a fist looks for the moment it lands
+local STEM_LINKS, STEM_WIDTH = 9, 0.42
+local STEM_RINGS = { 0.3, 0.52, 0.74 } -- where a ring of bone sits along it
+local TAIL_COUNTER = 0.9 -- how much of the chest's turn the tail swings against
 
 -- turning: how fast each link catches up with the body's heading (rad/s of a
 -- critically damped filter) at the root and at the spear, and the most it trails
@@ -79,7 +92,7 @@ local DASH_BEND = 1.1 -- how hard a dash bends the tips back, against a link's o
 local DEFLECT_CATCH, DEFLECT_TIME = 0.06, 0.28 -- a parried strike: held on the guard, then thrown back
 local ROLL_RATE = 14 -- how fast a plate's back settles to its aligned direction
 
--- the serpent's jaw, in radians
+-- the tail's jaw, in radians
 local JAW_REST, JAW_BREATH, JAW_WIDE = math.rad(7), math.rad(5), math.rad(58)
 local JAW_SNAP = 0.045 -- seconds it takes to shut
 
@@ -93,141 +106,97 @@ local KIT_TINT = Color3.fromRGB(74, 70, 58) -- seen until the textures load
 	glow:   how hard its glowing parts shine by day and by night (nil = it has none) ]]
 type KitDef = { center: Vector3, size: Vector3, glow: { number }? }
 local KIT: { [string]: KitDef } = {
-	Ram = { center = Vector3.new(0.0003, 0.1910, 0.7201), size = Vector3.new(3.2552, 2.1312, 2.8366), glow = { 1.5, 5 } },
+	GauntR = { center = Vector3.new(-0.0000, 0.0643, -0.1857), size = Vector3.new(2.5193, 2.0615, 3.8501), glow = { 1.6, 5 } },
+	GauntL = { center = Vector3.new(0.0000, 0.0643, -0.1857), size = Vector3.new(2.5193, 2.0615, 3.8501), glow = { 1.6, 5 } }, -- the right one mirrored
 	Plate = { center = Vector3.new(0, 0.1242, -0.0600), size = Vector3.new(1.2353, 0.9911, 1.2187) },
-	Spur = { center = Vector3.new(-0.3225, 0.0002, -0.4140), size = Vector3.new(1.3810, 0.5143, 1.4890) },
 	Head = { center = Vector3.new(0.0010, 0.0584, 0.6219), size = Vector3.new(1.5968, 1.2749, 2.9151), glow = { 2, 6 } },
 	Jaw = { center = Vector3.new(0.0002, 0.0039, 0.5871), size = Vector3.new(0.8301, 0.6143, 1.8540), glow = { 1, 3 } },
 	Crest = { center = Vector3.new(-0.2194, 0.0002, -0.2262), size = Vector3.new(0.9896, 0.2541, 1.1120) },
 	Root = { center = Vector3.new(-0.0011, 0.0631, 0.1973), size = Vector3.new(1.5917, 1.5483, 1.2288), glow = { 1.2, 5 } },
-	-- one link of the muscle in an arm, and one ring of the serpent; both repeat end to end
+	-- one link of the muscle in a stem, and one ring of the tail; both repeat end to end
 	Flesh = { center = Vector3.zero, size = Vector3.new(1, 0.8934, 1), glow = { 1.2, 5 } },
 	Scale = { center = Vector3.new(0, 0.0474, 0), size = Vector3.new(1, 0.9073, 1), glow = { 1, 4 } },
 }
 
---[[ Tail layouts. Offsets:
+--[[ The tail's layout. Offsets:
 	anchor: in LowerTorso space (x right, y up, z back)
 	c1, c2: Bezier controls of the strike curve, relative to the anchor in
 	        HumanoidRootPart space (-z is forward)
-	rest:   the idle coil: the direction of each link from the wound to the
-	        spear, in HumanoidRootPart space. Neighbours turn by at most 32
-	        degrees, so the gaps between plates stay narrow
-	side:   which strike path of a move this tail follows (nil = the move's `low`)
-	head:   what sits on its end: a battering ram, or the serpent's skull and jaw
-	seed:   "arch" plates face the outside of a rearing arch, "up" for tails
-	        that coil around the body
-]]
+	rest:   how it hangs: the direction of each link from the wound to the head, in
+	        HumanoidRootPart space. Neighbours turn by at most 32 degrees, so no gap opens ]]
 type TailDef = {
 	segs: number,
 	spacing: number,
 	width: number, -- body width at its widest
-	head: "Ram" | "Head",
 	headSize: number,
 	root: number, -- size of the torn collar it grows from
 	anchor: Vector3,
 	c1: Vector3,
 	c2: Vector3,
 	rest: { Vector3 },
-	side: Side?,
-	seed: "arch" | "up",
 	sway: Vector3, -- idle sway of the links (right, up, back), in radians
-	bud: Vector3?, -- where the arm first points as it breaks out, folded like a wing
+	bud: Vector3, -- where it first points as it breaks out, folded like a wing
 	phase: number,
 }
 
-local TAIL_DEFS: { TailDef } = {
-	{ -- right arm: out clear of the over-the-shoulder view, up, and forward with
-		-- the ram hanging level beside the head
-		segs = 5,
-		spacing = 1.75,
-		width = 2.1,
-		head = "Ram",
-		headSize = 1.65,
-		root = 1.5,
-		anchor = Vector3.new(0.42, 0.35, 0.25),
-		c1 = Vector3.new(4.2, 2.2, 3.6),
-		c2 = Vector3.new(7.0, 5.4, -1.2),
-		rest = {
-			Vector3.new(0.78, 0.12, 0.61),
-			Vector3.new(0.83, 0.48, 0.28),
-			Vector3.new(0.68, 0.71, -0.18),
-			Vector3.new(0.40, 0.62, -0.67),
-			Vector3.new(0.14, 0.24, -0.96),
-		},
-		side = "R",
-		seed = "arch",
-		sway = Vector3.new(0.035, 0.03, 0.03),
-		phase = 0,
-		bud = Vector3.new(0.42, 0.72, 0.55),
+-- out of the small of the back, down, and away behind in an S with the head carried low
+local TAIL: TailDef = {
+	segs = 12,
+	spacing = 0.82 * KAGUNE_SIZE,
+	width = 1.18 * KAGUNE_SIZE,
+	headSize = 1.0 * KAGUNE_SIZE,
+	root = 1.0 * KAGUNE_SIZE,
+	anchor = Vector3.new(0, -0.05, 0.32),
+	c1 = Vector3.new(3.4, -1.4, 4.2) * KAGUNE_SIZE,
+	c2 = Vector3.new(5.6, -1.6, -3.6) * KAGUNE_SIZE,
+	rest = {
+		Vector3.new(0.12, -0.42, 0.90),
+		Vector3.new(0.34, -0.55, 0.76),
+		Vector3.new(0.56, -0.52, 0.64),
+		Vector3.new(0.68, -0.34, 0.65),
+		Vector3.new(0.60, -0.16, 0.78),
+		Vector3.new(0.32, -0.04, 0.95),
+		Vector3.new(-0.04, 0.02, 1.00),
+		Vector3.new(-0.40, 0.08, 0.91),
+		Vector3.new(-0.62, 0.20, 0.76),
+		Vector3.new(-0.58, 0.38, 0.72),
+		Vector3.new(-0.34, 0.46, 0.82),
+		Vector3.new(-0.06, 0.30, 0.95),
 	},
-	{ -- left arm: lower and wider, so the pair never reads as a mirror image
-		segs = 5,
-		spacing = 1.75,
-		width = 2.0,
-		head = "Ram",
-		headSize = 1.55,
-		root = 1.45,
-		anchor = Vector3.new(-0.42, 0.35, 0.25),
-		c1 = Vector3.new(-4.2, 1.4, 3.6),
-		c2 = Vector3.new(-7.2, 4.4, -1.6),
-		rest = {
-			Vector3.new(-0.88, -0.04, 0.47),
-			Vector3.new(-0.94, 0.30, 0.15),
-			Vector3.new(-0.80, 0.55, -0.24),
-			Vector3.new(-0.48, 0.55, -0.68),
-			Vector3.new(-0.16, 0.20, -0.97),
-		},
-		side = "L",
-		seed = "up",
-		sway = Vector3.new(0.035, 0.035, 0.03),
-		phase = 2.1,
-		bud = Vector3.new(-0.55, 0.5, 0.67),
-	},
-	{ -- the serpent: low out of the small of the back, round the right hip, head raised
-		segs = 12,
-		spacing = 1.08,
-		width = 1.35,
-		head = "Head",
-		headSize = 1.3,
-		root = 1.05,
-		anchor = Vector3.new(0, -0.15, 0.32),
-		c1 = Vector3.new(3.4, -1.4, 4.2),
-		c2 = Vector3.new(5.6, -1.6, -3.6),
-		rest = {
-			Vector3.new(0.35, -0.42, 0.84),
-			Vector3.new(0.66, -0.42, 0.62),
-			Vector3.new(0.88, -0.26, 0.38),
-			Vector3.new(0.99, -0.08, 0.06),
-			Vector3.new(0.95, -0.02, -0.30),
-			Vector3.new(0.76, 0.02, -0.65),
-			Vector3.new(0.48, 0.14, -0.87),
-			Vector3.new(0.20, 0.38, -0.90),
-			Vector3.new(0.00, 0.66, -0.75),
-			Vector3.new(-0.08, 0.80, -0.60),
-			Vector3.new(-0.06, 0.58, -0.81),
-			Vector3.new(0.00, 0.10, -0.99),
-		},
-		side = nil,
-		seed = "up",
-		sway = Vector3.new(0.10, 0.06, 0.06),
-		phase = 4.4,
-		bud = Vector3.new(0.3, -0.25, 0.92),
-	},
+	sway = Vector3.new(0.20, 0.08, 0.08),
+	bud = Vector3.new(0.3, -0.25, 0.92),
+	phase = 4.4,
 }
 
--- the layouts above are drawn at size 1
-for _, def in TAIL_DEFS do
-	def.spacing *= KAGUNE_SIZE
-	def.width *= KAGUNE_SIZE
-	def.headSize *= KAGUNE_SIZE
-	def.root *= KAGUNE_SIZE
-	def.c1 *= KAGUNE_SIZE
-	def.c2 *= KAGUNE_SIZE
-end
-
 -- ------------------------------------------------------------------ types
--- one link of a limb: a bone ring and its two spurs, or a ring of scales and its crest
-type Seg = { body: BasePart, trim: { BasePart } }
+type Seg = { body: BasePart, crest: BasePart } -- one ring of the tail
+
+-- how far a limb has come out of the back
+type Growth = {
+	wait: number, -- seconds until it breaks out
+	out: number, -- 0..1: how far it has slid out of the wound
+	armour: number, -- 0..1: how far its armour has opened
+	tore: boolean,
+	spread: boolean,
+	nextDrip: number,
+}
+
+type Glow = { sa: SurfaceAppearance, day: number, night: number }
+
+-- a gauntlet on one arm, and the stem that feeds it
+type Arm = {
+	side: number, -- 1 right, -1 left
+	limb: string,
+	growth: Growth,
+	gaunt: BasePart,
+	stem: { BasePart },
+	rings: { BasePart },
+	wound: BasePart, -- the torn collar on the back
+	socket: BasePart, -- and the one on the cuff
+	glowing: { Glow },
+	from: Vector3, -- where the stem leaves the back
+	tipPos: Vector3,
+}
 
 type Strike = { move: MarrowLash.Move, start: number, frozenFor: number, freezeUntil: number }
 
@@ -236,14 +205,10 @@ type Tail = {
 	nodes: number,
 	segs: { Seg },
 	head: BasePart,
-	jaw: BasePart?,
-	-- one continuous muscle per tail: overlapping textured links along a smooth
-	-- curve through the nodes, slimmer than the plates
-	flesh: { BasePart },
-	glowing: { { sa: SurfaceAppearance, day: number, night: number, flesh: boolean } },
-	glowKey: number?,
+	jaw: BasePart,
+	glowing: { Glow },
 	wound: BasePart,
-	lump: BasePart?, -- the bulge in the back; the middle arm carries it for all three
+	lump: BasePart, -- the bulge in the back
 	pos: { Vector3 },
 	dorsal: { Vector3 },
 	tangents: { Vector3 },
@@ -265,15 +230,9 @@ type Tail = {
 	lagVel: { number },
 	sweep: Vector3, -- how a dash bends it back, in HumanoidRootPart space
 	tipPos: Vector3,
-	-- the pull-out
-	wait: number, -- seconds until this arm breaks out
-	out: number, -- 0..1: how far it has slid out of the wound
-	armour: number, -- 0..1: how far its armour has opened
-	tore: boolean,
-	spread: boolean,
-	nextDrip: number,
+	growth: Growth,
 	girth: { number }, -- size of the body at each node, 1 when grown
-	bloom: { number }, -- how far the blades at each node have opened, 1 when grown
+	bloom: { number }, -- how far the crest at each node has opened, 1 when grown
 	strands: { BasePart },
 	strandsShown: boolean,
 }
@@ -283,8 +242,10 @@ export type GrowEvent = "swell" | "tear" | "spread" | "drip" | "retract"
 type Rig = {
 	model: Model,
 	folder: Model,
-	tails: { Tail },
+	arms: { Arm },
+	tail: Tail,
 	light: PointLight,
+	glowKey: number,
 	live: boolean,
 	swell: number, -- 0..1: the bulge in the back; above 0 while any of it is out
 	rushed: boolean, -- an attack interrupted the pull-out
@@ -293,9 +254,10 @@ type Rig = {
 	wantOut: boolean,
 	predictedUntil: number,
 	strike: Strike?,
-	block: Strike?, -- the held shell: Carapace's wrap without an end until it is released
+	blocking: boolean,
 	shudderAt: number,
 	lastYaw: number?,
+	lastTwist: number,
 	phase: number,
 }
 
@@ -345,7 +307,6 @@ local function kitPart(name: string, kind: string, parent: Instance): BasePart
 end
 
 local isNight = false
-local CORE_SUB = 3 -- muscle links per ring
 local HINGE = Vector3.new(0, 0.34, -0.06) -- where the jaw hangs in the skull (Blender axes)
 
 local bulkParts: { BasePart } = {}
@@ -416,12 +377,9 @@ local function bezier(p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3, t: num
 	return s * s * s * p0 + 3 * s * s * t * p1 + 3 * s * t * t * p2 + t * t * t * p3
 end
 
---- Thickness along a limb (u: 0 = root, 1 = head). An arm grows heavier toward its ram;
---- the serpent is thickest a third of the way along and slim behind the skull.
-local function widthAt(def: TailDef, u: number): number
-	if def.head == "Ram" then
-		return 0.80 + 0.22 * u
-	end
+--- Thickness along the tail (u: 0 = root, 1 = head): thickest a third of the way along and slim
+--- behind the skull.
+local function widthAt(u: number): number
 	return 0.84 + 0.16 * smooth(u / 0.3) - 0.14 * smooth((u - 0.45) / 0.55)
 end
 
@@ -434,9 +392,7 @@ local function nodeLines(dirs: { Vector3 }, out: { Vector3 })
 	end
 end
 
---- Which way each plate's back faces in the idle coil: the outside of the bend,
---- so the coil curls over the back like a real centipede. Where a coil has no
---- clear bend the back carries over from its neighbour, so it never flips.
+--- Which way each ring's back faces at rest: up, carried along the curve so it never flips.
 local function restFrames(def: TailDef): ({ Vector3 }, { Vector3 })
 	local links = #def.rest
 	local dirs = table.create(links, Vector3.zero)
@@ -445,14 +401,11 @@ local function restFrames(def: TailDef): ({ Vector3 }, { Vector3 })
 	end
 	local lines: { Vector3 } = {}
 	nodeLines(dirs, lines)
-	local seed = if def.seed == "arch" then Vector3.xAxis:Cross(lines[1]) else Vector3.yAxis
-	local back = square(seed, lines[1], Vector3.zAxis)
+	local back = square(Vector3.yAxis, lines[1], Vector3.zAxis)
 	local backs: { Vector3 } = {}
 	for i = 2, links do
-		-- 0.1 (about a 6 degree bend) already outweighs the neighbour's back
-		local outside = (dirs[i - 1] - dirs[i]) * 10
-		local carried = if i == 2 then Vector3.zero else transport(back, lines[i - 1], lines[i])
-		back = square(outside + carried * 0.6, lines[i], back)
+		local carried = if i == 2 then back else transport(back, lines[i - 1], lines[i])
+		back = square(Vector3.yAxis + carried * 0.4, lines[i], back)
 		backs[i] = back
 	end
 	backs[1] = transport(backs[2], lines[2], lines[1])
@@ -461,69 +414,97 @@ local function restFrames(def: TailDef): ({ Vector3 }, { Vector3 })
 end
 
 -- ------------------------------------------------------------------ build
-local function buildTail(def: TailDef, index: number, folder: Model): Tail
-	local segs: { Seg } = {}
-	for i = 1, def.segs do
-		local tag = index .. "_" .. i
-		segs[i] = if def.head == "Ram"
-			then { body = kitPart("Plate" .. tag, "Plate", folder), trim = { kitPart("SpurR" .. tag, "Spur", folder), kitPart("SpurL" .. tag, "Spur", folder) } }
-			else { body = kitPart("Scale" .. tag, "Scale", folder), trim = { kitPart("Crest" .. tag, "Crest", folder) } }
+local function newGrowth(): Growth
+	return { wait = 0, out = 0, armour = 0, tore = false, spread = false, nextDrip = 0 }
+end
+
+local function lit(list: { Glow }, p: BasePart, kind: string)
+	local glow, sa = KIT[kind].glow, p:FindFirstChildOfClass("SurfaceAppearance")
+	if glow and sa then
+		table.insert(list, { sa = sa, day = glow[1], night = glow[2] })
 	end
-	local nodes = def.segs + 1
-	local flesh: { BasePart } = {}
-	if def.head == "Ram" then -- the serpent's scales close all round, so nothing shows inside
-		for k = 1, def.segs * CORE_SUB do
-			flesh[k] = kitPart("Flesh" .. index .. "_" .. k, "Flesh", folder)
-		end
-	end
-	-- at night a soft light above the middle of the back picks out its surface
-	-- (HollowDayNight switches it)
+end
+
+--- At night a soft light over a part picks out its surface (HollowDayNight switches it).
+local function softLight(part: BasePart, offset: Vector3, range: number)
 	local lamp = Instance.new("Attachment")
 	lamp.Name = "BackLight"
-	lamp.Position = Vector3.new(0, 4.5 * KAGUNE_SIZE, 0)
-	lamp.Parent = segs[math.ceil(def.segs * 0.6)].body
+	lamp.Position = offset
+	lamp.Parent = part
 	local soft = Instance.new("PointLight")
 	soft.Color = Color3.fromRGB(214, 206, 226)
-	soft.Range = 11
+	soft.Range = range
 	soft.Brightness = 0.7
 	soft.Shadows = false
 	soft.Enabled = false
 	soft.Parent = lamp
 	CollectionService:AddTag(soft, "HollowNightLight")
+end
+
+local function buildArm(side: number, folder: Model): Arm
+	local letter = if side > 0 then "R" else "L"
+	local kind = "Gaunt" .. letter
+	local arm: Arm = {
+		side = side,
+		limb = if side > 0 then "Right" else "Left",
+		growth = newGrowth(),
+		gaunt = kitPart(kind, kind, folder),
+		stem = {},
+		rings = {},
+		wound = kitPart("Root" .. letter, "Root", folder),
+		socket = kitPart("Socket" .. letter, "Root", folder),
+		glowing = {},
+		from = Vector3.zero,
+		tipPos = Vector3.zero,
+	}
+	for k = 1, STEM_LINKS do
+		arm.stem[k] = kitPart("Stem" .. letter .. k, "Flesh", folder)
+		lit(arm.glowing, arm.stem[k], "Flesh")
+	end
+	for k = 1, #STEM_RINGS do
+		arm.rings[k] = kitPart("Ring" .. letter .. k, "Plate", folder)
+	end
+	lit(arm.glowing, arm.gaunt, kind)
+	lit(arm.glowing, arm.wound, "Root")
+	lit(arm.glowing, arm.socket, "Root")
+	softLight(arm.gaunt, Vector3.new(0, 3, 0), 8)
+	return arm
+end
+
+local function buildTail(def: TailDef, folder: Model): Tail
+	local segs: { Seg } = {}
+	for i = 1, def.segs do
+		segs[i] = { body = kitPart("Scale" .. i, "Scale", folder), crest = kitPart("Crest" .. i, "Crest", folder) }
+	end
+	local nodes = def.segs + 1
+	softLight(segs[math.ceil(def.segs * 0.6)].body, Vector3.new(0, 4.5 * KAGUNE_SIZE, 0), 11)
 	local strands: { BasePart } = {}
-	if def.bud then
-		for k = 1, STRANDS * STRAND_LINKS do
-			strands[k] = kitPart("Strand" .. index .. "_" .. k, "Flesh", folder)
-		end
+	for k = 1, STRANDS * STRAND_LINKS do
+		strands[k] = kitPart("Strand" .. k, "Flesh", folder)
 	end
-	local lump: BasePart? = nil
-	if def.bud and not def.side then
-		local p = Instance.new("Part")
-		p.Name = "Lump"
-		p.Material = Enum.Material.SmoothPlastic
-		p.Color = LUMP_COLOR
-		p.Size = Vector3.one * 0.05
-		p.Anchored = true
-		p.CanCollide = false
-		p.CanQuery = false
-		p.CanTouch = false
-		p.CastShadow = false
-		local ball = Instance.new("SpecialMesh")
-		ball.MeshType = Enum.MeshType.Sphere
-		ball.Parent = p
-		p.Parent = folder
-		lump = p
-	end
+	local lump = Instance.new("Part")
+	lump.Name = "Lump"
+	lump.Material = Enum.Material.SmoothPlastic
+	lump.Color = LUMP_COLOR
+	lump.Size = Vector3.one * 0.05
+	lump.Anchored = true
+	lump.CanCollide = false
+	lump.CanQuery = false
+	lump.CanTouch = false
+	lump.CastShadow = false
+	local ball = Instance.new("SpecialMesh")
+	ball.MeshType = Enum.MeshType.Sphere
+	ball.Parent = lump
+	lump.Parent = folder
 	local restLines, restBacks = restFrames(def)
 	local tail: Tail = {
 		def = def,
 		nodes = nodes,
 		segs = segs,
-		head = kitPart(def.head .. index, def.head, folder),
-		jaw = if def.head == "Head" then kitPart("Jaw" .. index, "Jaw", folder) else nil,
-		flesh = flesh,
+		head = kitPart("Head", "Head", folder),
+		jaw = kitPart("Jaw", "Jaw", folder),
 		glowing = {},
-		wound = kitPart("Root" .. index, "Root", folder),
+		wound = kitPart("RootTail", "Root", folder),
 		lump = lump,
 		pos = table.create(nodes, Vector3.zero),
 		dorsal = table.create(nodes, Vector3.yAxis),
@@ -541,42 +522,26 @@ local function buildTail(def: TailDef, index: number, folder: Model): Tail
 		lagVel = table.create(nodes - 1, 0),
 		sweep = Vector3.zero,
 		tipPos = Vector3.zero,
-		wait = 0,
-		out = 0,
-		armour = 0,
-		tore = false,
-		spread = false,
-		nextDrip = 0,
+		growth = newGrowth(),
 		girth = table.create(nodes, 1),
 		bloom = table.create(nodes, 1),
 		strands = strands,
 		strandsShown = true,
 	}
-	local function lit(p: BasePart?, kind: string)
-		local glow, sa = KIT[kind].glow, p and p:FindFirstChildOfClass("SurfaceAppearance")
-		if glow and sa then
-			table.insert(tail.glowing, { sa = sa, day = glow[1], night = glow[2], flesh = kind == "Flesh" })
-		end
-	end
 	for _, seg in segs do
-		lit(seg.body, if def.head == "Ram" then "Plate" else "Scale")
+		lit(tail.glowing, seg.body, "Scale")
 	end
-	for _, f in flesh do
-		lit(f, "Flesh")
-	end
-	lit(tail.head, def.head)
-	lit(tail.jaw, "Jaw")
-	lit(tail.wound, "Root")
+	lit(tail.glowing, tail.head, "Head")
+	lit(tail.glowing, tail.jaw, "Jaw")
+	lit(tail.glowing, tail.wound, "Root")
 	return tail
 end
 
 local function buildRig(model: Model): Rig
 	local folder = Instance.new("Model")
 	folder.Name = "Bellwether_" .. model.Name
-	local tails: { Tail } = {}
-	for i, def in TAIL_DEFS do
-		tails[i] = buildTail(def, i, folder)
-	end
+	local arms = { buildArm(1, folder), buildArm(-1, folder) }
+	local tail = buildTail(TAIL, folder)
 
 	local light = Instance.new("PointLight")
 	light.Name = "WoundLight"
@@ -584,14 +549,16 @@ local function buildRig(model: Model): Rig
 	light.Range = 7
 	light.Brightness = 0.5
 	light.Shadows = false
-	light.Parent = tails[1].wound
+	light.Parent = tail.wound
 	CollectionService:AddTag(light, "HollowNightLight")
 
 	local rig: Rig = {
 		model = model,
 		folder = folder,
-		tails = tails,
+		arms = arms,
+		tail = tail,
 		light = light,
+		glowKey = -1,
 		live = false,
 		swell = 0,
 		rushed = false,
@@ -600,9 +567,10 @@ local function buildRig(model: Model): Rig
 		wantOut = false,
 		predictedUntil = 0,
 		strike = nil,
-		block = nil,
+		blocking = false,
 		shudderAt = -math.huge,
 		lastYaw = nil,
+		lastTwist = 0,
 		phase = math.random() * 10,
 	}
 	model.Destroying:Once(function()
@@ -688,35 +656,7 @@ local function strikePose(def: TailDef, path: { MarrowLash.Waypoint }, move: Mar
 	end
 end
 
---- The strike path this tail follows in a move, if it takes part.
-local function pathFor(def: TailDef, move: MarrowLash.Move): { MarrowLash.Waypoint }?
-	if def.side then
-		return move.tendrils[def.side]
-	end
-	return move.low
-end
-
---- The block: the arms come round from both sides until the two rams butt together in front,
---- and the serpent winds round the legs. Fills strikeDirs and strikeLens like strikePose.
---- `squeeze` scales it round the body.
-local function wrapPose(def: TailDef, anchor: Vector3, links: number, squeeze: number)
-	local turn = if def.side == "L" then -1 else 1
-	local radius = squeeze * (if def.side then 3.1 else 2.5)
-	local low = if def.side then 0.1 else -1.5
-	local high = if def.side then 0.5 else -0.9
-	local from = anchor
-	for i = 1, links do
-		local a = 0.4 + (i - 1) * def.spacing / radius
-		local r = radius * (0.65 + 0.35 * smooth(i / 2))
-		local p = Vector3.new(math.sin(a) * r * turn, low + (high - low) * i / links, math.cos(a) * r)
-		local d = p - from
-		strikeDirs[i] = d.Unit
-		strikeLens[i] = math.clamp(d.Magnitude, def.spacing * 0.6, def.spacing)
-		from += strikeDirs[i] * strikeLens[i]
-	end
-end
-
---- How far the serpent's jaw is open: a slow breath at rest, wide before a bite, shut on it.
+--- How far the tail's jaw is open: a slow breath at rest, wide before a bite, shut on it.
 local function jawAngle(rig: Rig, clock: number): number
 	local rest = JAW_REST + JAW_BREATH * math.sin(clock * 1.3 + rig.phase)
 	local strike = rig.strike
@@ -732,15 +672,12 @@ local function jawAngle(rig: Rig, clock: number): number
 	return JAW_WIDE * (1 - shut) + rest * smooth((lt - bite.shut - 0.3) / 0.4)
 end
 
---- Place every part of a tail along its nodes (pos, tangents, dorsal, lens).
---- girth and bloom say how grown each node is; striking: 0..1.
-local function drawTail(rig: Rig, tail: Tail, striking: number, clock: number)
+--- Place every part of the tail along its nodes (pos, tangents, dorsal, lens).
+--- girth and bloom say how grown each node is.
+local function drawTail(rig: Rig, tail: Tail, clock: number)
 	local def, nodes = tail.def, tail.nodes
 	local pos, tangents = tail.pos, tail.tangents
 	local girth, bloom = tail.girth, tail.bloom
-
-	-- links ------------------------------------------------------------------
-	local W, arm = def.width, def.head == "Ram"
 	local links = nodes - 1
 	for i = 1, links do
 		local seg = tail.segs[i]
@@ -749,100 +686,115 @@ local function drawTail(rig: Rig, tail: Tail, striking: number, clock: number)
 		local len = d.Magnitude
 		local T = if len > 1e-3 then d / len else tangents[i]
 		local N = square(tail.dorsal[i] + tail.dorsal[i + 1], T, tail.dorsal[i])
-		local B = T:Cross(N)
 		local P = (a + b) * 0.5
 		local gw, open = (girth[i] + girth[i + 1]) * 0.5, (bloom[i] + bloom[i + 1]) * 0.5
-		local w = W * widthAt(def, (i - 0.5) / links) * gw
-		if arm then
-			-- a young ring is a short island of bone on the raw muscle; it closes up as it hardens
-			putKit(seg.body, P, B, T, Vector3.new(w, math.max(len, 0.02) * (0.6 + 0.4 * open), w))
-			for side = 0, 1 do
-				local s = if side == 0 then 1 else -1
-				local j = ((i * 7 + side * 3) % 5) / 4 - 0.5 -- fixed -0.5..0.5, so the rows are not a comb
-				local size = w * (0.56 + 0.12 * j) * (0.3 + 0.7 * open)
-				local out = B * (s * (0.25 + 0.75 * open)) + N * ((0.5 + 0.2 * j) * open) + T * ((0.1 - 0.12 * striking) * open - 1.1 * (1 - open))
-				putKit(seg.trim[side + 1], P + B * (s * w * 0.44) + N * (w * 0.22), out, T, Vector3.new(size, size, size))
-			end
-		else
-			-- each ring of scales runs on under the next, so no gap opens on a bend
-			putKit(seg.body, P, B, T, Vector3.new(w, math.max(len, 0.02) * 1.36, w))
-			local size = 0.92 * KAGUNE_SIZE * gw * (0.25 + 0.75 * open) * (1.1 - 0.35 * (i / links))
-			putKit(seg.trim[1], P + N * (w * 0.44), N * (0.2 + 0.8 * open) - T * (0.9 * (1 - open)), T, Vector3.new(size, size, size))
-		end
+		local w = def.width * widthAt((i - 0.5) / links) * gw
+		-- each ring of scales runs on under the next, so no gap opens on a bend
+		putKit(seg.body, P, T:Cross(N), T, Vector3.new(w, math.max(len, 0.02) * 1.36, w))
+		local size = 0.8 * KAGUNE_SIZE * gw * (0.25 + 0.75 * open) * (1.1 - 0.35 * (i / links))
+		putKit(seg.crest, P + N * (w * 0.44), N * (0.2 + 0.8 * open) - T * (0.9 * (1 - open)), T, Vector3.new(size, size, size))
 	end
 
-	-- head -------------------------------------------------------------------
-	do
-		local P = pos[nodes]
-		local T = pos[nodes] - pos[nodes - 1]
-		T = if T.Magnitude > 1e-3 then T.Unit else tangents[nodes]
-		local N = square(tail.dorsal[nodes], T, tail.dorsal[nodes - 1])
-		local B = T:Cross(N)
-		local size = def.headSize * girth[nodes]
-		local v = Vector3.new(size, size, size)
-		local jaw = tail.jaw
-		if jaw then
-			-- the skull lifts as the jaw drops, both about the hinge
-			local gape = jawAngle(rig, clock)
-			local lift = gape * 0.3
-			local up = T * math.cos(lift) + N * math.sin(lift)
-			local at = P + T * (0.2 * size)
-			putKit(tail.head, at, B, up, v)
-			local drop = gape - lift
-			local skullUp = N * math.cos(lift) - T * math.sin(lift)
-			putKit(jaw, at + up * (HINGE.Y * size) + skullUp * (HINGE.Z * size), B, T * math.cos(drop) - N * math.sin(drop), v)
-		else
-			putKit(tail.head, P, B, T, v)
-		end
-		tail.tipPos = P + T * (2 * size)
-	end
-
-	-- what glows: raw muscle shines hotter and cools as the bone closes over it
-	do
-		local raw = math.round((1 - tail.armour) * 6)
-		local key = raw + (if isNight then 10 else 0)
-		if tail.glowKey ~= key then
-			tail.glowKey = key
-			for _, g in tail.glowing do
-				g.sa.EmissiveStrength = (if isNight then g.night else g.day) * (if g.flesh then 1 + raw / 6 * (if isNight then 0.6 else 1.6) else 1)
-			end
-		end
-	end
-
-	-- the muscle of an arm: a Catmull-Rom curve through every node, inside the rings
-	local flesh = tail.flesh
-	if #flesh > 0 then
-		local pumping = tail.out > 0 and tail.out < 1
-		local pump = (tail.out * 3) % 1 * 1.5 - 0.25
-		local k = 0
-		local prevQ = pos[1]
-		for i = 1, links do
-			local p0, p1, p2, p3 = pos[math.max(i - 1, 1)], pos[i], pos[i + 1], pos[math.min(i + 2, nodes)]
-			for j = 1, CORE_SUB do
-				local t = j / CORE_SUB
-				local t2, t3 = t * t, t * t * t
-				local q = 0.5 * (2 * p1 + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (3 * p1 - p0 - 3 * p2 + p3) * t3)
-				local u = (i - 1 + t) / links
-				local young = math.max(girth[i] + (girth[i + 1] - girth[i]) * t, 0.42)
-				local w = W * widthAt(def, u) * young * 0.8 * (0.8 + 0.2 * smooth(u / 0.12))
-				if pumping then
-					-- each heave pumps a swelling along the raw muscle, wound to head
-					local at = (u - pump) / 0.13
-					w *= 1 + 0.4 * (1 - tail.armour) * math.exp(-at * at)
-				end
-				k += 1
-				local d = q - prevQ
-				local len = d.Magnitude
-				local x = if len > 1e-4 then d / len else tangents[i]
-				local dn = tail.dorsal[i]:Lerp(tail.dorsal[i + 1], t)
-				putKit(flesh[k], (q + prevQ) * 0.5, x:Cross(dn), x, Vector3.new(w, math.max(len, 0.01) * 1.25, w))
-				prevQ = q
-			end
-		end
-	end
+	local P = pos[nodes]
+	local T = pos[nodes] - pos[nodes - 1]
+	T = if T.Magnitude > 1e-3 then T.Unit else tangents[nodes]
+	local N = square(tail.dorsal[nodes], T, tail.dorsal[nodes - 1])
+	local B = T:Cross(N)
+	local size = def.headSize * girth[nodes]
+	local v = Vector3.new(size, size, size)
+	-- the skull lifts as the jaw drops, both about the hinge
+	local gape = jawAngle(rig, clock)
+	local lift = gape * 0.3
+	local up = T * math.cos(lift) + N * math.sin(lift)
+	local at = P + T * (0.2 * size)
+	putKit(tail.head, at, B, up, v)
+	local drop = gape - lift
+	local skullUp = N * math.cos(lift) - T * math.sin(lift)
+	putKit(tail.jaw, at + up * (HINGE.Y * size) + skullUp * (HINGE.Z * size), B, T * math.cos(drop) - N * math.sin(drop), v)
+	tail.tipPos = P + T * (2 * size)
 end
 
---- How far out an arm is at time x (0..1) of its slide: three heaves, each
+--- 0 to 1 with a small overshoot, for armour that snaps shut.
+local function snap(x: number): number
+	x = math.clamp(x, 0, 1) - 1
+	return 1 + 2.4 * x * x * x + 1.4 * x * x
+end
+
+--- One gauntlet over the user's forearm and fist, and the stem from the back to its cuff.
+local function drawArm(rig: Rig, arm: Arm, torso: BasePart, clock: number)
+	local lower = rig.model:FindFirstChild(arm.limb .. "LowerArm") :: BasePart?
+	if not lower then
+		return
+	end
+	local growth, side = arm.growth, arm.side
+	local cf = lower.CFrame
+	local fwd, dorsal = -cf.UpVector, cf.RightVector * side
+	local right = fwd:Cross(dorsal)
+	local stretch = lower.Size / FOREARM
+	local girth = math.clamp((stretch.X + stretch.Z) / 2, 0.85, 1.5)
+
+	-- it closes over the arm from the elbow down, and swells for an instant as a punch lands
+	local open = math.max(growth.armour, 0.001)
+	local width = GAUNT_WIDTH * (0.35 + 0.65 * girth) * (0.62 + 0.38 * snap(open * 1.4))
+	local length = GAUNT_LENGTH * (0.4 + 0.6 * stretch.Y) * snap(open * 1.7)
+	local strike = rig.strike
+	if strike and strike.move.id ~= "Devour" then
+		local late = (clock - strike.start - strike.frozenFor - strike.move.hitAt) / 0.07
+		local hit = PUNCH_SWELL * math.exp(-late * late)
+		width *= 1 + hit
+		length *= 1 + hit * 0.6
+	end
+	local jolt = math.exp(-(clock - rig.shudderAt) * 14)
+	if jolt > 0.01 then
+		width *= 1 + 0.08 * jolt * math.sin(clock * 70)
+	end
+	local seat = GAUNT_LENGTH * (0.4 + 0.6 * stretch.Y) -- its full length: the cuff stays where it is
+	local wrist = cf.Position + fwd * (lower.Size.Y / 2 - GAUNT_LIFT)
+	local origin = wrist - fwd * (CUFF_END * (seat - length))
+	local scale = Vector3.new(width, math.max(length, 0.01), width)
+	putKit(arm.gaunt, origin, right, fwd, if growth.armour > 0 then scale else Vector3.one * 0.01)
+	arm.tipPos = origin + fwd * (KNUCKLES.Y * length) + dorsal * (KNUCKLES.Z * width)
+
+	-- the stem: off the shoulder blade, out round the shoulder and into the back of the cuff
+	local tcf, ts = torso.CFrame, torso.Size
+	local out, up, back = tcf.RightVector * side, tcf.UpVector, -tcf.LookVector
+	local a = tcf.Position + out * (ts.X * 0.27) + up * (ts.Y * 0.2) + back * (ts.Z * 0.46)
+	local d = wrist + right * (SOCKET.X * width * side) + fwd * (SOCKET.Y * seat) + dorsal * (SOCKET.Z * width)
+	local sway = math.sin(clock * 1.6 + rig.phase + side) * 0.06
+	local b = a + back * 0.85 + out * (0.55 + sway) + up * 0.1
+	local c = d - fwd * 0.75 + dorsal * 0.45 + back * 0.35 - Vector3.yAxis * (0.12 + sway)
+	arm.from = a
+	local reach = smooth(growth.out)
+	local ripe = 0.55 + 0.45 * smooth(growth.armour)
+	local prev = a
+	local ring = 1
+	for k = 1, STEM_LINKS do
+		local t = k / STEM_LINKS * reach
+		local q = bezier(a, b, c, d, t)
+		local span = q - prev
+		local len = span.Magnitude
+		local dir = if len > 1e-3 then span / len else back
+		local across = square(up:Cross(dir) + out * 0.01, dir, out)
+		-- thick where it leaves the back, thinner to the middle, with a swelling pumped along it
+		local u = (k - 0.5) / STEM_LINKS
+		local pump = (u - (clock * 0.55 + side * 0.25) % 1.4 + 0.2) / 0.12
+		local w = STEM_WIDTH * ripe * (1.25 - 0.9 * u + 0.75 * u * u) * (1 + 0.14 * math.exp(-pump * pump))
+		putKit(arm.stem[k], (q + prev) * 0.5, across, dir, Vector3.new(w, math.max(len, 0.01) * 1.3, w))
+		if ring <= #STEM_RINGS and u >= STEM_RINGS[ring] - 0.5 / STEM_LINKS then
+			local shut = smooth(growth.armour * 2 - ring * 0.25)
+			local rw = math.max(w * 1.28 * shut, 0.01)
+			putKit(arm.rings[ring], q, across, dir, Vector3.new(rw, math.max(0.46 * shut, 0.01), rw))
+			ring += 1
+		end
+		prev = q
+	end
+	local collar = math.max(0.62 * KAGUNE_SIZE * smooth(growth.out / 0.25), 0.01)
+	putKit(arm.wound, a, out, back + out * 0.3, Vector3.one * collar)
+	local grip = math.max(0.42 * smooth(growth.armour * 2), 0.01)
+	putKit(arm.socket, d, dorsal:Cross(c - d), c - d, Vector3.one * grip)
+end
+
+--- How far out the tail is at time x (0..1) of its slide: three heaves, each
 --- slowing almost to a stop but never slipping back.
 local function heave(x: number): number
 	local w = 3 * 2 * math.pi
@@ -852,15 +804,15 @@ end
 local linkDirs: { Vector3 } = {}
 local linkBacks: { Vector3 } = {}
 
---- Turn a finished pose into a half-grown one. The arm slides out along its own
---- curve, spear first, so nothing is squashed or stretched: segments still inside
+--- Turn a finished pose into a half-grown one. The tail slides out along its own
+--- curve, head first, so nothing is squashed or stretched: segments still inside
 --- wait in the wound. What is out is folded toward `bud` and rolled up at the
 --- spear like a new fern, and opens as it lengthens.
 local function growPose(tail: Tail, rot: CFrame, clock: number, still: number)
 	local def, nodes = tail.def, tail.nodes
 	local links = nodes - 1
 	local pos, lens, girth, bloom = tail.pos, tail.lens, tail.girth, tail.bloom
-	if tail.out >= 1 and tail.armour >= 1 then
+	if tail.growth.out >= 1 and tail.growth.armour >= 1 then
 		for i = 1, nodes do
 			girth[i], bloom[i] = 1, 1
 		end
@@ -873,10 +825,10 @@ local function growPose(tail: Tail, rot: CFrame, clock: number, still: number)
 		total += lens[i]
 	end
 	linkBacks[nodes] = tail.dorsal[nodes]
-	local len = total * heave(tail.out)
+	local len = total * heave(tail.growth.out)
 	local hidden = total - len
-	local fold = (1 - smooth(tail.out / 0.92)) * (1 - still)
-	local bud = rot:VectorToWorldSpace((def.bud or Vector3.zAxis).Unit)
+	local fold = (1 - smooth(tail.growth.out / 0.92)) * (1 - still)
+	local bud = rot:VectorToWorldSpace(def.bud.Unit)
 	local along = -hidden -- distance of a node from the wound
 	local at = pos[1]
 	for i = 1, nodes do
@@ -884,8 +836,8 @@ local function growPose(tail: Tail, rot: CFrame, clock: number, still: number)
 			local before = math.max(along, 0)
 			along += lens[i - 1]
 			local s = math.max(along, 0)
-			if tail.out < 1 then
-				-- the direction the finished arm has at this distance from the wound
+			if tail.growth.out < 1 then
+				-- the direction the finished tail has at this distance from the wound
 				local x = math.clamp((s + before) * 0.5 / total * links + 0.5, 1, links)
 				local k = math.min(math.floor(x), links - 1)
 				local straight = turnTo(linkDirs[k], linkDirs[k + 1], x - k)
@@ -895,7 +847,7 @@ local function growPose(tail: Tail, rot: CFrame, clock: number, still: number)
 				local dir = turnTo(straight, bud, fold * 0.8)
 				back = square(transport(back, straight, dir), dir, back)
 				if fold > 0 and s > 0 then
-					-- rolled up toward the belly, tightest at the spear, and shaking with effort
+					-- rolled up toward the belly, tightest at the head, and shaking with effort
 					local v = s / math.max(len, 1e-3)
 					local short = math.min(len / (total * 0.45), 1) -- a bud is too short to roll up
 					local roll = CURL * fold * short * v * v + math.noise(clock * 7, i * 0.35, def.phase) * 0.16 * fold
@@ -907,24 +859,24 @@ local function growPose(tail: Tail, rot: CFrame, clock: number, still: number)
 				tail.dorsal[i] = back
 			end
 		end
-		-- each part swells as it leaves the wound, then thickens root to spear
+		-- each part swells as it leaves the wound, then thickens root to head
 		local u = (i - 1) / links
-		local free = math.max(smooth(along / (def.spacing * 1.1)), smooth((tail.out - 0.85) / 0.15))
-		local ripe = smooth(tail.armour * 1.8 - u * 0.8)
-		local open = math.clamp(tail.armour * 2.6 - u * 1.6, 0, 1)
+		local free = math.max(smooth(along / (def.spacing * 1.1)), smooth((tail.growth.out - 0.85) / 0.15))
+		local ripe = smooth(tail.growth.armour * 1.8 - u * 0.8)
+		local open = math.clamp(tail.growth.armour * 2.6 - u * 1.6, 0, 1)
 		girth[i] = math.max(free * (0.55 + 0.45 * ripe), 0.02)
 		bloom[i] = free * (1 - (1 - open) ^ 3)
 	end
-	-- the spear is a small thorn when it breaks the skin
-	local thorn = if tail.out >= 1 then 1 else 0.22 + 0.78 * smooth(len / (def.spacing * 3))
-	girth[nodes] = thorn * (0.7 + 0.3 * smooth(tail.armour * 1.8 - 0.8)) * math.max(smooth(tail.out / 0.03), 0.03)
+	-- the head is a small thorn when it breaks the skin
+	local thorn = if tail.growth.out >= 1 then 1 else 0.22 + 0.78 * smooth(len / (def.spacing * 3))
+	girth[nodes] = thorn * (0.7 + 0.3 * smooth(tail.growth.armour * 1.8 - 0.8)) * math.max(smooth(tail.growth.out / 0.03), 0.03)
 end
 
---- Cords of muscle. Before an arm breaks out they strain across the bulge in the
+--- Cords of muscle. Before the tail breaks out they strain across the bulge in the
 --- back; once it has torn through they are strands hanging between the wound and
---- the arm, which sag, thin out as they stretch, and let go.
-local function drawStrands(tail: Tail, index: number, swell: number, lower: BasePart, tcf: CFrame, clock: number)
-	local show = swell > 0 and tail.out < 1
+--- the tail, which sag, thin out as they stretch, and let go.
+local function drawStrands(tail: Tail, swell: number, lower: BasePart, tcf: CFrame, clock: number)
+	local show = swell > 0 and tail.growth.out < 1
 	if not show and not tail.strandsShown then
 		return
 	end
@@ -932,13 +884,13 @@ local function drawStrands(tail: Tail, index: number, swell: number, lower: Base
 	local base = lower.CFrame
 	local anchor = tail.pos[1]
 	local reach = (tail.pos[tail.nodes] - anchor).Magnitude
-	local torn = smooth(tail.out / 0.16)
+	local torn = smooth(tail.growth.out / 0.16)
 	local side, up = tcf.RightVector, tcf.UpVector
 	local size = KAGUNE_SIZE * swell
 	for j = 1, STRANDS do
-		-- its place across the bulge, -1 to 1, the three arms' cords interleaved
-		local x = ((j - 1) * 3 + index - 5) / 4.4
-		local bow = math.sqrt(1 - x * x) * (1 + 0.08 * math.sin(clock * 24 + j + index))
+		-- its place across the bulge, -1 to 1
+		local x = (j - 2) * 0.68
+		local bow = math.sqrt(1 - x * x) * (1 + 0.08 * math.sin(clock * 24 + j))
 		local a = j / STRANDS * 2 * math.pi + tail.def.phase
 		local lip = anchor - tcf.LookVector * 0.3 + (side * math.cos(a) + up * math.sin(a)) * 0.32
 		-- each one holds on to a different place and gives way at a different length
@@ -947,7 +899,7 @@ local function drawStrands(tail: Tail, index: number, swell: number, lower: Base
 		local hold = tail.pos[node] + tail.dorsal[node] * (if j % 2 == 0 then 0.2 else -0.2)
 		local stretch = reach / snap
 		local cord = (0.24 - 0.06 * math.abs(x)) * size
-		local lean = if (j + index) % 2 == 0 then 0.3 else -0.24 -- they cross over each other
+		local lean = if j % 2 == 0 then 0.3 else -0.24 -- they cross over each other
 		local thick = if show then cord * (1 - torn) + 0.13 * math.max(1 - stretch ^ 3, 0) * torn else 0
 		local prev = Vector3.zero
 		for k = 0, STRAND_LINKS do
@@ -993,9 +945,9 @@ local function updateTail(
 	local anchor = (lower.CFrame * CFrame.new(def.anchor)).Position
 	local dirs, lens = tail.dirs, tail.lens
 
-	-- 1. a new strike for this tail starts from whatever pose it is in ----------
+	-- 1. a new strike starts from whatever pose it is in ----------
 	local current = rig.strike
-	if current and current ~= tail.strike and (current.move.wrap or pathFor(def, current.move)) then
+	if current and current ~= tail.strike and current.move.low then
 		tail.strike = current
 		tail.deflectAt = nil
 		for i = 1, links do
@@ -1008,23 +960,18 @@ local function updateTail(
 	local strike = tail.strike
 	local lt, blendIn = 0, 0
 	local hold, recover = RECOVER_HOLD, RECOVER_TIME
-	local path = if strike then pathFor(def, strike.move) else nil
+	local path = if strike then strike.move.low else nil
 	local frame = root.CFrame
-	if strike and (path or strike.move.wrap) then
+	if strike and path then
 		local move = strike.move
 		lt = clock - strike.start - strike.frozenFor
 		blendIn = smooth(lt / STRIKE_BLEND)
 		if move.heavy then
 			hold, recover = RECOVER_HOLD_HEAVY, RECOVER_TIME_HEAVY
 		end
-		local from = frame:PointToObjectSpace(anchor)
-		if path then
-			strikePose(def, path, move, lt, from, links)
-		else
-			wrapPose(def, from, links, if move.id == "Block" then Block.squeeze(clock, rig.shudderAt) else 1)
-		end
+		strikePose(def, path, move, lt, frame:PointToObjectSpace(anchor), links)
 	end
-	-- faster than any run: the tails stream out behind the body
+	-- faster than any run: the tail streams out behind the body
 	local flat = frame:VectorToObjectSpace(root.AssemblyLinearVelocity * Vector3.new(1, 0, 1))
 	local rush = math.clamp((flat.Magnitude - 28) / 35, 0, 1)
 	local drag = if rush > 0 then (-flat.Unit - Vector3.new(0, 0.35, 0)) * (DASH_BEND * rush) else Vector3.zero
@@ -1121,22 +1068,19 @@ local function updateTail(
 		tail.dorsal[i] = square(tail.dorsal[i], tangents[i], tail.dorsal[i])
 	end
 
-	drawTail(rig, tail, striking, clock)
-	drawStrands(tail, table.find(rig.tails, tail) or 1, smooth(rig.swell), lower, tcf, clock)
+	drawTail(rig, tail, clock)
+	drawStrands(tail, smooth(rig.swell), lower, tcf, clock)
 
-	-- 5. the wound: a wet lump swells and throbs under the skin before an arm breaks
+	-- 5. the wound: a wet lump swells and throbs under the skin before the tail breaks
 	-- through, then sinks back and leaves a collar of muscle tight around the root
 	local back, up = -tcf.LookVector, tcf.UpVector
-	local strain = 1 - smooth(tail.out / 0.5)
+	local strain = 1 - smooth(tail.growth.out / 0.5)
 	local swell = smooth(rig.swell)
-	local lump = tail.lump
-	if lump then
-		local size = swell * (0.3 + strain * (0.7 + 0.07 * math.sin(clock * 24)))
-		lump.Size = Vector3.new(1.8, 1.5, 1.05) * KAGUNE_SIZE * math.max(size, 0.02)
-		table.insert(bulkParts, lump)
-		table.insert(bulkCFrames, CFrame.fromMatrix(anchor + up * 0.2 + back * 0.12, up:Cross(back), up, back))
-	end
-	local collar = def.root * math.max(swell * smooth(tail.out / 0.25), 0.02)
+	local size = swell * (0.3 + strain * (0.7 + 0.07 * math.sin(clock * 24)))
+	tail.lump.Size = Vector3.new(1.8, 1.5, 1.05) * KAGUNE_SIZE * math.max(size, 0.02)
+	table.insert(bulkParts, tail.lump)
+	table.insert(bulkCFrames, CFrame.fromMatrix(anchor + up * 0.2 + back * 0.12, up:Cross(back), up, back))
+	local collar = def.root * math.max(swell * smooth(tail.growth.out / 0.25), 0.02)
 	local root1 = tangents[1]
 	putKit(tail.wound, anchor + back * 0.1 + root1 * 0.15, root1:Cross(tail.dorsal[1]), root1, Vector3.new(collar, collar, collar))
 end
@@ -1151,6 +1095,8 @@ local function advanceGrowth(rig: Rig, want: boolean, lower: BasePart, tcf: CFra
 	end
 	local back = -tcf.LookVector
 	local home = (lower.CFrame * CFrame.new(0, 0.15, 0.55)).Position
+	local tail = rig.tail
+	local limbs = { rig.arms[1].growth, rig.arms[2].growth, tail.growth }
 	if not want then
 		if not rig.retracting then
 			rig.retracting = true
@@ -1158,12 +1104,12 @@ local function advanceGrowth(rig: Rig, want: boolean, lower: BasePart, tcf: CFra
 		end
 		local pace = if rig.hurry then 1.8 else 1
 		local inside = true
-		for _, tail in rig.tails do
-			tail.armour = math.max(0, tail.armour - pace * dt / RETRACT_ARMOUR_TIME)
-			if tail.armour < 0.6 then
-				tail.out = math.max(0, tail.out - pace * dt / RETRACT_SLIDE_TIME)
+		for _, limb in limbs do
+			limb.armour = math.max(0, limb.armour - pace * dt / RETRACT_ARMOUR_TIME)
+			if limb.armour < 0.6 then
+				limb.out = math.max(0, limb.out - pace * dt / RETRACT_SLIDE_TIME)
 			end
-			inside = inside and tail.out <= 0
+			inside = inside and limb.out <= 0
 		end
 		if inside then
 			rig.swell = math.max(0, rig.swell - pace * dt / 0.2)
@@ -1178,43 +1124,72 @@ local function advanceGrowth(rig: Rig, want: boolean, lower: BasePart, tcf: CFra
 		rig.rushed = true
 	end
 	if rig.swell <= 0 then
-		for i, tail in rig.tails do
-			tail.wait = TEAR_AT[i]
-			tail.tore, tail.spread = false, false
-			tail.out, tail.armour = 0, 0
-			tail.nextDrip = 0
+		for i, limb in limbs do
+			limb.wait = TEAR_AT[i]
+			limb.tore, limb.spread = false, false
+			limb.out, limb.armour = 0, 0
+			limb.nextDrip = 0
 		end
 		tell("swell", 0, home, back)
 	end
 	rig.swell = math.min(1, rig.swell + dt / (if strike then 0.05 else SWELL_TIME))
 	local pace = if rig.rushed then RUSH else 1
-	for i, tail in rig.tails do
-		local slide, open = SLIDE_TIME / pace, ARMOUR_TIME / pace
-		if strike and (strike.move.wrap or pathFor(tail.def, strike.move)) then
-			tail.wait = 0
+	for i, limb in limbs do
+		local arm = rig.arms[i]
+		local slide, open = (if arm then STEM_TIME else TAIL_TIME) / pace, ARMOUR_TIME / pace
+		if strike and (if arm then strike.move.id ~= "Devour" else strike.move.low ~= nil) then
+			limb.wait = 0
 			slide, open = STRIKE_SLIDE_TIME, STRIKE_ARMOUR_TIME
 		end
-		tail.wait -= dt * pace
-		if tail.wait > 0 then
+		limb.wait -= dt * pace
+		if limb.wait > 0 then
 			continue
 		end
-		tail.out = math.min(1, tail.out + dt / slide)
-		if not tail.tore then
-			tail.tore = true
-			tell("tear", i, (lower.CFrame * CFrame.new(tail.def.anchor + Vector3.new(0, 0, 0.35))).Position, back)
+		limb.out = math.min(1, limb.out + dt / slide)
+		if not limb.tore then
+			limb.tore = true
+			tell("tear", i, if arm then (tcf * CFrame.new(0.4 * arm.side, 0.35, 0.6)).Position else home, back)
 		end
-		if tail.out > ARMOUR_FROM then
-			tail.armour = math.min(1, tail.armour + dt / open)
-			if not tail.spread then
-				tail.spread = true
-				tell("spread", i, tail.pos[tail.nodes // 2], back)
+		if limb.out > (if arm then STEM_ARMOUR_FROM else TAIL_ARMOUR_FROM) then
+			limb.armour = math.min(1, limb.armour + dt / open)
+			if not limb.spread then
+				limb.spread = true
+				tell("spread", i, if arm then arm.tipPos else tail.pos[tail.nodes // 2], back)
 			end
 		end
-		if tail.out < 1 and rig.live and clock > tail.nextDrip then
-			tail.nextDrip = clock + 0.06
-			tell("drip", i, tail.pos[math.random(tail.nodes // 2, tail.nodes)], tail.tangents[tail.nodes])
+		if limb.out < 1 and rig.live and clock > limb.nextDrip then
+			limb.nextDrip = clock + 0.06
+			if arm then
+				tell("drip", i, arm.from, back)
+			else
+				tell("drip", i, tail.pos[math.random(tail.nodes // 2, tail.nodes)], tail.tangents[tail.nodes])
+			end
 		end
 	end
+end
+
+--- What glows: raw muscle shines hotter and cools as the bone closes over it.
+local function updateGlow(rig: Rig)
+	local raw = math.round((1 - rig.arms[1].growth.armour) * 6)
+	local key = raw + (if isNight then 10 else 0)
+	if rig.glowKey == key then
+		return
+	end
+	rig.glowKey = key
+	local heat = 1 + raw / 6 * (if isNight then 0.6 else 1.6)
+	for _, list in { rig.arms[1].glowing, rig.arms[2].glowing, rig.tail.glowing } do
+		for _, g in list do
+			g.sa.EmissiveStrength = (if isNight then g.night else g.day) * heat
+		end
+	end
+end
+
+local function yawOf(look: Vector3): number
+	return math.atan2(-look.X, -look.Z)
+end
+
+local function angleBetween(a: number, b: number): number
+	return (a - b + math.pi) % (2 * math.pi) - math.pi
 end
 
 local function update(rig: Rig, root: BasePart, torso: BasePart, lower: BasePart, clock: number, dt: number)
@@ -1222,16 +1197,20 @@ local function update(rig: Rig, root: BasePart, torso: BasePart, lower: BasePart
 	-- how far the body turned since the last frame (skipped if it is lying down)
 	local look = root.CFrame.LookVector
 	local turned = 0
-	if math.abs(look.Y) < 0.9 then
-		local yaw = math.atan2(-look.X, -look.Z)
+	if math.abs(look.Y) < 0.9 and math.abs(tcf.LookVector.Y) < 0.9 then
+		local yaw = yawOf(look)
+		-- the tail swings the other way from the chest, as a counterweight to each punch
+		local twist = angleBetween(yawOf(tcf.LookVector), yaw)
 		if rig.lastYaw and rig.live then
-			turned = (yaw - rig.lastYaw + math.pi) % (2 * math.pi) - math.pi
+			turned = angleBetween(yaw, rig.lastYaw) + angleBetween(twist, rig.lastTwist) * TAIL_COUNTER
 		end
-		rig.lastYaw = yaw
+		rig.lastYaw, rig.lastTwist = yaw, twist
 	end
-	for _, tail in rig.tails do
-		updateTail(rig, tail, root, lower, tcf, clock, dt, turned)
+	updateTail(rig, rig.tail, root, lower, tcf, clock, dt, turned)
+	for _, arm in rig.arms do
+		drawArm(rig, arm, torso, clock)
 	end
+	updateGlow(rig)
 	rig.live = true
 end
 
@@ -1270,6 +1249,8 @@ local function step()
 			rig.swell = 0
 			continue
 		end
+		-- the weight of them keeps the arms bent and off the hips
+		Poses.stance(model, if want and rig.arms[1].growth.armour > 0 then "Laden" else nil)
 		if want or rig.swell > 0 then
 			advanceGrowth(rig, want, lower, torso.CFrame, clock, dt)
 		end
@@ -1283,16 +1264,13 @@ local function step()
 		if not rig.folder.Parent then
 			rig.folder.Parent = fxFolder
 			rig.live = false
-			for _, tail in rig.tails do
-				tail.tipPos = lower.Position
+			rig.tail.tipPos = lower.Position
+			for _, arm in rig.arms do
+				arm.tipPos = lower.Position
 			end
 		end
 		if want and rig.rushed and not rig.strike then
-			local done = true
-			for _, tail in rig.tails do
-				done = done and tail.armour >= 1
-			end
-			rig.rushed = not done
+			rig.rushed = not (rig.arms[1].growth.armour >= 1 and rig.arms[2].growth.armour >= 1 and rig.tail.growth.armour >= 1)
 		end
 		update(rig, root, torso, lower, clock, dt)
 	end
@@ -1349,37 +1327,19 @@ function Bellwether.init(folder: Folder, growCallback: GrowCallback)
 	end)
 end
 
-local function release(rig: Rig)
-	local held = rig.block
-	if held then
-		rig.block = nil
-		-- from here it opens again
-		local lt = os.clock() - held.start - held.frozenFor
-		held.move.settleAt = lt - RECOVER_HOLD
-		held.move.endAt = lt + RECOVER_STAGGER + RECOVER_TIME
-	end
-end
-
---- The held block (F): the tails close round the body and stay until it is dropped.
+--- The held block (F): the gauntlets close in front of the face (Poses) and stay until it is dropped.
 function Bellwether.block(model: Model, on: boolean)
-	if not on then
-		local rig = rigs[model]
-		if rig then
-			release(rig)
+	if on or rigs[model] then
+		local rig = getRig(model)
+		rig.blocking = on
+		if on then
+			rig.strike = nil
+			rig.shudderAt = -math.huge
 		end
-		return
 	end
-	local rig = getRig(model)
-	release(rig)
-	local move = table.clone(Kits.find("Carapace") :: MarrowLash.Move)
-	move.id = "Block"
-	move.settleAt, move.endAt = math.huge, math.huge
-	local held: Strike = { move = move, start = os.clock(), frozenFor = 0, freezeUntil = 0 }
-	rig.strike, rig.block = held, held
-	rig.shudderAt = -math.huge
 end
 
---- A hit landed on the closed shell.
+--- A hit landed on the raised gauntlets.
 function Bellwether.shudder(model: Model)
 	local rig = rigs[model]
 	if rig then
@@ -1392,7 +1352,7 @@ function Bellwether.setOut(model: Model, out: boolean)
 		local rig = getRig(model)
 		rig.wantOut = out
 		if not out then
-			release(rig)
+			rig.blocking = false
 			rig.predictedUntil = 0
 			rig.strike = nil
 		end
@@ -1403,7 +1363,7 @@ end
 function Bellwether.hide(model: Model)
 	local rig = rigs[model]
 	if rig then
-		release(rig)
+		rig.blocking = false
 		rig.wantOut = false
 		rig.predictedUntil = 0
 		rig.strike = nil
@@ -1411,7 +1371,7 @@ function Bellwether.hide(model: Model)
 	end
 end
 
---- Dust, cracked road and shaken air where the rams come down.
+--- Dust, cracked road and shaken air where the fists come down.
 local function impactAt(model: Model, rig: Rig, strike: Strike)
 	local id = strike.move.id
 	local function at(t: number, fn: (root: BasePart, aim: Vector3) -> ())
@@ -1426,15 +1386,19 @@ local function impactAt(model: Model, rig: Rig, strike: Strike)
 	local hitAt = strike.move.hitAt
 	if id == "Toll" or id == "Peal" then
 		at(hitAt - 0.02, function(root, aim)
-			Fx.airRing(root.Position + aim * 9 + Vector3.new(0, 1, 0), aim, 1, 4.5, 5, 0.2)
+			Fx.airRing(root.Position + aim * 5.5 + Vector3.new(0, 0.9, 0), aim, 1, 4.5, 5, 0.2)
+		end)
+	elseif id == "Maw" then
+		at(hitAt - 0.01, function(root, aim) -- the two fists ring together
+			Fx.shockRing(root.Position + aim * 4.5 + Vector3.new(0, 0.9, 0), aim, 0.8, 5, 0.18)
 		end)
 	elseif id == "Knell" then
 		at(hitAt, function(root, aim)
 			for _, side in { -1, 1 } do
-				Fx.slam(root.Position + aim * 9 + root.CFrame.RightVector * (2.2 * side) - Vector3.new(0, 2.5, 0), side == 1)
+				Fx.slam(root.Position + aim * 6 + root.CFrame.RightVector * (1.6 * side) - Vector3.new(0, 2.5, 0), side == 1)
 			end
-			Fx.crater(root.Position + aim * 9, 5, 12)
-			Fx.shockRing(root.Position + aim * 9 - Vector3.new(0, 2.4, 0), Vector3.yAxis, 2, 13, 0.3)
+			Fx.crater(root.Position + aim * 6, 5, 12)
+			Fx.shockRing(root.Position + aim * 6 - Vector3.new(0, 2.4, 0), Vector3.yAxis, 2, 13, 0.3)
 			if mine then
 				Fx.shake(0.6, 0.4)
 			end
@@ -1453,8 +1417,8 @@ local function impactAt(model: Model, rig: Rig, strike: Strike)
 			end)
 		end
 		at(hitAt - 0.03, function(root, aim)
-			Fx.wake(root.Position, aim) -- the road splits ahead of the rams
-			Fx.shockRing(root.Position + aim * 9, aim, 2, 9, 0.22)
+			Fx.wake(root.Position, aim) -- the road splits ahead of the fists
+			Fx.shockRing(root.Position + aim * 6, aim, 2, 9, 0.22)
 			if mine then
 				Fx.shake(0.5, 0.35)
 			end
@@ -1481,21 +1445,21 @@ function Bellwether.strike(model: Model, moveId: string)
 	end
 end
 
---- The strike was parried: each striking tail catches on the guard, then goes back to rest.
+--- The strike was parried. The body reels (Poses); a biting tail catches on the guard, then goes
+--- back to rest.
 function Bellwether.deflect(model: Model)
 	local rig = rigs[model]
-	if not rig or rig.block then
+	if not rig or rig.blocking then
 		return
 	end
 	rig.strike = nil
-	for _, tail in rig.tails do
-		if tail.strike then
-			tail.strike = nil
-			tail.deflectAt = os.clock()
-			for i = 1, tail.nodes - 1 do
-				tail.fromDirs[i] = tail.dirs[i]
-				tail.fromLens[i] = tail.lens[i]
-			end
+	local tail = rig.tail
+	if tail.strike then
+		tail.strike = nil
+		tail.deflectAt = os.clock()
+		for i = 1, tail.nodes - 1 do
+			tail.fromDirs[i] = tail.dirs[i]
+			tail.fromLens[i] = tail.lens[i]
 		end
 	end
 end
@@ -1508,18 +1472,13 @@ function Bellwether.freeze(model: Model, duration: number)
 	end
 end
 
---- World position of the front of the head that strikes on this side.
+--- World position of the knuckles on this side, or of the tail's teeth.
 function Bellwether.tip(model: Model, side: Side): Vector3?
 	local rig = rigs[model]
 	if not rig or rig.swell <= 0 then
 		return nil
 	end
-	for _, tail in rig.tails do
-		if (tail.def.side or "Low") == side then
-			return tail.tipPos
-		end
-	end
-	return nil
+	return if side == "R" then rig.arms[1].tipPos elseif side == "L" then rig.arms[2].tipPos else rig.tail.tipPos
 end
 
 return Bellwether

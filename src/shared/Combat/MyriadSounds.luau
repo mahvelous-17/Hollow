@@ -98,7 +98,7 @@ local function join(lists: { { Layer } }): { Layer }
 	return all
 end
 
--- One ram hauled round by its arm (Bellwether).
+-- One gauntlet swung round (Bellwether).
 local function ramSwing(tail: string): { Layer }
 	return {
 		{ clip = "creak", vol = 0.22, pitch = { 1.05, 1.15 }, from = 0, skip = 0.25, stop = 0.3, tail = tail },
@@ -161,13 +161,14 @@ M.Moves = {
 		{ clip = "gut", vol = 0.25, pitch = { 0.8, 0.9 }, peakAt = 0.13 },
 		{ clip = "strain", vol = 0.13, pitch = { 0.75, 0.8 }, from = 0.15, skip = 0.2, stop = 0.9, detail = true },
 	},
-	-- Bellwether: weight first. Bone groans as a ram is hauled back, then a deep push of air
+	-- Bellwether: weight first. Bone groans as a fist is hauled back, then a deep push of air
 	Toll = ramSwing("R"),
 	Peal = ramSwing("L"),
 	Maw = {
-		{ clip = "slime", vol = 0.22, pitch = { 0.8, 0.9 }, from = 0.02, stop = 0.3, tail = "Low", detail = true }, -- the jaw opens
-		{ clip = "whip", vol = 0.26, pitch = { 0.8, 0.88 }, peakAt = 0.3, tail = "Low" },
-		{ clip = "clack", vol = 0.4, pitch = { 0.78, 0.86 }, peakAt = 0.35, tail = "Low" }, -- and shuts
+		{ clip = "creak", vol = 0.22, pitch = { 0.95, 1.05 }, from = 0, skip = 0.25, stop = 0.28 }, -- the arms open
+		{ clip = "push", vol = 0.4, pitch = { 0.78, 0.86 }, peakAt = 0.32 },
+		{ clip = "skull", vol = 0.34, pitch = { 0.6, 0.68 }, peakAt = 0.35 }, -- and the fists ring together
+		{ clip = "clack", vol = 0.36, pitch = { 0.7, 0.78 }, peakAt = 0.35 },
 	},
 	Knell = {
 		{ clip = "strain", vol = 0.26, pitch = { 0.8, 0.88 }, from = 0, skip = 0.3, stop = 0.56 },
@@ -175,7 +176,7 @@ M.Moves = {
 		{ clip = "sweep", vol = 0.45, pitch = { 0.72, 0.8 }, peakAt = 0.58 },
 		{ clip = "push", vol = 0.45, pitch = { 0.62, 0.7 }, peakAt = 0.59 },
 		{ clip = "rock", vol = 0.6, pitch = { 0.74, 0.82 }, peakAt = 0.63, stop = 1.4 },
-		{ clip = "skull", vol = 0.35, pitch = { 0.55, 0.62 }, peakAt = 0.63 }, -- the two rams ring together
+		{ clip = "skull", vol = 0.35, pitch = { 0.55, 0.62 }, peakAt = 0.63 }, -- the two fists ring together
 		{ clip = "debris", vol = 0.16, pitch = { 0.85, 0.95 }, from = 0.72, detail = true },
 	},
 	Stampede = {
@@ -287,7 +288,7 @@ local HEAVY: { Layer } = {
 
 local TENDRIL: Edge = { clip = "chop", vol = 0.34, pitch = { 0.92, 1.04 } } -- Marrow: meat on meat
 local PLATE: Edge = { clip = "clack", vol = 0.26, pitch = { 0.85, 1 } } -- Myriad: bone armour
-local HORN: Edge = { clip = "skull", vol = 0.3, pitch = { 0.66, 0.76 } } -- Bellwether: a horned ram
+local HORN: Edge = { clip = "skull", vol = 0.3, pitch = { 0.66, 0.76 } } -- Bellwether: a fist of horn
 local ARC: Edge = { clip = "zap", vol = 0.3, pitch = { 0.95, 1.12 } } -- Stormline: current through the cut
 local WING: Edge = { clip = "stab", vol = 0.36, pitch = { 1, 1.12 } } -- Lantern Moth: a slice
 
@@ -320,7 +321,7 @@ M.Hits = {
 	-- Bellwether
 	Toll = light(1.12, HORN),
 	Peal = light(1.18, HORN),
-	Maw = pierce(HORN),
+	Maw = light(1.24, HORN),
 	Knell = HEAVY,
 	Upheave = light(1.2, HORN),
 	Felling = HEAVY,

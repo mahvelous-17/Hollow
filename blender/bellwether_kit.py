@@ -1,15 +1,16 @@
 # Builds the Bellwether (Hollow's Chimera-type kagune) mesh kit and bakes its maps.
 #
-#   python blender/bellwether_kit.py <out dir> [--only=BellRam,BellPlate] [--draft] [--nobake]
+#   python blender/bellwether_kit.py <out dir> [--only=BellGauntR,BellPlate] [--draft] [--nobake]
 #   (python with the bpy wheel and scikit-image; or blender -b -P ... -- <out dir>)
 #
-# Two kinds of limb in one body: a pair of heavy horn arms that end in ram-horned
-# battering heads, and one long serpent with a biting head. Original design for Hollow.
+# A pair of huge ram-horned gauntlets worn on the user's own arms, each joined to the back
+# by a thin stem of muscle, and one long serpent for a tail. Original design for Hollow.
 #
-#   BellRam    battering head: knuckled bone boss with a coiled horn on each side
-#   BellPlate  ringed keratin sleeve of the arms (muscle shows underneath)
-#   BellSpur   goat-horn spur on the plates
-#   BellFlesh  one link of arm muscle, repeats along its length
+#   BellGauntR the right gauntlet: a bone fist, stepped plates, a coiled horn on each side
+#              and an elbow spike. BellGauntL is its mirror image and uses the same maps
+#   BellPlate  ringed keratin sleeve, on the stems
+#   BellSpur   goat-horn spur (not used in the game now)
+#   BellFlesh  one link of stem muscle, repeats along its length
 #   BellScale  one link of the serpent's body, repeats along its length
 #   BellCrest  dorsal thorn of the serpent
 #   BellHead   serpent skull: horns, eyes, fangs      BellJaw  its lower jaw and tongue
@@ -20,6 +21,7 @@
 # decimated into the game mesh, and bellwether_surface.py bakes one onto the other.
 import bpy, bmesh, math, os, sys
 import numpy as np
+from mathutils import Matrix
 from scipy.spatial import cKDTree
 from skimage.measure import marching_cubes
 
@@ -95,44 +97,134 @@ class Tube:
         return d - self.rad(u)
 
 
-# ---- battering head
+# ---- gauntlet (the right one; the left is its mirror image, made at the end of build)
+# The user's own fist and forearm sit inside it. Origin: the wrist. The back of the hand is +Z,
+# the thumb is at -X, the fist points along +Y and the open cuff swallows the elbow.
 def _coil():
     t = np.linspace(0, 1, 400)
-    a = math.radians(62) + t * math.tau * 1.27            # from the brow over the back, down and forward
-    R = 0.88 - 0.48 * t ** 0.9
-    c = np.stack([0.62 + 0.98 * t ** 0.85 + 0.10 * np.sin(math.pi * t), 0.36 + R * np.cos(a), 0.02 + R * np.sin(a)], 1)
-    # rooted deep inside the bone, so the horn grows out of the brow
+    a = math.radians(48) + t * math.tau * 1.30             # from the back of the hand over the wrist and round
+    R = 0.70 - 0.42 * t ** 0.9
+    c = np.stack([0.70 + 0.52 * t ** 0.85 + 0.07 * np.sin(math.pi * t), -0.10 + R * np.cos(a), -0.02 + R * np.sin(a)], 1)
+    # rooted deep inside the bone, so the horn grows out of the hand
     s = np.linspace(0, 1, 60, endpoint=False)[:, None]
-    p0, p1, p2 = np.array((0.22, 1.02, 0.20)), np.array((0.46, 1.02, 0.56)), c[0]
+    p0, p1, p2 = np.array((0.26, 0.62, 0.16)), np.array((0.50, 0.56, 0.36)), c[0]
     return np.vstack([(1 - s) ** 2 * p0 + 2 * s * (1 - s) * p1 + s * s * p2, c])
 
 
+COIL_RINGS = 19
+
+
 def coil_r(u):
-    rings = u * 21 + 0.0
-    f = rings - np.floor(rings)
+    f = (u * COIL_RINGS) % 1
     ridge = np.minimum(f / 0.72, (1 - f) / 0.28)           # each ring rises slowly and drops off
-    return (0.385 * (1 - u) ** 0.70 + 0.022) * (0.80 + 0.20 * surface.sstep(0.0, 0.16, u)) * (1 + 0.115 * ridge * (1 - surface.sstep(0.72, 0.95, u)))
+    return (0.315 * (1 - u) ** 0.70 + 0.016) * (0.80 + 0.20 * surface.sstep(0.0, 0.16, u)) * (1 + 0.12 * ridge * (1 - surface.sstep(0.72, 0.95, u)))
 
 
 COIL = Tube(_coil(), coil_r, 900)
 
 
-def boss(p):
-    q = both(p)
-    d = ell(p, (0, 0.72, 0.02), (0.66, 0.92, 0.64))
-    d = smin(d, ell(q, (0.36, 1.50, 0.06), (0.33, 0.50, 0.54)), 0.10)     # two outer knuckles
-    d = smin(d, ell(p, (0, 1.64, 0.12), (0.27, 0.50, 0.62)), 0.07)        # and the high middle one
-    d = smin(d, ell(q, (0.27, 1.30, -0.42), (0.26, 0.40, 0.26)), 0.08)    # heel of the fist
-    # collar that sits over the last plate
-    r = np.hypot(p[:, 0], p[:, 2] * 1.08)
-    lip = 0.59 + 0.06 * np.cos(np.arctan2(p[:, 2], p[:, 0]) * 5) ** 2 * surface.sstep(0.2, -0.35, p[:, 1])
-    cone = smax(np.abs(r - lip) - 0.075, np.abs(p[:, 1] + 0.05) - 0.36, 0.06)
-    return smin(d, cone, 0.12)
+class Block:
+    """A bone with rounded edges laid along a-b, its outside towards `out`; `swell` thickens its front end."""
+
+    def __init__(self, a, b, out, wide, thick, soft=0.09, swell=0.0):
+        a, b = np.array(a, float), np.array(b, float)
+        self.c, L = (a + b) / 2, np.linalg.norm(b - a)
+        y = (b - a) / L
+        z = np.array(out, float); z -= y * z.dot(y); z /= np.linalg.norm(z)
+        self.m, self.h = np.stack([np.cross(y, z), y, z]), np.array((wide, L / 2, thick))
+        self.soft, self.swell = soft, swell
+
+    def __call__(self, p):
+        q = (p - self.c) @ self.m.T
+        t = np.clip(q[:, 1] / self.h[1], -1, 1)
+        q[:, 2] += 0.35 * q[:, 0] ** 2 / self.h[0]                          # humped across
+        q[:, [0, 2]] /= (1 + self.swell * t)[:, None]
+        q = np.abs(q) - self.h + self.soft
+        return (np.linalg.norm(np.maximum(q, 0), axis=1) + np.minimum(q.max(1), 0) - self.soft) * 0.9
 
 
-def sdf_ram(p):
-    q = both(p)
-    return smin(boss(p), COIL(q), 0.055)
+# the fist: three bones a finger (over the back, the striking face, tucked into the palm), then the thumb
+FINGERS = []
+for x, long, w in ((-0.63, 0.00, 0.205), (-0.205, 0.09, 0.220), (0.225, 0.05, 0.215), (0.625, -0.07, 0.190)):
+    FINGERS.append([
+        Block((x * 0.90, 0.52, 0.36), (x, 1.26 + long, 0.40), (0, 0, 1), w, 0.17, 0.09, 0.10),
+        Block((x, 1.30 + long, 0.36), (x, 1.24 + long, -0.44), (0, 1, 0), w * 1.02, 0.19, 0.10, -0.06),
+        Block((x, 1.18 + long, -0.50), (x * 0.96, 0.58, -0.56), (0, 0, -1), w * 0.94, 0.16, 0.09, -0.08)])
+THUMB = [Block((-0.66, 0.10, -0.10), (-0.98, 0.62, -0.38), (-1, 0.3, -0.3), 0.23, 0.20, 0.12, 0.10),
+         Block((-0.98, 0.60, -0.42), (-0.60, 0.98, -0.80), (-0.7, 0.5, -0.8), 0.22, 0.17, 0.11, 0.06),
+         Block((-0.64, 0.95, -0.80), (-0.12, 1.00, -0.84), (0, 0.2, -1), 0.20, 0.14, 0.10, -0.10)]
+KNUCKLES = [((f[0].c[0] * 1.02, f[1].c[1] + 0.02, 0.44), f[0].h[0]) for f in FINGERS]
+
+
+ELBOW = Tube([(0, -0.62, 0.50), (0, -1.02, 0.72), (0, -1.42, 0.80), (0, -1.86, 0.70), (0, -2.12, 0.50)],
+             lambda u: (0.27 * (1 - u) ** 0.8 + 0.010) * (1 + 0.09 * np.abs(np.sin(u * 28)) * (1 - u)))
+# three plates of horn lap up the forearm: front edge, back edge, size, flare at the back
+PLATES = [(0.16, -0.42, 1.00, 0.26), (-0.28, -0.84, 1.10, 0.32), (-0.70, -1.34, 1.24, 0.36)]
+
+
+def arm_shape(p):
+    """angle round the forearm (0 = its outside) and distance from its axis, 1 = the bare muscle"""
+    ang = np.arctan2(p[:, 0], p[:, 2])
+    return ang, (np.abs(p[:, 0] / 0.52) ** 2.4 + np.abs(p[:, 2] / 0.50) ** 2.4) ** (1 / 2.4)
+
+
+def plate_dist(p, k):
+    """distance to forearm plate k, and how far back along it (0 front .. 1 back edge)"""
+    front, back, size, flare = PLATES[k]
+    ang, r = arm_shape(p)
+    lat = np.abs(ang) / math.pi
+    v = (front - p[:, 1]) / (front - back)
+    vc = np.clip(v, 0, 1.2)
+    keel = 0.10 * np.exp(-(ang / 0.20) ** 2) * vc + 0.045 * np.exp(-((np.abs(ang) - 1.05) / 0.16) ** 2) * vc
+    mid = size + 0.10 + flare * vc ** 1.7 + 0.05 * np.sin(math.pi * np.clip(vc, 0, 1))
+    lip = 0.035 * np.exp(-((v - 0.93) / 0.10) ** 2)             # the free edge is thick and rolled
+    d = np.abs((r - mid) * 0.50 - keel) - 0.060 - lip
+    tooth = 0.17 * np.exp(-(ang / 0.26) ** 2) + 0.09 * np.exp(-((np.abs(ang) - 1.05) / 0.20) ** 2) + 0.05 * np.exp(-((np.abs(ang) - 1.9) / 0.16) ** 2)
+    cut = np.maximum(p[:, 1] - front, (back - tooth + 0.022 * np.sin(ang * 11 + k * 2)) - p[:, 1])
+    under = (lat - 0.80 + 0.02 * np.sin(p[:, 1] * 13 + k)) * 1.5      # open on the inside of the arm
+    return smax(smax(d, cut, 0.05), under, 0.05), v
+
+
+def forearm(p):
+    _, r = arm_shape(p)
+    d = (r - 0.98 - 0.05 * np.sin(np.clip(-p[:, 1], 0, 1.2) * 2.6)) * 0.50
+    d = smax(d, np.maximum(p[:, 1] - 0.25, -1.24 - p[:, 1]), 0.10)
+    return smax(d, -np.maximum((r - 0.80) * 0.50, p[:, 1] + 0.86), 0.04)     # hollow, for the elbow
+
+
+def knuckles(p):
+    """Battered domes over the finger roots: what the fist hits with."""
+    d = np.full(len(p), 9.0)
+    for c, w in KNUCKLES:
+        one = smin(ell(p, c, (w * 0.98, 0.27, 0.23)), ell(p, (c[0], c[1] + 0.16, c[2] - 0.02), (w * 0.55, 0.20, 0.13)), 0.06)
+        d = np.minimum(d, one)
+    return d
+
+
+def hand(p):
+    d = ell(p, (0, 0.42, -0.06), (0.84, 0.80, 0.55))
+    for bones in FINGERS:
+        one = bones[0](p)
+        for b in bones[1:]:
+            one = smin(one, b(p), 0.035)
+        d = smin(d, one, 0.022)
+    d = smin(d, knuckles(p), 0.05)
+    d = smin(d, SHIELD(p), 0.03)
+    one = THUMB[0](p)
+    for b in THUMB[1:]:
+        one = smin(one, b(p), 0.04)
+    return smin(d, one, 0.03)
+
+
+SHIELD = Block((0, 0.02, 0.44), (0, 0.84, 0.56), (0, 0, 1), 0.62, 0.13, 0.08, 0.14)      # on the back of the hand
+
+
+def sdf_gaunt(p):
+    d = smin(hand(p), forearm(p), 0.10)
+    for k in range(3):
+        d = smin(d, plate_dist(p, k)[0], 0.02)
+    d = smin(d, ELBOW(p), 0.06)
+    return smin(d, COIL(both(p)), 0.045)
 
 
 # ---- arm plate: a sleeve open underneath, width 1, length 1
@@ -480,7 +572,7 @@ def flesh_section(a):
 
 
 SDF = {  # field, box, game triangles, texture size, sculpt voxel
-    "BellRam": (sdf_ram, ((-2.3, -0.75, -1.35), (2.3, 2.25, 1.5)), 14000, 2048, 0.0125),
+    "BellGauntR": (sdf_gaunt, ((-1.6, -2.35, -1.3), (1.6, 2.2, 1.4)), 15000, 2048, 0.0105),
     "BellPlate": (sdf_plate, ((-0.78, -0.85, -0.62), (0.78, 0.65, 0.78)), 3000, 1024, 0.0065),
     "BellSpur": (sdf_spur, ((-0.5, -1.35, -0.4), (1.25, 0.5, 0.4)), 1100, 512, 0.0070),
     "BellCrest": (sdf_crest, ((-0.35, -1.0, -0.3), (0.95, 0.5, 0.3)), 600, 512, 0.0060),
@@ -523,6 +615,11 @@ def build(K, SDF, RINGS):
         low.data.materials.append(bpy.data.materials.new(name + "Mat"))
         activate(low)
         bpy.ops.export_scene.gltf(filepath=os.path.join(OUT, name + ".glb"), export_format="GLB", use_selection=True, export_apply=True, export_yup=True)
+        if name == "BellGauntR":                            # the left hand: mirrored, on the same maps
+            low.name = low.data.name = "BellGauntL"
+            low.data.transform(Matrix.Scale(-1, 4, (1, 0, 0)))
+            low.data.flip_normals()
+            bpy.ops.export_scene.gltf(filepath=os.path.join(OUT, "BellGauntL.glb"), export_format="GLB", use_selection=True, export_apply=True, export_yup=True)
         low.hide_render = True
 
 

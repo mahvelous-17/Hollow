@@ -117,6 +117,11 @@ local function formOf(model: Model): string
 	end
 	return if form == "Myriad" or form == "Lantern" or form == "Bellwether" or form == "Stormline" then form else "Marrow"
 end
+
+--- How this character holds a block.
+local function blockPose(model: Model): string
+	return if formOf(model) == "Bellwether" then "Bulwark" else "Block"
+end
 local function isMyriad(model: Model): boolean
 	return formOf(model) == "Myriad"
 end
@@ -373,7 +378,7 @@ local function onParried(attacker: Model, victim: Model, move: MarrowLash.Move, 
 	Poses.freeze(attacker, 0.06)
 	task.delay(0.55, function()
 		if blockShown[victim] and Poses.playing(victim) == nil then
-			Poses.play(victim, "Block") -- F is still down
+			Poses.play(victim, blockPose(victim)) -- F is still down
 		end
 	end)
 	if attacker == player.Character then
@@ -682,13 +687,14 @@ local function showBlock(model: Model, on: boolean)
 	blockShown[model] = if on then true else nil
 	if on then
 		kagune(model).block(model, true)
-		Poses.play(model, "Block")
+		Poses.play(model, blockPose(model))
 	else
 		-- all of them: the form may have changed since it closed
 		for _, renderer in RENDERERS do
 			renderer.block(model, false)
 		end
-		if Poses.playing(model) == "Block" then
+		local pose = Poses.playing(model)
+		if pose == "Block" or pose == "Bulwark" then
 			Poses.play(model, "Unblock")
 		end
 	end

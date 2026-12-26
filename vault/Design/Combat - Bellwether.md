@@ -1,16 +1,36 @@
 # Combat: Bellwether
 
-The tank. Two ram-headed bone arms and one horned serpent. Aaron asked (Dec 26) for slower attacks, mostly the M1s, that do more damage and feel like a tank, but stay balanced. Whether Bellwether goes in the official game is still open.
+The tank. A huge horned gauntlet on each of the user's own arms, and one horned serpent for a tail.
 
-Numbers are in `Combat/BellwetherMoves`, body poses in `Combat/Poses`, sounds in `Combat/MyriadSounds`.
+- Aaron asked (Dec 26) for slower attacks, mostly the M1s, that do more damage and feel like a tank, but stay balanced.
+- Later that day he asked for the two fist tentacles to become gauntlets the user wears, each with a small stem to the back, and for the snake to be just a tail.
+- Whether Bellwether goes in the official game is still open.
 
-![[bellwether_tank_windup.jpg]]
-*Knell: both rams at the top of the wind-up.*
+Numbers are in `Combat/BellwetherMoves`, body poses in `Combat/Poses`, sounds in `Combat/MyriadSounds`. The models come from `blender/bellwether_kit.py`.
 
-![[bellwether_tank_swing.jpg]]
-*Peal, just after the hit.*
+![[bellwether_gauntlets.jpg]]
+*Front, back, a hook just after it lands, and walking at night.*
 
-## What changed
+## The gauntlets and the tail
+
+- **Gauntlets:** a bone fist, stepped plates, a coiled ram horn on each side and an elbow spike, with green muscle glowing between the plates. They are fixed to the lower arms, so a punch is a body pose and the user really throws it.
+- **Stems:** one thin strand of muscle with three bone rings from each cuff to the upper back.
+- **Stance:** while the kagune is out, the arms stay bent under the weight.
+- **Tail:** trails behind in an S and swings against each punch. It only attacks in Devour.
+
+| Move | What the body does |
+|---|---|
+| Toll, Peal | a right hook, a left hook |
+| Maw | both fists clap shut on the target and drag it closer (was a serpent bite) |
+| Knell | both fists go up and come down together |
+| Upheave, Felling | both fists swing up, then hammer down |
+| Stampede (E) | charges behind both fists |
+| Devour (R) | the tail strikes 21 studs out and drags its catch back to the fists |
+| Block | both gauntlets close in front of the face |
+
+The ground M1s now reach about 13.4 studs with their step, against 14.4 with the tentacles. Damage, timing and stun did not change.
+
+## Speed and damage
 
 | Move | Lands after | Damage | Was |
 |---|---|---|---|
@@ -45,5 +65,6 @@ Worked out from the move data with the PvP rules (80% damage, 8% less per attack
 
 ## Checked and not checked
 
-- Checked in Studio with one player against an NPC: the M1 string (hits 0.57, 0.57 and 0.87 s apart, each inside the stun before it), the air combo, Stampede from 20 studs, Devour from 18, and four M1s into a block, which broke the guard on the fourth.
+- Checked in Studio with the gauntlets, one player against a standing NPC: the M1 string (12, 12, 10 and 20 damage; hits 0.57, 0.56 and 0.87 s apart), the air combo, Devour from 19 studs, Stampede, drawing, putting away, the block pose, walking, day and night, 60 fps on Aaron's Mac.
+- Checked before the redesign and not again: four M1s into a block break the guard on the fourth.
 - Not checked: two real players, real network lag, phones, being parried, the sparring partner.
