@@ -1,6 +1,7 @@
 --!strict
 --[[
-	Plays the layered Myriad sounds (data and timing: shared Combat/MyriadSounds).
+	Plays the layered Myriad sounds, and the hits of every kagune (data and timing:
+	shared Combat/MyriadSounds).
 	Client only and cosmetic. Each layer gets its own random take and pitch, so the
 	same move never sounds quite the same twice.
 ]]
@@ -23,7 +24,11 @@ local CLEAR = 35 -- beyond this, sounds lose their treble as well as their volum
 local MAX_VOLUME = 6
 local FADE_OUT = 0.12
 
-local group: SoundGroup
+local TOGETHER = 0.05 -- hits this close in time are one blow striking several bodies
+
+local group: SoundGroup -- arms moving
+local hits: SoundGroup -- arms landing
+local lastHit = -math.huge
 local lastTake: { [string]: number } = {}
 local latest: { [BasePart]: number } = setmetatable({}, { __mode = "k" }) :: any -- when its last move began
 local out: { [Model]: boolean } = {}
@@ -57,14 +62,14 @@ local function pick(name: string): Sounds.Take?
 	return takes[i]
 end
 
-local function playLayer(layer: Sounds.Layer, at: Vector3 | BasePart, distance: number, still: (() -> boolean)?)
+local function playLayer(layer: Sounds.Layer, at: Vector3 | BasePart, distance: number, still: (() -> boolean)?, bus: SoundGroup?, gain: number?)
 	local clip = pick(layer.clip)
 	if not clip then
 		return
 	end
 	local speed = layer.pitch[1] + math.random() * (layer.pitch[2] - layer.pitch[1])
 	local wait, offset = Sounds.schedule(layer, clip, speed)
-	local target = math.min(layer.vol / clip.amp, MAX_VOLUME)
+	local target = math.min(layer.vol * (gain or 1) / clip.amp, MAX_VOLUME)
 
 	local host = Instance.new("Attachment")
 	host.Name = "MyriadSound"
@@ -83,7 +88,7 @@ local function playLayer(layer: Sounds.Layer, at: Vector3 | BasePart, distance: 
 	s.RollOffMode = Enum.RollOffMode.InverseTapered
 	s.RollOffMinDistance = 14
 	s.RollOffMaxDistance = HEAR
-	s.SoundGroup = group
+	s.SoundGroup = bus or group
 	s.Volume = target
 	if distance > CLEAR then
 		local air = Instance.new("EqualizerSoundEffect")
@@ -117,7 +122,7 @@ local function playLayer(layer: Sounds.Layer, at: Vector3 | BasePart, distance: 
 	end)
 end
 
-local function play(cue: { Sounds.Layer }?, at: Vector3 | BasePart, still: (() -> boolean)?)
+local function play(cue: { Sounds.Layer }?, at: Vector3 | BasePart, still: (() -> boolean)?, bus: SoundGroup?, gain: number?)
 	local cam = Workspace.CurrentCamera
 	if not cue or not cam then
 		return
@@ -129,7 +134,7 @@ local function play(cue: { Sounds.Layer }?, at: Vector3 | BasePart, still: (() -
 	end
 	for _, layer in cue do
 		if not layer.detail or distance < HEAR_DETAIL then
-			playLayer(layer, at, distance, still)
+			playLayer(layer, at, distance, still, bus, gain)
 		end
 	end
 end
@@ -153,21 +158,25 @@ function MyriadAudio.move(moveId: string, root: BasePart?, settleAt: number, sti
 	return cue ~= nil
 end
 
---- A hit landing on a body. False for a move with no Myriad sounds.
+--- A hit landing on a body, from any kagune. False for a move with no sounds here.
 function MyriadAudio.hit(moveId: string, pos: Vector3): boolean
 	local cue = Sounds.Hits[moveId]
-	play(cue, pos)
+	-- a second and third body struck by the same blow add to it, not double it
+	local now = os.clock()
+	local gain = if now - lastHit < TOGETHER then 0.45 else 1
+	lastHit = now
+	play(cue, pos, nil, hits, gain)
 	return cue ~= nil
 end
 
 --- The hit was the last one that body could take.
 function MyriadAudio.kill(pos: Vector3)
-	play(Sounds.Kill, pos)
+	play(Sounds.Kill, pos, nil, hits)
 end
 
 --- A hit stopped by Carapace.
 function MyriadAudio.guarded(pos: Vector3)
-	play(Sounds.Hits.Guarded, pos)
+	play(Sounds.Hits.Guarded, pos, nil, hits)
 end
 
 --- Burrow: the tails running under the road.
@@ -245,6 +254,38 @@ function MyriadAudio.init(tip: Tip)
 	glue.Priority = 0
 	glue.Parent = group
 	group.Parent = parent
+
+	-- Hits have their own bus: more low end, a wetter echo, and a compressor slow enough
+	-- to let the first crack of the blow through before it holds the rest together.
+	hits = Instance.new("SoundGroup")
+	hits.Name = "KaguneHits"
+	hits.Volume = 0.85
+	local body = Instance.new("EqualizerSoundEffect")
+	body.LowGain = 4
+	body.MidGain = 0
+	body.HighGain = 1
+	body.Priority = 2
+	body.Parent = hits
+	local room = echo:Clone()
+	room.DecayTime = 0.7
+	room.WetLevel = -13
+	room.Parent = hits
+	local punch = glue:Clone()
+	punch.Threshold = -10
+	punch.Attack = 0.02
+	punch.Release = 0.16
+	punch.Parent = hits
+	hits.Parent = parent
+	-- and everything else dips for a moment under a hit, so it stands clear
+	local duck = Instance.new("CompressorSoundEffect")
+	duck.SideChain = hits
+	duck.Threshold = -26
+	duck.Ratio = 4
+	duck.Attack = 0.005
+	duck.Release = 0.14
+	duck.GainMakeup = 0
+	duck.Priority = -1
+	duck.Parent = group
 
 	task.spawn(function()
 		local list: { Instance } = {}
