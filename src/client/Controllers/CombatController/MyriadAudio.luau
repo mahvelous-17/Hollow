@@ -187,7 +187,7 @@ end
 
 --- The hit that broke a block open.
 function MyriadAudio.broken(pos: Vector3)
-	play(Sounds.Hits.Broken, pos)
+	play(Sounds.Hits.Broken, pos, nil, hits)
 end
 
 --- Burrow: the tails running under the road.

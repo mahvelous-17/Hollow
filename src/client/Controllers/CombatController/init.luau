@@ -220,8 +220,6 @@ local USE_MARROW_SOUND_MIX = true
 local function mixedMarrow(moveId: string, attacker: Model): boolean
 	return USE_MARROW_SOUND_MIX and (moveId == "Lash4" or moveId == "Skewer") and isMarrow(attacker)
 end
--- The server sends one Hit per victim. Keep one contact sound per cast.
-local heardMarrow: { [Model]: string } = setmetatable({}, { __mode = "k" }) :: any
 
 local USE_SKEWER_VFX = true
 local USE_SEVERANCE = true -- false restores the original MarrowFourth rupture
@@ -319,11 +317,8 @@ local function impactAt(attacker: Model, victim: Model, move: MarrowLash.Move, a
 	local crimson = skewerVfx or (move.id == "Lash4" and isMarrow(attacker))
 	if not crimson then Fx.impact(pos, aim, move.heavy) end
 	if not MyriadAudio.hit(move.id, pos) then
-		-- Mixed Marrow impacts wait for the confirmed Hit below.
-		if not mixedMarrow(move.id, attacker) then
-			Fx.sound(move.sound.hit, pos)
-			Fx.sound("hitWet", pos, if move.heavy then 1.3 else 1)
-		end
+		Fx.sound(move.sound.hit, pos)
+		Fx.sound("hitWet", pos, if move.heavy then 1.3 else 1)
 	end
 	victimReact(victim, move, crimson)
 	Poses.freeze(attacker, move.hitstop)
@@ -554,7 +549,6 @@ local function playMove(attacker: Model, moveId: string, aim: Vector3, predicted
 	local marrow = form == "Marrow"
 	local crimson = moveId == "Lash4" and marrow
 	local mixThisCast = mixedMarrow(moveId, attacker)
-	if mixThisCast then heardMarrow[attacker] = nil end
 	local skewerVfx = USE_SKEWER_VFX and moveId == "Skewer" and marrow
 	if skewerVfx then
 		task.defer(function() require(script.SkewerVFX).cast(attacker, move.hitAt) end)
@@ -965,11 +959,6 @@ local function onHit(attacker: Model, victim: Model, moveId: string, damage: num
 	local aim = if aimRoot then flat(pos - aimRoot.Position) else Vector3.new(0, 0, -1)
 	if killed and attacker and isMyriad(attacker) then
 		MyriadAudio.kill(pos)
-	end
-	if attacker and not guarded and block == nil and damage > 0 and mixedMarrow(moveId, attacker)
-		and heardMarrow[attacker] ~= moveId then
-		heardMarrow[attacker] = moveId
-		task.defer(function() require(script.MarrowSoundMix).contact(moveId, pos) end)
 	end
 	if moveId == "Lash4" and attacker and isMarrow(attacker) then
 		task.defer(marrowFourth, "contact", pos, aim, attacker)
