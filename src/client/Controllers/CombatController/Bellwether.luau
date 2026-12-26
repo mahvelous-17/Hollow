@@ -1440,7 +1440,7 @@ local function impactAt(model: Model, rig: Rig, strike: Strike)
 			end
 		end)
 	elseif id == "Stampede" then
-		at(0.18, function(root, aim)
+		at(hitAt - 0.34, function(root, aim)
 			Fx.slam(root.Position - aim * 1.5 - Vector3.new(0, 2.5, 0), true) -- it pushes off
 			if mine then
 				Fx.speedLines(0.4)
@@ -1448,7 +1448,7 @@ local function impactAt(model: Model, rig: Rig, strike: Strike)
 			end
 		end)
 		for k = 0, 2 do
-			at(0.24 + 0.08 * k, function(root, aim)
+			at(hitAt - 0.28 + 0.08 * k, function(root, aim)
 				Fx.airRing(root.Position + aim * 5 + Vector3.new(0, 0.6, 0), aim, 2.5, 6, -8, 0.22)
 			end)
 		end
