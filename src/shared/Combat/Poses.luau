@@ -880,7 +880,8 @@ local devour: { Key } = {
 }
 
 -- Stormline: the blades are on the limbs, so these poses are the attacks.
--- Jolt: a straight right with the whole hip behind it
+-- Jolt: a straight right with the whole hip behind it. The elbow goes past straight here, to
+-- take out the bend the stance already has
 local jolt: { Key } = {
 	{ t = 0, joints = {} },
 	{ t = 0.055, joints = {
@@ -890,12 +891,12 @@ local jolt: { Key } = {
 	} },
 	{ t = 0.14, ease = "back", joints = {
 		Root = { -8, 20, 0, 0, -0.6, -0.6 }, Waist = { -10, 40, 0 }, Neck = { 10, -56, 0 },
-		RightShoulder = { 96, 0, 2 }, RightElbow = { 2, 0, 0 }, LeftShoulder = { 14, 0, -34 }, LeftElbow = { 118, 0, 0 },
+		RightShoulder = { 100, 0, 46 }, RightElbow = { -34, 0, 0 }, LeftShoulder = { 14, 0, -34 }, LeftElbow = { 118, 0, 0 },
 		RightHip = { -30, 0, 0 }, RightKnee = { -22, 0, 0 }, LeftHip = { 58, 0, 0 }, LeftKnee = { -64, 0, 0 },
 	} },
 	{ t = 0.23, ease = "sine", joints = {
 		Root = { -6, 16, 0, 0, -0.5, -0.45 }, Waist = { -8, 32, 0 }, Neck = { 8, -44, 0 },
-		RightShoulder = { 88, 0, 6 }, RightElbow = { 14, 0, 0 }, LeftShoulder = { 30, 0, -26 }, LeftElbow = { 112, 0, 0 },
+		RightShoulder = { 84, 0, 38 }, RightElbow = { -24, 0, 0 }, LeftShoulder = { 30, 0, -26 }, LeftElbow = { 112, 0, 0 },
 		RightHip = { -24, 0, 0 }, RightKnee = { -24, 0, 0 }, LeftHip = { 50, 0, 0 }, LeftKnee = { -58, 0, 0 },
 	} },
 	{ t = 0.4, joints = {} },

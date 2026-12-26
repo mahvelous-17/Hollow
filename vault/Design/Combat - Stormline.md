@@ -7,6 +7,10 @@ Numbers are in `Combat/StormlineMoves`, body poses in `Combat/Poses`, sounds in 
 ![[stormline_model.jpg]]
 *The seven pieces on a stand-in body, in Blender.*
 
+![[stormline_front.jpg]]
+![[stormline_back.jpg]]
+*In the game, on a square avatar.*
+
 ## Moves
 
 | Move | Input | Lands after | Damage |

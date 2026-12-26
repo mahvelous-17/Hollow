@@ -10,7 +10,7 @@ type Sprite = { image: string, at: Vector2, size: Vector2 }
 
 local ICONS = "rbxassetid://79547805689170" -- 1024 x 512
 local ICONS2 = "rbxassetid://128172113601480" -- 1024 x 256: Bellwether (tools/ui_art/bellwether_icons.py)
-local ICONS3 = "rbxassetid://0" -- 1024 x 256: Stormline (tools/ui_art/stormline_icons.py)
+local ICONS3 = "rbxassetid://77924596623253" -- 1024 x 256: Stormline (tools/ui_art/stormline_icons.py)
 local BRUSH = "rbxassetid://81467725236180" -- 1024 x 1024
 local RING = "rbxassetid://100098908062612" -- 512 x 512
 local BACKDROP = "rbxassetid://117414690484989" -- 1024 x 744

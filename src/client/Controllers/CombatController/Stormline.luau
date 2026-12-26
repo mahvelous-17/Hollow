@@ -82,6 +82,12 @@ local KIT: { [string]: KitDef } = {
 	Sinew = { center = Vector3.new(-0.0250, 0.0250, 0), size = Vector3.one, glow = { 1.2, 3.5 } }, -- repeats end to end
 }
 
+-- The cuffs and greaves wrap a limb: they follow its length and its width separately, and stop
+-- short of the hand and the foot. The rest grows only half as fast as a limb gets thicker, or
+-- the square bodies would carry blades far bigger than the slim ones.
+local SHELL = { Cuff = true, Greave = true }
+local SHELL_WIDTH, SHELL_LENGTH = 0.92, 0.75
+
 -- Limb sizes the mounts below were placed on. Other bodies scale from these.
 local LIMB_SIZE: { [string]: Vector3 } = {
 	UpperTorso = Vector3.new(1.4, 1.68, 0.85),
@@ -139,6 +145,7 @@ type Piece = {
 	from: number,
 	blade: string?,
 	share: number,
+	shell: boolean, -- a cuff or a greave
 	hook: boolean, -- a sickle grows evenly; a fang mostly in length
 	size: Vector3, -- last scale written
 	edge: { Attachment }?,
@@ -332,6 +339,7 @@ local function buildPiece(mount: Mount, side: number, folder: Model): Piece
 		from = mount.from,
 		blade = if mount.blade then (if side > 0 then "R" else "L") .. mount.blade else nil,
 		share = mount.share or 1,
+		shell = SHELL[mount.kind] == true,
 		hook = mount.kind == "Sickle",
 		size = Vector3.zero,
 		edge = nil,
@@ -509,7 +517,7 @@ local function drawPieces(rig: Rig, clock: number, dt: number)
 		end
 		local open = snap((rig.grown - piece.from) / 0.25)
 		local s: Vector3
-		local size = piece.scale * limb.girth * math.max(open, 0.01)
+		local size = piece.scale * (1 + limb.girth) / 2 * math.max(open, 0.01)
 		local blade = piece.blade
 		local cutting = false
 		if blade then
@@ -518,6 +526,10 @@ local function drawPieces(rig: Rig, clock: number, dt: number)
 			local thick = if piece.hook then len else 0.72 + 0.28 * math.min(len, 1)
 			s = Vector3.new(thick, thick, len) * size
 			_, cutting = reachOf(rig, blade, piece.hook, clock)
+		elseif piece.shell then
+			local grown = piece.scale * math.max(open, 0.01)
+			local width = limb.girth * SHELL_WIDTH
+			s = Vector3.new(width, width, limb.stretch.Y * SHELL_LENGTH) * grown
 		else
 			s = Vector3.one * size
 		end
@@ -564,7 +576,7 @@ local function drawCords(rig: Rig)
 			local open = smooth((rig.grown - 0.12 - 0.3 * t) / 0.15)
 			local span = q - prev
 			local len = math.max(span.Magnitude, 0.01)
-			local w = CORD_WIDTH * upper.girth * math.max(open, 0.02)
+			local w = CORD_WIDTH * (1 + upper.girth) / 2 * math.max(open, 0.02)
 			local size = Vector3.new(w, w, len * 1.12)
 			if (link.size - size).Magnitude > 2e-3 then
 				link.size = size
