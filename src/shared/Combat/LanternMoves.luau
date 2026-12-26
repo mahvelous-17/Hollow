@@ -10,7 +10,7 @@
 	  Last Light  up on one downbeat, a moment hanging in the air with the wings spread,
 	              then down, and both wings clap shut on the target
 
-	E is still Marrow Lash's Skewer.
+	  E  Nightdive  low and fast to the target, up to 18 studs, and the wings scissor shut on it
 
 	Wing flight (M.Flight) is client-only. It moves whole wings, not tips: a key says where
 	the leading rib points and which way the rest of the fan lies from it, in body space for
@@ -90,12 +90,12 @@ M.Moves = {
 		id = "Scalestorm",
 		hitAt = 0.22,
 		hits = {
-			{ at = 0.36, damage = 3, stun = 0.5, knockback = 0, lift = 0 },
-			{ at = 0.5, damage = 4, stun = 0.75, knockback = 5, lift = 0 },
+			{ at = 0.36, damage = 4, stun = 0.5, knockback = 0, lift = 0 },
+			{ at = 0.5, damage = 5, stun = 0.75, knockback = 5, lift = 0 },
 		},
 		cancelAt = 0.6,
 		endAt = 0.78,
-		damage = 3,
+		damage = 4,
 		stun = 0.5,
 		knockback = 0,
 		lift = 0,
@@ -132,6 +132,30 @@ M.Moves = {
 		sound = { swing = "swingHeavy", swingAt = 0.38, hit = "slam" },
 	} :: Move,
 
+	-- E: no tendril to pull anyone in with, so the moth goes to them
+	Nightdive = {
+		id = "Nightdive",
+		hitAt = 0.4,
+		cancelAt = 0.56,
+		endAt = 0.78,
+		damage = 11,
+		stun = 1,
+		knockback = 4,
+		lift = 0,
+		heavy = false,
+		level = 2,
+		cooldown = 6,
+		hitbox = box(11, 8, 14, 0, 0, -7),
+		hitstop = 0.08,
+		shake = 0.35,
+		step = 9,
+		rush = { from = 0.05, to = 0.34, reach = 24 },
+		moveSpeed = 0.3,
+		tendrils = {},
+		smears = {},
+		sound = { swing = "swingHeavy", swingAt = 0.08, hit = "pierce" },
+	} :: Move,
+
 	-- the air combo (jump held): a beat that carries both up, then the wings throw the target down
 	Updraft = {
 		id = "Updraft",
@@ -161,7 +185,7 @@ M.Moves = {
 		hitAt = 0.24,
 		cancelAt = 0.5,
 		endAt = 0.68,
-		damage = 12,
+		damage = 14,
 		stun = 0.9,
 		knockback = 12,
 		lift = 0,
@@ -299,6 +323,27 @@ M.Flight = {
 		}),
 		backAt = 0.64,
 		beats = { { at = 0.47, kind = "clap" } },
+	},
+
+	Nightdive = {
+		fore = track({
+			{ 0.08, 0.70, 0.60, 0.75, 0.60, -0.60, 0.50, 1.05, 1.00, 0.00, 0.2 },
+			{ 0.17, 0.48, 0.18, 1.00, 0.40, -0.90, 0.20, 1.18, 0.75, 0.02, 0.7 }, -- swept back, flat out
+			{ 0.31, 1.00, 0.28, 0.15, 0.15, -0.75, 0.65, 1.28, 1.00, 0.00, 1 },
+			{ 0.40, 0.28, 0.12, -1.00, 0.85, -0.55, 0.00, 1.40, 1.00, 0.00, 1 }, -- both sides cut in
+			{ 0.47, -0.28, 0.02, -1.00, 0.85, -0.50, -0.30, 1.32, 1.00, 0.02, 0.7 },
+			{ 0.58, 0.40, 0.25, -0.75, 0.65, -0.70, -0.10, 1.12, 1.00, 0.03, 0.15 },
+		}),
+		hind = track({
+			{ 0.10, 0.80, 0.00, 0.70, 0.20, -0.95, 0.30, 1.00, 1.00, 0.00, 0 },
+			{ 0.19, 0.35, -0.12, 1.00, 0.10, -1.00, 0.10, 1.12, 0.75, 0.02, 0.4 },
+			{ 0.33, 0.98, -0.20, 0.20, 0.00, -0.85, 0.55, 1.15, 1.00, 0.00, 0.6 },
+			{ 0.42, 0.42, -0.32, -0.95, 0.60, -0.80, 0.20, 1.18, 1.00, 0.00, 0.6 },
+			{ 0.49, 0.08, -0.34, -1.00, 0.65, -0.80, 0.10, 1.12, 1.00, 0.02, 0.4 },
+			{ 0.59, 0.50, -0.25, -0.60, 0.40, -0.90, 0.10, 1.04, 1.00, 0.02, 0 },
+		}),
+		backAt = 0.56,
+		beats = { { at = 0.38, kind = "gust" } },
 	},
 
 	Updraft = {

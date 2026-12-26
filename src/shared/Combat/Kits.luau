@@ -18,8 +18,8 @@ local Kits = {}
 
 Kits.Marrow = { name = MarrowLash.ABILITY_NAME, chain = MarrowLash.LASH_CHAIN, Rise = "Uproot", Drop = "Hammerfall", Skewer = "Skewer" } :: Kit
 Kits.Myriad = { name = "Myriad", chain = MyriadMoves.CHAIN, Rise = "Breach", Drop = "Collapse", Skewer = "Burrow", Guard = "Carapace" } :: Kit
--- burning wings: their own M1 chain, and Marrow Lash's E
-Kits.Lantern = { name = "Lantern Moth", chain = LanternMoves.CHAIN, Rise = "Updraft", Drop = "Cinderfall", Skewer = "Skewer", flies = true } :: Kit
+-- burning wings
+Kits.Lantern = { name = "Lantern Moth", chain = LanternMoves.CHAIN, Rise = "Updraft", Drop = "Cinderfall", Skewer = "Nightdive", flies = true } :: Kit
 
 function Kits.find(moveId: string): MarrowLash.Move?
 	return MarrowLash.Moves[moveId] or MyriadMoves.Moves[moveId] or LanternMoves.Moves[moveId]

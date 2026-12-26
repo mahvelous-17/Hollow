@@ -38,6 +38,7 @@ export type Move = {
 	hitstop: number, -- seconds both sides freeze on a confirmed hit
 	shake: number, -- camera shake intensity (0..1)
 	step: number, -- studs the attacker glides forward into the hit; up to twice that to reach a target
+	rush: { from: number, to: number, reach: number }?, -- a move that travels: when it glides (default: round hitAt), and how far from its start it can hit
 	moveSpeed: number, -- walk speed multiplier while the move plays
 	-- tendril tips, per side, HRP space. Missing side = that tendril stays at rest.
 	tendrils: { R: { Waypoint }?, L: { Waypoint }? },
@@ -180,7 +181,7 @@ M.Moves = {
 		hitAt = 0.22,
 		cancelAt = 0.48,
 		endAt = 0.64,
-		damage = 12,
+		damage = 14,
 		stun = 0.9,
 		knockback = 12,
 		lift = 0,
@@ -253,7 +254,7 @@ M.Moves = {
 		hitAt = 0.38,
 		cancelAt = 0.62,
 		endAt = 0.80,
-		damage = 15,
+		damage = 14,
 		stun = 1.1,
 		knockback = 36,
 		lift = 32,

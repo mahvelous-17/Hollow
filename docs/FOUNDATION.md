@@ -64,11 +64,13 @@ Adding a key = one line in `src/shared/StateKeys.luau`. Not persisted yet (DataS
 | BlockGuard, BlockHitAt | Combat | guard strength left after the last blocked hit, and its server time. Read them through `Combat/Block.guardOf` (maximum `Block.STRENGTH`) |
 | BlockBroken | Combat | bool, the guard was broken. Ask `Combat/Block.isBroken`: it can be raised again at half strength |
 | Flight | FlightService | "Fly", "Glide" or nil. Lantern Moth only; ask `Combat/FlightRules` |
-| Breakout | Combat | number 0..1, players only: fills with hits taken. Full: the dash key while stunned by hits breaks out (`Combat.Breakout` remote) |
+| Breakout | Combat | number 0..1, players only: fills with attacks taken. Full: the dash key while stunned by hits breaks out (`Combat.Breakout` remote) |
 | StunnedUntil | Combat | number, server time. Blocks move, sprint, dodge |
 | SafeUntil | PvPService | number, server time. Just spawned, or broke out of a long stun string: nothing hurts it. Counts as i-frames in `CharacterState.hasIFrames`. Ends at its first attack |
 
 Air combo: `performMove(model, "Rise", dir)` counts only as the fourth of a chain; if it lands, the next `"Lash"` is the form's Drop. A move with `launch` carries both up, one with `slam` throws the target down (`Combat/Push.hover`, `slam`, `fall`).
+
+A move with `rush` travels (Nightdive): the client glides between `from` and `to`, and the server checks the lane up to `reach` from where it began. `Combat.Hit` carries `"slipped"` when someone dashed through the hit and the attacker was stunned.
 
 NPC fighters: tag the model `HollowCombatant`, attack with `CombatService.performMove(model, kind, dir)`, block or parry with `CombatService.guard(model, on, tryParry)`. With the attribute `KaguneStays` the NPC sets `MarrowOut` itself. `Services.SparringService` is the example.
 

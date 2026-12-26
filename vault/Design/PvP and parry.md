@@ -29,6 +29,8 @@ Aaron's ask (Dec 23): a working PvP system with a parry, the kagune on 1, and a 
 
 ![[dash_before_after.jpg]]
 
+**Punish (Dec 26).** Dash through a hit during the untouchable 0.2 s and the attacker stumbles, open for 0.6 s: enough to start a combo, less than a parry's 1.1 s. One dash pays once. Works on the sparring partner too. Number: `SLIP_STUN` in `Combat/PvP`.
+
 ## Parry
 F must go down at most 0.3 s before the hit, with the attacker in front. No damage; the attacker is stunned for 1.1 s and thrown back a little, which is enough for a free combo. A try that catches nothing starts a 0.75 s cooldown, so mashing F does not work, but holding F still blocks. Numbers: `Combat/Block`.
 
@@ -47,8 +49,8 @@ A masked ghoul stands on the street south of the spawn, so fights can be practis
 
 ## Rules between players
 All in `Combat/PvP`.
-- Players do 80% damage to each other. Each hit of a string does 8% less than the one before, down to 40%.
-- 10 hits taken fill the breakout meter: Q then ends the combo you are in and throws the attacker off. See [[Combat feel]].
+- Players do 80% damage to each other. Each attack of a string does 8% less than the one before, down to 40%. An attack with several hits counts once, and what rounding takes from one hit goes to the next.
+- 8 attacks taken fill the breakout meter (two full combos): Q then ends the combo you are in and throws the attacker off. See [[Combat feel]].
 - After 3 s of being stunlocked a player breaks free with 0.7 s of safety, however many people are hitting them.
 - 4 s of safety after spawning. Attacking ends it.
 - No PvP during the story: Intro, Apartment, Hunt and Chase.

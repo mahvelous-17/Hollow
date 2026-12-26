@@ -1,6 +1,6 @@
 # Combat - Lantern Moth
 
-Hollow's own winged kagune. It started from the butterfly kagune in `ButterflyWings` / `ButterflyFX`, which is untouched. Third form on **G**: Marrow Lash, Myriad, Lantern Moth. It has its own M1 chain; E is still Marrow Lash's Skewer.
+Hollow's own winged kagune. It started from the butterfly kagune in `ButterflyWings` / `ButterflyFX`, which is untouched. Third form on **G**: Marrow Lash, Myriad, Lantern Moth. It has its own M1 chain, and since Dec 26 its own E, Nightdive.
 
 ![[lantern_moth_close.jpg]]
 ![[lantern_moth_growth.jpg]]
@@ -20,10 +20,18 @@ Hollow's own winged kagune. It started from the butterfly kagune in `ButterflyWi
 |---|---|---|
 | Wingcut | the right wings sweep across the front, wide open | 7 |
 | Pirouette | a full spin with the wings held out; hits all round | 4 + 4 |
-| Scalestorm | three beats, each throwing burning scales 18 studs ahead | 3 + 3 + 4 |
+| Scalestorm | three beats, each throwing burning scales 18 studs ahead | 4 + 4 + 5 |
 | Last Light | rises on a downbeat, hangs, then both wings clap shut and launch | 15 |
 
-40 in all (Marrow Lash: 38), and about 0.4 s longer. Wings are posed as whole wings (`LanternMoves.Flight`), never by dragging the tip: that is what made them look like ropes.
+43 in all (Marrow Lash: 37), because it is the slowest chain, about 0.5 s longer. Wings are posed as whole wings (`LanternMoves.Flight`), never by dragging the tip: that is what made them look like ropes.
+
+## Nightdive (E, Dec 26)
+![[combat_nightdive.jpg]]
+*Right to left: 0.1, 0.22, 0.32, 0.41 and 0.52 s after the press. The grey figure is the target.*
+
+A low dive, up to 18 studs to a target (9 without one), and the wings cut in from both sides. 11 damage, 1 s stun, 6 s cooldown, lands 0.4 s after the press, and an M1 combo follows. Marrow pulls people in, the moth goes to them.
+
+A player's movement reaches the server about 0.18 s late even in Studio, so at the hit the server still sees the moth halfway. For moves with `rush` it therefore checks the whole lane, up to `rush.reach` (24 studs) from the start. The button icon is still Skewer's picture.
 
 ## Flight (T)
 ![[lantern_moth_flight.jpg]]

@@ -74,8 +74,14 @@ type State = {
 	airUntil: number, -- a Rise has landed: the next lash is the Drop, until then
 	comboedUntil: number, -- stunned by hits until then (a parry or a broken guard does not count)
 	comboedBy: Model?,
-	-- the string of hits this character is taking (PvP)
+	strikeFrom: Vector3, -- where the last attack began
+	-- the last attack that hit this character: several hits of one count as one
+	struckBy: Model?,
+	struckToken: number,
+	slippedAt: number, -- DodgeStart of the last dash that slipped a hit: one dash pays once
+	-- the string of attacks this character is taking (PvP)
 	chainHits: number,
+	chainCarry: number, -- damage lost or won to rounding, owed to the next hit
 	chainFrom: number,
 	chainUntil: number,
 }
@@ -116,7 +122,11 @@ local function stateOf(model: Model): State
 			parryReadyAt = 0,
 			airUntil = 0,
 			comboedUntil = 0,
+			strikeFrom = Vector3.zero,
+			struckToken = -1,
+			slippedAt = 0,
 			chainHits = 0,
+			chainCarry = 0,
 			chainFrom = 0,
 			chainUntil = 0,
 		}
@@ -389,15 +399,17 @@ type Hit = { damage: number, stun: number, knockback: number, lift: number }
 
 local startMove: (Model, Player?, MarrowLash.Move, Vector3, boolean) -> ()
 
---- Count a hit in the string a player is taking. Returns the share of its damage that
---- lands and how long it may stun; at 0 the string is over and they break free.
-local function chain(victim: Model, stun: number): (number, number)
+--- Count a hit in the string a player is taking (`fresh`: the first hit of its attack). Returns
+--- the share of its damage that lands and how long it may stun; at 0 the string is over and they break free.
+local function chain(victim: Model, stun: number, fresh: boolean): (number, number)
 	local s = stateOf(victim)
 	local now = Deps.now()
 	if now > s.chainUntil then
-		s.chainHits, s.chainFrom = 0, now
+		s.chainHits, s.chainFrom, s.chainCarry = 0, now, 0
 	end
-	s.chainHits += 1
+	if fresh or s.chainHits == 0 then
+		s.chainHits += 1
+	end
 	local allowed = math.clamp(s.chainFrom + PvP.MAX_STUN - now, 0, stun)
 	if allowed < 0.1 then
 		local stunned = victim:GetAttribute("StunnedUntil")
@@ -425,6 +437,20 @@ local function parry(attacker: Model, player: Player?, move: MarrowLash.Move, vi
 	end
 end
 
+--- A player dashed through the hit while the dash was untouchable: the attacker is left open.
+local function slip(attacker: Model, move: MarrowLash.Move, victim: Model)
+	local vroot = victim:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local s = stateOf(victim)
+	local start = victim:GetAttribute("DodgeStart")
+	if not vroot or type(start) ~= "number" or s.slippedAt == start or not aliveHumanoid(attacker)
+		or victim:GetAttribute("DodgeKind") ~= "Dash" or not PvP.canHurt(attacker, victim) then
+		return
+	end
+	s.slippedAt = start
+	CombatService.stun(attacker, PvP.SLIP_STUN)
+	HitRemote:FireAllClients(attacker, victim, move.id, 0, false, Vector3.zero, vroot.Position, true, "slipped")
+end
+
 --- How much sooner a player's hit lands here than the move says: their client started the
 --- move about this long before the server heard of it.
 local function headStart(player: Player): number
@@ -445,12 +471,22 @@ local function resolve(attacker: Model, player: Player?, move: MarrowLash.Move, 
 		return
 	end
 
+	-- A player's own movement reaches the server a moment late, so a move that travels would be
+	-- measured from the middle of its dive: check the rest of the lane too, up to its full reach.
+	local zone = move.hitbox
+	local rush = move.rush
+	if player and rush then
+		local gone = (root.Position - s.strikeFrom):Dot(aimDir)
+		local long = math.clamp(rush.reach - gone, zone.size.Z, rush.reach)
+		zone = { offset = CFrame.new(0, 0, -long / 2), size = Vector3.new(zone.size.X, zone.size.Y, long) }
+	end
+
 	local victims = if spot
 		then Hitbox.queryAt(attacker, CFrame.new(spot) * move.hitbox.offset, move.hitbox.size, spot, spot + Vector3.new(0, 2, 0))
-		else Hitbox.query(attacker, aimDir, move.hitbox)
+		else Hitbox.query(attacker, aimDir, zone)
 	if player and not spot then
 		local eye = root.Position + Vector3.new(0, 1.5, 0)
-		for _, late in Rewind.query(player, attacker, Hitbox.frame(root, aimDir, move.hitbox), move.hitbox.size, eye, victims) do
+		for _, late in Rewind.query(player, attacker, Hitbox.frame(root, aimDir, zone), zone.size, eye, victims) do
 			-- someone who has just dashed clear is where they are, not where they were
 			local dodged = late:GetAttribute("DodgeStart")
 			if type(dodged) ~= "number" or Deps.now() - dodged > PvP.DODGE_CLEAR then
@@ -470,12 +506,16 @@ local function resolve(attacker: Model, player: Player?, move: MarrowLash.Move, 
 	local function land(victim: Model)
 		local hum = aliveHumanoid(victim)
 		local vroot = victim:FindFirstChild("HumanoidRootPart") :: BasePart?
-		if not hum or not vroot or not victim.Parent or not root.Parent or untouchable(victim) then
+		if not hum or not vroot or not victim.Parent or not root.Parent then
 			return
 		end
 		local dodged = victim:GetAttribute("DodgeStart")
 		if type(dodged) == "number" and dodged >= hitTime then
+			slip(attacker, move, victim)
 			return -- they dodged while the hit waited for them, even if that is over by now
+		end
+		if untouchable(victim) then
+			return
 		end
 		if hitTime - stateOf(victim).parryAt <= Block.PARRY_WINDOW and Block.faces(victim, root.Position) then
 			parry(attacker, player, move, victim, aimDir)
@@ -493,14 +533,21 @@ local function resolve(attacker: Model, player: Player?, move: MarrowLash.Move, 
 			elseif blocked then math.ceil(blow.damage * Block.DAMAGE)
 			else blow.damage
 		local stun = blow.stun
+		local theirs = stateOf(victim)
+		local fresh = theirs.struckBy ~= attacker or theirs.struckToken ~= token
+		theirs.struckBy, theirs.struckToken = attacker, token
 		if player and victimPlayer then
 			local share = PvP.DAMAGE
 			if not shielded then
 				local left
-				left, stun = chain(victim, blow.stun)
+				left, stun = chain(victim, blow.stun, fresh)
 				share *= left
 			end
-			damage = math.max(1, math.round(damage * share))
+			local exact = damage * share + (if shielded then 0 else theirs.chainCarry)
+			damage = math.max(1, math.round(exact))
+			if not shielded then
+				theirs.chainCarry = exact - damage
+			end
 		end
 		hum:TakeDamage(damage)
 		local killed = hum.Health <= 0
@@ -536,7 +583,7 @@ local function resolve(attacker: Model, player: Player?, move: MarrowLash.Move, 
 			local vs = stateOf(victim)
 			vs.comboedUntil, vs.comboedBy = Deps.now() + stun, attacker
 		end
-		if victimPlayer and not shielded and not killed then
+		if victimPlayer and fresh and not shielded and not killed then
 			local meter = victim:GetAttribute("Breakout")
 			victim:SetAttribute("Breakout", math.min(math.round((if type(meter) == "number" then meter else 0) * PvP.BREAKOUT_HITS + 1) / PvP.BREAKOUT_HITS, 1))
 		end
@@ -585,6 +632,9 @@ local function resolve(attacker: Model, player: Player?, move: MarrowLash.Move, 
 	local early = if player then headStart(player) else 0
 	for _, victim in victims do
 		if untouchable(victim) then
+			if victim:GetAttribute("Dodging") == true then
+				slip(attacker, move, victim)
+			end
 			continue
 		end
 		-- their F or dodge may still be on its way; someone stunned can do neither
@@ -717,6 +767,7 @@ function startMove(attacker: Model, player: Player?, move: MarrowLash.Move, aimD
 	s.guardMove = nil
 	attacker:SetAttribute("GuardUntil", nil)
 	s.moveToken += 1
+	s.strikeFrom = root.Position
 	local token = s.moveToken
 
 	local dir = flatUnit(aimDir, root.CFrame.LookVector)
@@ -748,9 +799,10 @@ function startMove(attacker: Model, player: Player?, move: MarrowLash.Move, aimD
 		end
 	end
 
-	-- latency compensation: the client started this move ~one-way-ping ago
+	-- latency compensation: the client started this move ~one-way-ping ago. Not for a move that
+	-- travels: the one it hits should see it arrive first
 	local comp = 0
-	if player and not forced then
+	if player and not forced and not move.rush then
 		comp = headStart(player)
 	end
 	local burrow, guard = move.burrow, move.guard

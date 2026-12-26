@@ -305,6 +305,9 @@ local function strikeVelocity(s: Strike, input: Vector3, mult: number, now: numb
 	-- the step: one smooth swell of speed round the hit. With a target it never quite dies between
 	-- the hits of a chain, so the two travel together
 	local from, to = math.max(move.hitAt - 0.17, 0), move.hitAt + 0.14
+	if move.rush then
+		from, to = move.rush.from, move.rush.to
+	end
 	local x = (lt - from) / (to - from)
 	local want = if x > 0 and x < 1 then s.step / (to - from) * (1 - math.cos(TAU * x)) else 0
 	if s.target and s.step > 0 and lt < move.cancelAt then

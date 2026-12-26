@@ -355,6 +355,36 @@ local drop: { Key } = {
 	} },
 	{ t = 0.68, joints = {} },
 }
+-- Nightdive: coil, go flat out along the ground, and snap both arms in with the wings
+local nightdive: { Key } = {
+	{ t = 0, joints = {} },
+	{ t = 0.07, joints = {
+		Root = { -12, 0, 0, 0, -0.7, 0.2 }, Waist = { -14, 0, 0 }, Neck = { 18, 0, 0 },
+		RightShoulder = { -40, 0, 30 }, LeftShoulder = { -40, 0, -30 }, RightElbow = { 30, 0, 0 }, LeftElbow = { 30, 0, 0 },
+		RightHip = { 50, 0, 0 }, RightKnee = { -78, 0, 0 }, LeftHip = { 20, 0, 0 }, LeftKnee = { -70, 0, 0 },
+	} },
+	{ t = 0.18, ease = "out", joints = {
+		Root = { -52, 0, 0, 0, -0.6, -0.2 }, Waist = { -8, 0, 0 }, Neck = { 46, 0, 0 },
+		RightShoulder = { -58, 0, 34 }, LeftShoulder = { -58, 0, -34 }, RightElbow = { 8, 0, 0 }, LeftElbow = { 8, 0, 0 },
+		RightHip = { 10, 0, 0 }, RightKnee = { -34, 0, 0 }, LeftHip = { -18, 0, 0 }, LeftKnee = { -20, 0, 0 },
+	} },
+	{ t = 0.32, ease = "sine", joints = {
+		Root = { -46, 0, 0, 0, -0.6, -0.2 }, Waist = { 4, 0, 0 }, Neck = { 40, 0, 0 },
+		RightShoulder = { 20, 0, 84 }, LeftShoulder = { 20, 0, -84 }, RightElbow = { 10, 0, 0 }, LeftElbow = { 10, 0, 0 },
+		RightHip = { 26, 0, 0 }, RightKnee = { -44, 0, 0 }, LeftHip = { -20, 0, 0 }, LeftKnee = { -18, 0, 0 },
+	} },
+	{ t = 0.40, ease = "back", joints = {
+		Root = { -18, 0, 0, 0, -0.6, -0.3 }, Waist = { -24, 0, 0 }, Neck = { 24, 0, 0 },
+		RightShoulder = { 88, 0, -26 }, LeftShoulder = { 80, 0, 26 }, RightElbow = { 14, 0, 0 }, LeftElbow = { 14, 0, 0 },
+		RightHip = { 56, 0, 0 }, RightKnee = { -62, 0, 0 }, LeftHip = { -30, 0, 0 }, LeftKnee = { -18, 0, 0 },
+	} },
+	{ t = 0.56, ease = "sine", joints = {
+		Root = { -10, 0, 0, 0, -0.5, -0.1 }, Waist = { -16, 0, 0 }, Neck = { 16, 0, 0 },
+		RightShoulder = { 62, 0, -10 }, LeftShoulder = { 54, 0, 10 }, RightElbow = { 22, 0, 0 }, LeftElbow = { 22, 0, 0 },
+		RightHip = { 42, 0, 0 }, RightKnee = { -54, 0, 0 }, LeftHip = { -20, 0, 0 }, LeftKnee = { -18, 0, 0 },
+	} },
+	{ t = 0.80, joints = {} },
+}
 -- the one who is carried up: thrown back and limp until they come down
 local launched: { Key } = {
 	{ t = 0, joints = {} },
@@ -755,6 +785,7 @@ local DATA: { [string]: { Key } } = {
 	Pirouette = pirouette,
 	Scalestorm = scalestorm,
 	LastLight = lastLight,
+	Nightdive = nightdive,
 	Uproot = rise,
 	Breach = rise,
 	Updraft = rise,

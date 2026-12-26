@@ -5,7 +5,7 @@
 	Inputs (ContextActionService, "Hollow_" names):
 	  Hollow_CombatLash    M1 / R2 / touch   tap or hold for the 4-hit chain
 	                       with jump held on the 4th: the air combo, a rise and then a slam
-	  Hollow_CombatSkewer  E  / Y  / touch   thrust + drag, 6 s cooldown
+	  Hollow_CombatSkewer  E  / Y  / touch   the form's E: Skewer, Burrow or Nightdive
 	  Hollow_CombatGuard   R  / L2 / touch   Myriad only: armoured guard, 10 s cooldown
 	  Hollow_KaguneDraw    1  / D-pad down / touch   pull the kagune out, again to put it away
 	  Hollow_KaguneBlock   F  / L1 / touch   hold: the kagune closes round the body (Combat/Block)
@@ -127,6 +127,7 @@ local function kagune(model: Model): any
 end
 
 local AIM_RADIUS = 15
+local DIVE_RADIUS = 23 -- for moves that travel (Nightdive)
 local AIM_CONE = math.cos(math.rad(55))
 
 -- --------------------------------------------------------------- helpers
@@ -153,7 +154,8 @@ end
 --- still with a free camera, any target close by will do, the ones in front first.
 --- `all` looks for a target all round the body instead (blocking) and returns nil without one.
 --- Also returns the root of the target it chose.
-local function computeAim(char: Model, root: BasePart, all: boolean?): (Vector3?, BasePart?)
+local function computeAim(char: Model, root: BasePart, all: boolean?, reach: number?): (Vector3?, BasePart?)
+	local radius = reach or AIM_RADIUS
 	local cam = Workspace.CurrentCamera
 	local hum = char:FindFirstChildOfClass("Humanoid")
 	local toward = root.CFrame.LookVector
@@ -173,7 +175,7 @@ local function computeAim(char: Model, root: BasePart, all: boolean?): (Vector3?
 	local target: BasePart? = nil
 	local bestScore = -math.huge
 	local seen: { [Model]: boolean } = {}
-	for _, p in Workspace:GetPartBoundsInRadius(root.Position, AIM_RADIUS, params) do
+	for _, p in Workspace:GetPartBoundsInRadius(root.Position, radius, params) do
 		local m = p:FindFirstAncestorOfClass("Model")
 		if m and not seen[m] then
 			seen[m] = true
@@ -184,7 +186,7 @@ local function computeAim(char: Model, root: BasePart, all: boolean?): (Vector3?
 				local dir = flat(d)
 				local dot = dir:Dot(aim)
 				if wide or dot >= AIM_CONE then
-					local score = (if all then 0 elseif wide then dot * 0.5 else dot * 2) - d.Magnitude / AIM_RADIUS
+					local score = (if all then 0 elseif wide then dot * 0.5 else dot * 2) - d.Magnitude / radius
 					if score > bestScore then
 						bestScore = score
 						best = dir
@@ -388,6 +390,29 @@ local function onParried(attacker: Model, victim: Model, move: MarrowLash.Move, 
 		ShiftlockIcon.hit("heavy")
 		Fx.shake(0.35, 0.18)
 		Fx.punchFov(4, 0.2)
+	end
+end
+
+--- Someone dashed through a hit: the attacker stumbles past them.
+local function onSlipped(attacker: Model, victim: Model)
+	local vroot = victim:FindFirstChild("HumanoidRootPart") :: BasePart?
+	stopMove(attacker)
+	Poses.play(attacker, "Reel")
+	if vroot then
+		Fx.shockRing(vroot.Position, Vector3.yAxis, 1, 6, 0.2)
+		Fx.sound("swingHeavy", vroot.Position)
+	end
+	if attacker == player.Character then
+		cancelAt, comboIdx, buffered, airUntil = 0, 0, nil, 0
+		if movement then
+			movement.endStrike()
+		end
+		Hud.setCombo(0)
+		Fx.shake(0.4, 0.2)
+	elseif victim == player.Character then
+		Fx.healthBar(attacker) -- who is open
+		ShiftlockIcon.hit("heavy")
+		Fx.punchFov(5, 0.25)
 	end
 end
 
@@ -814,7 +839,7 @@ local function tryAttack(kind: string): boolean
 	end
 	buffered = nil
 
-	local toward, target = computeAim(char, root)
+	local toward, target = computeAim(char, root, false, if move.rush then DIVE_RADIUS else nil)
 	local aim = toward :: Vector3
 	faceAim(hum, root, aim, move.cancelAt + 0.06)
 	if movement then
@@ -921,12 +946,14 @@ local function onHit(attacker: Model, victim: Model, moveId: string, damage: num
 		return
 	end
 	local mine = attacker == player.Character
-	if block == "parried" then
+	if block == "parried" or block == "slipped" then
 		local shown = predictedHits[victim]
 		if mine and shown then
 			shown.n = math.max(shown.n - 1, 0)
 		end
-		if attacker then
+		if attacker and block == "slipped" then
+			onSlipped(attacker, victim)
+		elseif attacker then
 			onParried(attacker, victim, move, -flat(velocity), velocity)
 		end
 		return

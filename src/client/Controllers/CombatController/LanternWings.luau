@@ -21,8 +21,8 @@
 	Putting the wings away runs the same clock backward, faster: they burn up.
 
 	Two kinds of strike:
-	  * the M1 chain (shared Combat/LanternMoves) flies whole wings through keyed poses
-	  * Skewer is Marrow Lash's: the wing folds into a lance whose tip follows the path
+	  * its own moves (shared Combat/LanternMoves) flies whole wings through keyed poses
+	  * a move without a keyed flight: the wing folds into a lance whose tip follows its path
 
 	Flying (T): the wings beat to CharacterController.FlightMotion, which also leans the body.
 ]]
@@ -666,7 +666,7 @@ local function updateWing(rig: Rig, w: Wing, side: Side, root: BasePart, torso: 
 		bend += (spec.guardBend + jolt - bend) * x
 	end
 
-	-- 3. a strike: keyed flight, or (Skewer) the wing folds into a blade, edge first
+	-- 3. a strike: keyed flight, or else the wing folds into a blade, edge first
 	local strike = rig.strike
 	local flight = strike and strike.flight
 	if strike and flight then

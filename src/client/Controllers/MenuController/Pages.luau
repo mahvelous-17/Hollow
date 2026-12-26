@@ -146,7 +146,7 @@ type MoveInfo = { icon: string, name: string, keys: { string }, text: string, mo
 local FORMS: { { form: string, text: string, moves: { MoveInfo } } } = {
 	{
 		form = "Marrow",
-		text = "Two tendrils of bone and sinew. Fast, close and simple.",
+		text = "Four arms of bone and sinew. The fastest combos, and Skewer pulls runners back.",
 		moves = {
 			{ icon = "Lash", name = "Lash", keys = { "M1", "R2" }, text = "Four hits. The last one slams down and launches." },
 			{ icon = "Skewer", name = "Skewer", keys = { "E", "Y" }, text = "Thrusts straight ahead and drags the target to you.", move = "Skewer" },
@@ -154,7 +154,7 @@ local FORMS: { { form: string, text: string, moves: { MoveInfo } } } = {
 	},
 	{
 		form = "Myriad",
-		text = "Three armoured tails that strike one after another.",
+		text = "Three armoured tails. Long reach, and Carapace turns a hit against its attacker.",
 		moves = {
 			{ icon = "Rend", name = "Rend", keys = { "M1", "R2" }, text = "Four hits. The last one drills through with all three tails." },
 			{ icon = "Burrow", name = "Burrow", keys = { "E", "Y" }, text = "The tails dive and close like a jaw under the nearest target.", move = "Burrow" },
@@ -163,10 +163,10 @@ local FORMS: { { form: string, text: string, moves: { MoveInfo } } } = {
 	},
 	{
 		form = "Lantern",
-		text = "Burning moth wings. Wide, sweeping attacks, and they can carry you: press T to fly.",
+		text = "Burning moth wings. Wide attacks that hit all round, and a dive to close in. T to fly outside fights.",
 		moves = {
 			{ icon = "Lash", name = "Lash", keys = { "M1", "R2" }, text = "Wing cut, spin, a storm of burning scales, then both wings clap shut and launch." },
-			{ icon = "Skewer", name = "Skewer", keys = { "E", "Y" }, text = "Both wings fold into lances and drag the target to you.", move = "Skewer" },
+			{ icon = "Nightdive", name = "Nightdive", keys = { "E", "Y" }, text = "A low dive to a target up to 18 studs away. The wings shut on it like scissors.", move = "Nightdive" },
 		},
 	},
 }
@@ -251,6 +251,7 @@ local CONTROLS = {
 	{ "Second ability", "R", "L2" },
 	{ "Block (hold)", "F", "L1" },
 	{ "Parry (tap just before a hit)", "F", "L1" },
+	{ "Punish (dash through a hit)", "Q", "B" },
 	{ "Break out of a combo (after enough hits)", "Q", "B" },
 	{ "Shiftlock", "Left Ctrl", "R3" },
 	{ "Move" },

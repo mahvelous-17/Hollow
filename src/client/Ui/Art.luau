@@ -27,6 +27,7 @@ end
 local SPRITES: { [string]: Sprite } = {
 	Lash = cell(0, 0),
 	Skewer = cell(1, 0),
+	Nightdive = cell(1, 0), -- until it has its own painting
 	Rend = cell(2, 0),
 	Burrow = cell(3, 0),
 	Carapace = cell(0, 1),
