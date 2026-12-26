@@ -1181,12 +1181,7 @@ end
 --- Myriad's pull-out, stage by stage (Myriad.GrowEvent). `tail` is 1 to 3, or 0
 --- for the whole kagune; `quick` means an attack is hurrying it out.
 function Fx.grow(model: Model, event: string, tail: number, pos: Vector3, dir: Vector3, quick: boolean)
-	local torso = model:FindFirstChild("UpperTorso") :: BasePart?
-	if event == "swell" then
-		if torso then
-			Fx.sound("emerge", torso)
-		end
-	elseif event == "tear" then
+	if event == "tear" then
 		-- the skin gives way: blood out and down, no light show
 		emitAt("Ichor", pos, if quick then 8 else 14, dir + Vector3.new(0, 0.5, 0))
 		emitAt("Emerge", pos, 5, dir + Vector3.new(0, 0.3, 0))
@@ -1805,8 +1800,6 @@ end
 --- A hit stopped by the shell: hard sparks off the armour, no blood.
 function Fx.guard(pos: Vector3, dir: Vector3)
 	emitAt("Sparks", pos, 22, -dir)
-	Fx.sound("swingHeavy", pos, 1)
-	Fx.sound("hit", pos, 0.6)
 end
 
 --- A cut line: one long blade of light slashed across the victim in the screen

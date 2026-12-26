@@ -37,6 +37,7 @@ local Fx = require(script:WaitForChild("Fx"))
 local Hud = require(script:WaitForChild("Hud"))
 local Tendrils = require(script:WaitForChild("Tendrils"))
 local Myriad = require(script:WaitForChild("Myriad"))
+local MyriadAudio = require(script:WaitForChild("MyriadAudio"))
 
 local CombatController = {}
 
@@ -187,6 +188,7 @@ local function impactAt(attacker: Model, victim: Model, move: MarrowLash.Move, a
 	local pos = vroot.Position + Vector3.new(0, 0.8, 0) - aim * 0.6
 	if guarded or Kits.isGuarding(victim, Deps.now()) then
 		Fx.guard(pos - aim * 1.6, aim)
+		MyriadAudio.guarded(pos - aim * 1.6)
 		Poses.freeze(attacker, move.hitstop)
 		kagune(attacker).freeze(attacker, move.hitstop)
 		if mine then
@@ -195,8 +197,10 @@ local function impactAt(attacker: Model, victim: Model, move: MarrowLash.Move, a
 		return
 	end
 	Fx.impact(pos, aim, move.heavy)
-	Fx.sound(move.sound.hit, pos)
-	Fx.sound("hitWet", pos, if move.heavy then 1.3 else 1)
+	if not MyriadAudio.hit(move.id, pos) then
+		Fx.sound(move.sound.hit, pos)
+		Fx.sound("hitWet", pos, if move.heavy then 1.3 else 1)
+	end
 	victimReact(victim, move)
 	Poses.freeze(attacker, move.hitstop)
 	kagune(attacker).freeze(attacker, move.hitstop)
@@ -247,11 +251,6 @@ local function playMyriadExtras(attacker: Model, root: BasePart?, move: MarrowLa
 		end)
 	end
 	for _, more in move.hits or {} do
-		task.delay(more.at - 0.07, function()
-			if root and root.Parent then
-				Fx.sound(move.sound.swing, root)
-			end
-		end)
 		if predicted then
 			task.delay(more.at, predictHit, attacker, move, aim)
 		end
@@ -300,11 +299,17 @@ local function playMove(attacker: Model, moveId: string, aim: Vector3, predicted
 		end
 	end)
 
-	task.delay(move.sound.swingAt, function()
-		if root and root.Parent then
-			Fx.sound(move.sound.swing, root)
-		end
+	local voiced = MyriadAudio.move(moveId, root, if move.guard then move.guard.to else move.endAt, function()
+		local hum = attacker:FindFirstChildOfClass("Humanoid")
+		return hum ~= nil and hum.Health > 0 and not Deps.isStunned(attacker)
 	end)
+	if not voiced then
+		task.delay(move.sound.swingAt, function()
+			if root and root.Parent then
+				Fx.sound(move.sound.swing, root)
+			end
+		end)
+	end
 
 	if predicted and root and move.lunge > 0 then
 		task.delay(math.max(move.hitAt - 0.1, 0), function()
@@ -507,6 +512,7 @@ local function onErupt(attacker: Model, spot: Vector3, delay: number)
 	end
 	local aim = flat(spot - root.Position)
 	Fx.furrow(root.Position + aim * 6.5 - Vector3.new(0, 3, 0), spot, delay)
+	MyriadAudio.tunnel(root.Position, spot)
 	task.delay(delay - 0.07, function()
 		-- a stunned digger never brings it up (the server drops the hit as well)
 		local hum = attacker:FindFirstChildOfClass("Humanoid")
@@ -515,7 +521,7 @@ local function onErupt(attacker: Model, spot: Vector3, delay: number)
 		end
 		Myriad.erupt(attacker, spot, aim, 0.07)
 		Fx.slam(spot)
-		Fx.sound("slam", spot, 0.8)
+		MyriadAudio.erupt(spot)
 		local cam = Workspace.CurrentCamera
 		if cam and (cam.CFrame.Position - spot).Magnitude < 60 then
 			Fx.shake(0.4, 0.3)
@@ -534,6 +540,9 @@ local function onHit(attacker: Model, victim: Model, moveId: string, damage: num
 	local mine = attacker == player.Character
 	local aimRoot = attacker and attacker:FindFirstChild("HumanoidRootPart") :: BasePart?
 	local aim = if aimRoot then flat(pos - aimRoot.Position) else Vector3.new(0, 0, -1)
+	if killed and attacker and isMyriad(attacker) then
+		MyriadAudio.kill(pos)
+	end
 
 	if mine then
 		local shown = predictedHits[victim]
@@ -640,9 +649,11 @@ function CombatController.init()
 		end
 	end
 	Fx.init(fxFolder, camera)
+	MyriadAudio.init(Myriad.tip)
 	Tendrils.init(fxFolder, Fx.emerge)
 	Myriad.init(fxFolder, function(model, event, tail, pos, dir, quick)
 		Fx.grow(model, event, tail, pos, dir, quick)
+		MyriadAudio.grow(model, event, pos, quick)
 		if event == "swell" and not quick then
 			Poses.play(model, "Draw")
 		end
