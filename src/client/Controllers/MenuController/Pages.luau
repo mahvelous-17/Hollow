@@ -169,12 +169,32 @@ local FORMS: { { form: string, text: string, moves: { MoveInfo } } } = {
 			{ icon = "Nightdive", name = "Nightdive", keys = { "E", "Y" }, text = "A low dive to a target up to 18 studs away. The wings shut on it like scissors.", move = "Nightdive" },
 		},
 	},
+	{
+		form = "Bellwether",
+		text = "A chimera: two ram-headed arms and a serpent. Slow to start, and the hardest hits of all.",
+		moves = {
+			{ icon = "Toll", name = "Toll", keys = { "M1", "R2" }, text = "One ram, the other, a bite that drags them in, then both rams come down together." },
+			{ icon = "Stampede", name = "Stampede", keys = { "E", "Y" }, text = "The rams lock in front and you charge. Hits up to 24 studs away.", move = "Stampede" },
+			{ icon = "Devour", name = "Devour", keys = { "R", "L2" }, text = "The serpent bites 21 studs out and hauls its catch back to the rams.", move = "Devour" },
+		},
+	},
+	{
+		form = "Stormline",
+		text = "Blades on your arms and legs, and lightning. The fastest hits, but only up close.",
+		moves = {
+			{ icon = "Jolt", name = "Jolt", keys = { "M1", "R2" }, text = "A straight punch, an elbow, a spinning kick, then a somersault that brings the heel down." },
+			{ icon = "Surge", name = "Surge", keys = { "E", "Y" }, text = "A low dash that crosses both arms on a target up to 22 studs away.", move = "Surge" },
+			{ icon = "Tempest", name = "Tempest", keys = { "R", "L2" }, text = "Up on your hands with your legs out, spinning. Four quick hits on everyone near.", move = "Tempest" },
+		},
+	},
 }
 
 function Pages.build.Kagune(page: Frame)
-	local TAB, ROW = 50, 118
+	local TAB, ROW = 46, 118
 	local GAP = 20
-	local TAB_W = math.floor((W - GAP * (#FORMS - 1)) / #FORMS)
+	local COLS, LINE = 3, 14 -- tabs a line, and the space between lines
+	local TAB_W = math.floor((W - GAP * (COLS - 1)) / COLS)
+	local tabsHigh = math.ceil(#FORMS / COLS) * (TAB + LINE) - LINE
 	local sheets: { Frame } = {}
 	local tabs: { { sweep: ImageLabel, used: TextLabel, label: TextLabel } } = {}
 	local keyLabels: { { label: TextLabel, keys: { string } } } = {}
@@ -188,12 +208,12 @@ function Pages.build.Kagune(page: Frame)
 		end
 	end
 	for i, info in FORMS do
-		local button = Kit.make("TextButton", { Name = info.form, Position = UDim2.fromOffset((i - 1) * (TAB_W + GAP), 0), Size = UDim2.fromOffset(TAB_W, TAB), BackgroundTransparency = 1, Text = "" }, page)
+		local button = Kit.make("TextButton", { Name = info.form, Position = UDim2.fromOffset((i - 1) % COLS * (TAB_W + GAP), (i - 1) // COLS * (TAB + LINE)), Size = UDim2.fromOffset(TAB_W, TAB), BackgroundTransparency = 1, Text = "" }, page)
 		local sweep = Art.sprite("Bar", { Size = UDim2.fromScale(1, 1) }, button)
 		local label = Kit.title((Kits :: any)[info.form].name, 21, { Position = UDim2.fromOffset(18, 0), Size = UDim2.fromOffset(TAB_W - 36, TAB), ZIndex = 2 }, button)
 		tabs[i] = { sweep = sweep, label = label, used = Kit.key("In use", { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -14, 1, -2), ZIndex = 3 }, button) }
 
-		local sheet = Kit.box({ Name = info.form .. "Moves", Position = UDim2.fromOffset(0, TAB + 16), Size = UDim2.fromOffset(W, 34 + #info.moves * ROW) }, page)
+		local sheet = Kit.box({ Name = info.form .. "Moves", Position = UDim2.fromOffset(0, tabsHigh + 16), Size = UDim2.fromOffset(W, 34 + #info.moves * ROW) }, page)
 		sheets[i] = sheet
 		Kit.text(info.text, { Size = UDim2.fromOffset(W, 22), TextColor3 = C.Mute }, sheet)
 		for j, m in info.moves do

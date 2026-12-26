@@ -100,10 +100,10 @@ function Hud.init()
 end
 
 --- Name the tiles after the moves of a kagune form (shared Combat/Kits).
-function Hud.setKit(kit: { name: string, Skewer: string, Guard: string?, flies: boolean? })
+function Hud.setKit(kit: { name: string, Skewer: string, Guard: string?, flies: boolean?, lash: string? })
 	fly.holder.Visible = kit.flies == true
 	nameLabel.Text = string.upper(kit.name)
-	local titles: { [string]: string } = { Lash = if kit.Guard then "Rend" else "Lash", Skewer = kit.Skewer, Guard = kit.Guard or "" }
+	local titles: { [string]: string } = { Lash = kit.lash or (if kit.Guard then "Rend" else "Lash"), Skewer = kit.Skewer, Guard = kit.Guard or "" }
 	for input, title in titles do
 		local t = tiles[input]
 		t.title.Text = title
