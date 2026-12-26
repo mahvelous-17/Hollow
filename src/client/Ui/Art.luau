@@ -10,6 +10,7 @@ type Sprite = { image: string, at: Vector2, size: Vector2 }
 
 local ICONS = "rbxassetid://79547805689170" -- 1024 x 512
 local ICONS2 = "rbxassetid://128172113601480" -- 1024 x 256: Bellwether (tools/ui_art/bellwether_icons.py)
+local ICONS3 = "rbxassetid://0" -- 1024 x 256: Stormline (tools/ui_art/stormline_icons.py)
 local BRUSH = "rbxassetid://81467725236180" -- 1024 x 1024
 local RING = "rbxassetid://100098908062612" -- 512 x 512
 local BACKDROP = "rbxassetid://117414690484989" -- 1024 x 744
@@ -37,6 +38,9 @@ local SPRITES: { [string]: Sprite } = {
 	Toll = { image = ICONS2, at = Vector2.new(0, 0), size = Vector2.new(256, 256) },
 	Stampede = { image = ICONS2, at = Vector2.new(256, 0), size = Vector2.new(256, 256) },
 	Devour = { image = ICONS2, at = Vector2.new(512, 0), size = Vector2.new(256, 256) },
+	Jolt = { image = ICONS3, at = Vector2.new(0, 0), size = Vector2.new(256, 256) },
+	Surge = { image = ICONS3, at = Vector2.new(256, 0), size = Vector2.new(256, 256) },
+	Tempest = { image = ICONS3, at = Vector2.new(512, 0), size = Vector2.new(256, 256) },
 	Frame = cell(3, 1), -- the bone border with cut corners that goes over an icon
 
 	Bar = brush(0, 4, 1024, 120),

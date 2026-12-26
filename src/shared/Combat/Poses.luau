@@ -879,7 +879,200 @@ local devour: { Key } = {
 	{ t = 0.8, joints = {} },
 }
 
+-- Stormline: the blades are on the limbs, so these poses are the attacks.
+-- Jolt: a straight right with the whole hip behind it
+local jolt: { Key } = {
+	{ t = 0, joints = {} },
+	{ t = 0.055, joints = {
+		Root = { 0, -16, 0, 0, -0.35, 0.2 }, Waist = { 2, -34, 0 }, Neck = { 0, 44, 0 },
+		RightShoulder = { 26, 0, 42 }, RightElbow = { 118, 0, 0 }, LeftShoulder = { 72, 0, -8 }, LeftElbow = { 92, 0, 0 },
+		RightHip = { -4, 0, 0 }, RightKnee = { -40, 0, 0 }, LeftHip = { 30, 0, 0 }, LeftKnee = { -46, 0, 0 },
+	} },
+	{ t = 0.14, ease = "back", joints = {
+		Root = { -8, 20, 0, 0, -0.6, -0.6 }, Waist = { -10, 40, 0 }, Neck = { 10, -56, 0 },
+		RightShoulder = { 96, 0, 2 }, RightElbow = { 2, 0, 0 }, LeftShoulder = { 14, 0, -34 }, LeftElbow = { 118, 0, 0 },
+		RightHip = { -30, 0, 0 }, RightKnee = { -22, 0, 0 }, LeftHip = { 58, 0, 0 }, LeftKnee = { -64, 0, 0 },
+	} },
+	{ t = 0.23, ease = "sine", joints = {
+		Root = { -6, 16, 0, 0, -0.5, -0.45 }, Waist = { -8, 32, 0 }, Neck = { 8, -44, 0 },
+		RightShoulder = { 88, 0, 6 }, RightElbow = { 14, 0, 0 }, LeftShoulder = { 30, 0, -26 }, LeftElbow = { 112, 0, 0 },
+		RightHip = { -24, 0, 0 }, RightKnee = { -24, 0, 0 }, LeftHip = { 50, 0, 0 }, LeftKnee = { -58, 0, 0 },
+	} },
+	{ t = 0.4, joints = {} },
+}
+-- Rake: the left elbow, level with the shoulder, swung across by the turn of the body
+local rake: { Key } = {
+	{ t = 0, joints = {} },
+	{ t = 0.05, joints = {
+		Root = { 0, 18, 0, 0, -0.45, 0 }, Waist = { 0, 38, 0 }, Neck = { 0, -48, 0 },
+		LeftShoulder = { 62, 0, -78 }, LeftElbow = { 128, 0, 0 }, RightShoulder = { 60, 0, 12 }, RightElbow = { 100, 0, 0 },
+		LeftHip = { 34, 0, 0 }, LeftKnee = { -52, 0, 0 }, RightHip = { -14, 0, 0 }, RightKnee = { -34, 0, 0 },
+	} },
+	{ t = 0.14, ease = "back", joints = {
+		Root = { -6, -30, 0, 0, -0.6, -0.55 }, Waist = { -8, -46, 0 }, Neck = { 8, 66, 0 },
+		LeftShoulder = { 96, 0, -34 }, LeftElbow = { 134, 0, 0 }, RightShoulder = { -26, 0, 36 }, RightElbow = { 84, 0, 0 },
+		LeftHip = { -22, 0, 0 }, LeftKnee = { -26, 0, 0 }, RightHip = { 52, 0, 0 }, RightKnee = { -60, 0, 0 },
+	} },
+	{ t = 0.23, ease = "sine", joints = {
+		Root = { -5, -34, 0, 0, -0.5, -0.4 }, Waist = { -6, -52, 0 }, Neck = { 6, 74, 0 },
+		LeftShoulder = { 88, 0, -22 }, LeftElbow = { 130, 0, 0 }, RightShoulder = { -14, 0, 32 }, RightElbow = { 86, 0, 0 },
+		LeftHip = { -18, 0, 0 }, LeftKnee = { -28, 0, 0 }, RightHip = { 46, 0, 0 }, RightKnee = { -56, 0, 0 },
+	} },
+	{ t = 0.4, joints = {} },
+}
+-- Cyclone: one whole turn in the air, the right leg straight out. It points ahead at a quarter turn
+local function whirl(ry: number, py: number, leg: number): { [string]: { number } }
+	return {
+		Root = { 0, ry, 0, 0, py, -0.2 }, Waist = { -4, 0, -14 }, Neck = { 4, 20, 0 },
+		RightShoulder = { -20, 0, 52 }, RightElbow = { 40, 0, 0 }, LeftShoulder = { 40, 0, -44 }, LeftElbow = { 88, 0, 0 },
+		RightHip = { 4, 0, leg }, RightKnee = { -4, 0, 0 }, LeftHip = { 34, 0, 0 }, LeftKnee = { -78, 0, 0 },
+	}
+end
+local cyclone: { Key } = {
+	{ t = 0, joints = {} },
+	{ t = 0.07, joints = {
+		Root = { 0, -38, 0, 0, -0.7, 0 }, Waist = { -6, -30, 0 }, Neck = { 0, 52, 0 },
+		RightShoulder = { 30, 0, 40 }, RightElbow = { 80, 0, 0 }, LeftShoulder = { 60, 0, -20 }, LeftElbow = { 90, 0, 0 },
+		RightHip = { 20, 0, 20 }, RightKnee = { -80, 0, 0 }, LeftHip = { 40, 0, 0 }, LeftKnee = { -70, 0, 0 },
+	} },
+	{ t = 0.13, ease = "linear", joints = whirl(20, 0.2, 70) },
+	{ t = 0.19, ease = "linear", joints = whirl(98, 0.6, 86) },
+	{ t = 0.26, ease = "linear", joints = whirl(200, 0.6, 80) },
+	{ t = 0.33, ease = "linear", joints = whirl(290, 0.3, 58) },
+	{ t = 0.4, ease = "out", joints = whirl(352, -0.1, 20) },
+	{ t = 0.48, joints = {} },
+}
+-- Thunderclap: over in one somersault, and the right heel comes down like an axe
+local function tumble(rx: number, py: number, pz: number): { [string]: { number } }
+	return {
+		Root = { rx, 0, 0, 0, py, pz }, Waist = { -30, 0, 0 }, Neck = { -14, 0, 0 },
+		RightShoulder = { 60, 0, 30 }, LeftShoulder = { 60, 0, -30 }, RightElbow = { 90, 0, 0 }, LeftElbow = { 90, 0, 0 },
+		RightHip = { 74, 0, 0 }, RightKnee = { -30, 0, 0 }, LeftHip = { 80, 0, 0 }, LeftKnee = { -108, 0, 0 },
+	}
+end
+local thunderclap: { Key } = {
+	{ t = 0, joints = {} },
+	{ t = 0.07, joints = {
+		Root = { -6, 0, 0, 0, -0.9, 0 }, Waist = { -20, 0, 0 }, Neck = { 16, 0, 0 },
+		RightShoulder = { -40, 0, 20 }, LeftShoulder = { -40, 0, -20 }, RightElbow = { 30, 0, 0 }, LeftElbow = { 30, 0, 0 },
+		RightHip = { 52, 0, 0 }, RightKnee = { -84, 0, 0 }, LeftHip = { 46, 0, 0 }, LeftKnee = { -82, 0, 0 },
+	} },
+	{ t = 0.13, ease = "linear", joints = tumble(-90, 1.9, -0.2) },
+	{ t = 0.19, ease = "linear", joints = tumble(-190, 2.8, -0.5) },
+	{ t = 0.25, ease = "linear", joints = {
+		Root = { -290, 0, 0, 0, 2.1, -0.8 }, Waist = { 0, 0, 0 }, Neck = { -10, 0, 0 },
+		RightShoulder = { 20, 0, 70 }, LeftShoulder = { 20, 0, -70 }, RightElbow = { 16, 0, 0 }, LeftElbow = { 16, 0, 0 },
+		RightHip = { 112, 0, 0 }, RightKnee = { -4, 0, 0 }, LeftHip = { 30, 0, 0 }, LeftKnee = { -96, 0, 0 },
+	} },
+	{ t = 0.3, ease = "out", joints = {
+		Root = { -372, 0, 0, 0, -0.7, -1 }, Waist = { -22, 0, 0 }, Neck = { 26, 0, 0 },
+		RightShoulder = { -46, 0, 46 }, LeftShoulder = { -46, 0, -46 }, RightElbow = { 14, 0, 0 }, LeftElbow = { 14, 0, 0 },
+		RightHip = { 70, 0, 0 }, RightKnee = { -4, 0, 0 }, LeftHip = { 34, 0, 0 }, LeftKnee = { -104, 0, 0 },
+	} },
+	{ t = 0.44, ease = "sine", joints = {
+		Root = { -368, 0, 0, 0, -0.75, -0.8 }, Waist = { -18, 0, 0 }, Neck = { 22, 0, 0 },
+		RightShoulder = { -36, 0, 40 }, LeftShoulder = { -36, 0, -40 }, RightElbow = { 18, 0, 0 }, LeftElbow = { 18, 0, 0 },
+		RightHip = { 66, 0, 0 }, RightKnee = { -14, 0, 0 }, LeftHip = { 26, 0, 0 }, LeftKnee = { -98, 0, 0 },
+	} },
+	{ t = 0.66, joints = {} },
+}
+-- Skyhook: a backflip that starts with the heel under the chin
+local skyhook: { Key } = {
+	{ t = 0, joints = {} },
+	{ t = 0.07, joints = {
+		Root = { -10, 0, 0, 0, -0.9, 0.1 }, Waist = { -22, 0, 0 }, Neck = { 20, 0, 0 },
+		RightShoulder = { -40, 0, 24 }, LeftShoulder = { -40, 0, -24 }, RightElbow = { 24, 0, 0 }, LeftElbow = { 24, 0, 0 },
+		RightHip = { -20, 0, 0 }, RightKnee = { -70, 0, 0 }, LeftHip = { 50, 0, 0 }, LeftKnee = { -84, 0, 0 },
+	} },
+	{ t = 0.18, ease = "out", joints = {
+		Root = { 50, 0, 0, 0, 1.1, -0.2 }, Waist = { 16, 0, 0 }, Neck = { -16, 0, 0 },
+		RightShoulder = { 30, 0, 64 }, LeftShoulder = { 30, 0, -64 }, RightElbow = { 14, 0, 0 }, LeftElbow = { 14, 0, 0 },
+		RightHip = { 116, 0, 0 }, RightKnee = { -2, 0, 0 }, LeftHip = { -16, 0, 0 }, LeftKnee = { -30, 0, 0 },
+	} },
+	{ t = 0.26, ease = "linear", joints = {
+		Root = { 165, 0, 0, 0, 1.6, 0.2 }, Waist = { 0, 0, 0 },
+		RightShoulder = { 60, 0, 40 }, LeftShoulder = { 60, 0, -40 }, RightElbow = { 70, 0, 0 }, LeftElbow = { 70, 0, 0 },
+		RightHip = { 90, 0, 0 }, RightKnee = { -40, 0, 0 }, LeftHip = { 60, 0, 0 }, LeftKnee = { -90, 0, 0 },
+	} },
+	{ t = 0.34, ease = "linear", joints = {
+		Root = { 280, 0, 0, 0, 0.9, 0.1 }, Waist = { -10, 0, 0 },
+		RightShoulder = { 40, 0, 40 }, LeftShoulder = { 40, 0, -40 }, RightElbow = { 60, 0, 0 }, LeftElbow = { 60, 0, 0 },
+		RightHip = { 60, 0, 0 }, RightKnee = { -70, 0, 0 }, LeftHip = { 50, 0, 0 }, LeftKnee = { -90, 0, 0 },
+	} },
+	{ t = 0.42, ease = "out", joints = { Root = { 360, 0, 0 }, RightHip = { 24, 0, 0 }, RightKnee = { -50, 0, 0 }, LeftHip = { 10, 0, 0 }, LeftKnee = { -40, 0, 0 } } },
+	{ t = 0.5, joints = {} },
+}
+-- Surge: so low the hands nearly drag, arms trailing, then both forearms cross on the target
+local function dart(t: number, r: number, l: number): Key
+	return { t = t, ease = "sine", joints = {
+		Root = { -30, 0, 0, 0, -1.1, -0.4 }, Waist = { -24, 0, 0 }, Neck = { 48, 0, 0 },
+		RightShoulder = { -58, 0, 26 }, LeftShoulder = { -58, 0, -26 }, RightElbow = { 12, 0, 0 }, LeftElbow = { 12, 0, 0 },
+		RightHip = { r, 0, 0 }, RightKnee = { if r > 0 then -96 else -34, 0, 0 }, LeftHip = { l, 0, 0 }, LeftKnee = { if l > 0 then -96 else -34, 0, 0 },
+	} }
+end
+local surge: { Key } = {
+	{ t = 0, joints = {} },
+	dart(0.07, 84, -20),
+	dart(0.15, -30, 90),
+	dart(0.23, 90, -30),
+	{ t = 0.28, joints = {
+		Root = { -14, 0, 0, 0, -0.8, -0.4 }, Waist = { -4, 0, 0 }, Neck = { 18, 0, 0 },
+		RightShoulder = { 76, 0, 84 }, LeftShoulder = { 76, 0, -84 }, RightElbow = { 24, 0, 0 }, LeftElbow = { 24, 0, 0 },
+		RightHip = { 60, 0, 0 }, RightKnee = { -84, 0, 0 }, LeftHip = { -26, 0, 0 }, LeftKnee = { -30, 0, 0 },
+	} },
+	{ t = 0.34, ease = "out", joints = {
+		Root = { -12, 0, 0, 0, -0.8, -0.8 }, Waist = { -26, 0, 0 }, Neck = { 32, 0, 0 },
+		RightShoulder = { 92, 0, -36 }, LeftShoulder = { 78, 0, 36 }, RightElbow = { 6, 0, 0 }, LeftElbow = { 6, 0, 0 },
+		RightHip = { 66, 0, 0 }, RightKnee = { -76, 0, 0 }, LeftHip = { -34, 0, 0 }, LeftKnee = { -22, 0, 0 },
+	} },
+	{ t = 0.48, ease = "sine", joints = {
+		Root = { -10, 0, 0, 0, -0.7, -0.6 }, Waist = { -22, 0, 0 }, Neck = { 28, 0, 0 },
+		RightShoulder = { 72, 0, -40 }, LeftShoulder = { 58, 0, 40 }, RightElbow = { 14, 0, 0 }, LeftElbow = { 14, 0, 0 },
+		RightHip = { 58, 0, 0 }, RightKnee = { -70, 0, 0 }, LeftHip = { -28, 0, 0 }, LeftKnee = { -26, 0, 0 },
+	} },
+	{ t = 0.7, joints = {} },
+}
+-- Tempest: up on the hands with the arm blades stuck in the road, legs split flat, two and a
+-- half turns
+local function wheel(t: number, ry: number): Key
+	return { t = t, ease = "linear", joints = {
+		Root = { 180, ry, 0, 0, 0.95, 0 }, Waist = { 6, 0, 0 }, Neck = { 30, 0, 0 },
+		RightShoulder = { 172, 0, 14 }, LeftShoulder = { 172, 0, -14 }, RightElbow = { 6, 0, 0 }, LeftElbow = { 6, 0, 0 },
+		RightHip = { 8, 0, 84 }, RightKnee = { -6, 0, 0 }, LeftHip = { 8, 0, -84 }, LeftKnee = { -6, 0, 0 },
+	} }
+end
+local tempest: { Key } = {
+	{ t = 0, joints = {} },
+	{ t = 0.08, joints = {
+		Root = { -96, 0, 0, 0, 0.1, -0.4 }, Waist = { -20, 0, 0 }, Neck = { 30, 0, 0 },
+		RightShoulder = { 168, 0, 14 }, LeftShoulder = { 168, 0, -14 }, RightElbow = { 10, 0, 0 }, LeftElbow = { 10, 0, 0 },
+		RightHip = { -10, 0, 40 }, RightKnee = { -30, 0, 0 }, LeftHip = { 40, 0, -40 }, LeftKnee = { -30, 0, 0 },
+	} },
+	wheel(0.15, 60),
+	wheel(0.22, 170),
+	wheel(0.29, 280),
+	wheel(0.36, 390),
+	wheel(0.43, 500),
+	wheel(0.5, 610),
+	wheel(0.57, 720),
+	wheel(0.64, 830),
+	{ t = 0.76, ease = "sine", joints = {
+		Root = { 276, 900, 0, 0, 0.7, 0 }, Waist = { -26, 0, 0 },
+		RightShoulder = { 120, 0, 30 }, LeftShoulder = { 120, 0, -30 }, RightElbow = { 40, 0, 0 }, LeftElbow = { 40, 0, 0 },
+		RightHip = { 70, 0, 20 }, RightKnee = { -80, 0, 0 }, LeftHip = { 70, 0, -20 }, LeftKnee = { -80, 0, 0 },
+	} },
+	{ t = 0.96, joints = {} },
+}
+
 local DATA: { [string]: { Key } } = {
+	Jolt = jolt,
+	Rake = rake,
+	Cyclone = cyclone,
+	Thunderclap = thunderclap,
+	Skyhook = skyhook,
+	Groundstrike = drop,
+	Surge = surge,
+	Tempest = tempest,
 	Toll = toll,
 	Peal = mirrorKeys(toll),
 	Maw = maw,

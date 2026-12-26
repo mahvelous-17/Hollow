@@ -53,6 +53,7 @@ local ShiftlockIcon = require(script.Parent:WaitForChild("ShiftlockIcon"))
 local Tendrils = require(script:WaitForChild("Tendrils"))
 local Myriad = require(script:WaitForChild("Myriad"))
 local Bellwether = require(script:WaitForChild("Bellwether"))
+local Stormline = require(script:WaitForChild("Stormline"))
 local LanternWings = require(script:WaitForChild("LanternWings"))
 local MyriadAudio = require(script:WaitForChild("MyriadAudio"))
 
@@ -114,7 +115,7 @@ local function formOf(model: Model): string
 		local owner = Players:GetPlayerFromCharacter(model)
 		form = owner and owner:GetAttribute("KaguneForm")
 	end
-	return if form == "Myriad" or form == "Lantern" or form == "Bellwether" then form else "Marrow"
+	return if form == "Myriad" or form == "Lantern" or form == "Bellwether" or form == "Stormline" then form else "Marrow"
 end
 local function isMyriad(model: Model): boolean
 	return formOf(model) == "Myriad"
@@ -122,7 +123,7 @@ end
 local function isMarrow(model: Model): boolean
 	return formOf(model) == "Marrow"
 end
-local RENDERERS: { [string]: any } = { Marrow = Tendrils, Myriad = Myriad, Lantern = LanternWings, Bellwether = Bellwether }
+local RENDERERS: { [string]: any } = { Marrow = Tendrils, Myriad = Myriad, Lantern = LanternWings, Bellwether = Bellwether, Stormline = Stormline }
 local function kagune(model: Model): any
 	return RENDERERS[formOf(model)]
 end
@@ -613,7 +614,7 @@ local function playMove(attacker: Model, moveId: string, aim: Vector3, predicted
 		for k = 0, 2 do
 			task.delay(math.max(move.hitAt - 0.16, 0) + k * 0.06, function()
 				if attacker.Parent then
-					Fx.afterimage(attacker, 0.22 + 0.04 * k)
+					Fx.afterimage(attacker, 0.22 + 0.04 * k, if formOf(attacker) == "Stormline" then Stormline.GLOW else nil)
 				end
 			end)
 		end
@@ -1210,6 +1211,7 @@ function CombatController.init()
 	Tendrils.init(fxFolder, onGrow)
 	Myriad.init(fxFolder, onGrow)
 	Bellwether.init(fxFolder, onGrow)
+	Stormline.init(fxFolder, onGrow)
 	-- the Lantern Moth burns its way out instead: fire, no blood
 	LanternWings.init(fxFolder, function(model: Model, event: string, pos: Vector3, quick: boolean)
 		if event == "swell" or event == "spread" or event == "retract" then
@@ -1222,7 +1224,7 @@ function CombatController.init()
 end
 
 --- G / D-pad up: ask the server for the next kagune form.
-local NEXT_FORM = { Marrow = "Myriad", Myriad = "Lantern", Lantern = "Bellwether", Bellwether = "Marrow" }
+local NEXT_FORM = { Marrow = "Myriad", Myriad = "Lantern", Lantern = "Bellwether", Bellwether = "Stormline", Stormline = "Marrow" }
 local function onForm(_: string, state: Enum.UserInputState, _input: InputObject): Enum.ContextActionResult
 	if state == Enum.UserInputState.Begin then
 		local char = player.Character

@@ -178,6 +178,15 @@ local FORMS: { { form: string, text: string, moves: { MoveInfo } } } = {
 			{ icon = "Devour", name = "Devour", keys = { "R", "L2" }, text = "The serpent bites 21 studs out and hauls its catch back to the rams.", move = "Devour" },
 		},
 	},
+	{
+		form = "Stormline",
+		text = "Blades on your arms and legs, with lightning in the glass. The fastest hits, but you have to be close.",
+		moves = {
+			{ icon = "Jolt", name = "Jolt", keys = { "M1", "R2" }, text = "A straight punch, an elbow, a spinning kick, then a somersault that brings the heel down." },
+			{ icon = "Surge", name = "Surge", keys = { "E", "Y" }, text = "A low dash that crosses both arms on a target up to 22 studs away.", move = "Surge" },
+			{ icon = "Tempest", name = "Tempest", keys = { "R", "L2" }, text = "Up on your hands with your legs out, spinning. Four quick hits on everyone near.", move = "Tempest" },
+		},
+	},
 }
 
 function Pages.build.Kagune(page: Frame)
