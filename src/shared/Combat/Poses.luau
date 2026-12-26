@@ -763,69 +763,78 @@ local lastLight: { Key } = {
 	{ t = 0.94, joints = {} },
 }
 
+-- The same pose with a longer wind-up: everything after the first key comes `by` seconds later.
+local function later(keys: { Key }, by: number): { Key }
+	local out = {}
+	for i, k in keys do
+		out[i] = { t = if i == 1 then k.t else k.t + by, ease = k.ease, joints = k.joints }
+	end
+	return out
+end
+
 -- Bellwether: the body is the counterweight. It winds far round and is dragged after the rams.
 local toll: { Key } = {
 	{ t = 0, joints = {} },
-	{ t = 0.15, joints = {
+	{ t = 0.25, joints = {
 		Root = { 4, -26, 0, 0, -0.4, 0.3 }, Waist = { 8, -36, 0 }, Neck = { -4, 48, 0 },
 		RightShoulder = { -36, 0, 46 }, LeftShoulder = { 46, 0, -12 }, LeftElbow = { 46, 0, 0 },
 		RightHip = { -12, 0, 0 }, RightKnee = { -34, 0, 0 }, LeftHip = { 34, 0, 0 }, LeftKnee = { -46, 0, 0 },
 	} },
-	{ t = 0.26, ease = "out", joints = {
+	{ t = 0.36, ease = "out", joints = {
 		Root = { -8, 26, 0, 0, -0.7, -0.4 }, Waist = { -18, 32, 0 }, Neck = { 12, -44, 0 },
 		RightShoulder = { 72, 0, -12 }, LeftShoulder = { -44, 0, -40 }, RightElbow = { 20, 0, 0 },
 		RightHip = { 46, 0, 0 }, RightKnee = { -60, 0, 0 }, LeftHip = { -18, 0, 0 }, LeftKnee = { -32, 0, 0 },
 	} },
-	{ t = 0.36, ease = "sine", joints = {
+	{ t = 0.46, ease = "sine", joints = {
 		Root = { -7, 32, 0, 0, -0.65, -0.35 }, Waist = { -15, 38, 0 }, Neck = { 10, -52, 0 },
 		RightShoulder = { 62, 0, -16 }, LeftShoulder = { -38, 0, -36 }, RightElbow = { 24, 0, 0 },
 		RightHip = { 42, 0, 0 }, RightKnee = { -56, 0, 0 }, LeftHip = { -16, 0, 0 }, LeftKnee = { -30, 0, 0 },
 	} },
-	{ t = 0.6, joints = {} },
+	{ t = 0.78, joints = {} },
 }
 -- the bite: a crouch, then the whole back throws the serpent forward
 local maw: { Key } = {
 	{ t = 0, joints = {} },
-	{ t = 0.13, joints = {
+	{ t = 0.23, joints = {
 		Root = { 8, -14, 0, 0, -0.55, 0.35 }, Waist = { 18, -16, 0 }, Neck = { -14, 26, 0 },
 		RightShoulder = { -30, 0, 34 }, LeftShoulder = { -24, 0, -34 }, RightElbow = { 40, 0, 0 }, LeftElbow = { 40, 0, 0 },
 		RightHip = { 26, 0, 0 }, RightKnee = { -50, 0, 0 }, LeftHip = { 18, 0, 0 }, LeftKnee = { -46, 0, 0 },
 	} },
-	{ t = 0.24, ease = "out", joints = {
+	{ t = 0.34, ease = "out", joints = {
 		Root = { -12, 6, 0, 0, -0.85, -0.5 }, Waist = { -32, 8, 0 }, Neck = { 38, -12, 0 },
 		RightShoulder = { -46, 0, 58 }, LeftShoulder = { -46, 0, -58 },
 		RightHip = { 56, 0, 0 }, RightKnee = { -74, 0, 0 }, LeftHip = { -16, 0, 0 }, LeftKnee = { -34, 0, 0 },
 	} },
-	{ t = 0.36, ease = "sine", joints = { -- and drags it back
+	{ t = 0.46, ease = "sine", joints = { -- and drags it back
 		Root = { 2, 0, 0, 0, -0.6, 0.2 }, Waist = { 8, -6, 0 }, Neck = { 0, 4, 0 },
 		RightShoulder = { -14, 0, 40 }, LeftShoulder = { -14, 0, -40 },
 		RightHip = { 38, 0, 0 }, RightKnee = { -60, 0, 0 }, LeftHip = { 2, 0, 0 }, LeftKnee = { -38, 0, 0 },
 	} },
-	{ t = 0.58, joints = {} },
+	{ t = 0.76, joints = {} },
 }
 local knell: { Key } = {
 	{ t = 0, joints = {} },
-	{ t = 0.26, joints = {
+	{ t = 0.42, joints = {
 		Root = { 14, 0, 0, 0, 0.1, 0.35 }, Waist = { 28, 0, 0 }, Neck = { -20, 0, 0 },
 		RightShoulder = { 152, 0, 22 }, LeftShoulder = { 152, 0, -22 }, RightElbow = { 24, 0, 0 }, LeftElbow = { 24, 0, 0 },
 		RightHip = { -10, 0, 0 }, RightKnee = { -20, 0, 0 }, LeftHip = { 26, 0, 0 }, LeftKnee = { -24, 0, 0 },
 	} },
-	{ t = 0.34, ease = "linear", joints = {
+	{ t = 0.5, ease = "linear", joints = {
 		Root = { 16, 0, 0, 0, 0.15, 0.4 }, Waist = { 31, 0, 0 }, Neck = { -22, 0, 0 },
 		RightShoulder = { 158, 0, 22 }, LeftShoulder = { 158, 0, -22 }, RightElbow = { 24, 0, 0 }, LeftElbow = { 24, 0, 0 },
 		RightHip = { -12, 0, 0 }, RightKnee = { -20, 0, 0 }, LeftHip = { 28, 0, 0 }, LeftKnee = { -24, 0, 0 },
 	} },
-	{ t = 0.46, ease = "out", joints = {
+	{ t = 0.62, ease = "out", joints = {
 		Root = { -16, 0, 0, 0, -1.15, -0.5 }, Waist = { -42, 0, 0 }, Neck = { 40, 0, 0 },
 		RightShoulder = { 34, 0, 26 }, LeftShoulder = { 34, 0, -26 }, RightElbow = { 12, 0, 0 }, LeftElbow = { 12, 0, 0 },
 		RightHip = { 66, 0, 0 }, RightKnee = { -88, 0, 0 }, LeftHip = { 4, 0, 0 }, LeftKnee = { -66, 0, 0 },
 	} },
-	{ t = 0.66, ease = "sine", joints = {
+	{ t = 0.82, ease = "sine", joints = {
 		Root = { -14, 0, 0, 0, -1.05, -0.45 }, Waist = { -36, 0, 0 }, Neck = { 34, 0, 0 },
 		RightShoulder = { 26, 0, 30 }, LeftShoulder = { 26, 0, -30 }, RightElbow = { 16, 0, 0 }, LeftElbow = { 16, 0, 0 },
 		RightHip = { 62, 0, 0 }, RightKnee = { -84, 0, 0 }, LeftHip = { 6, 0, 0 }, LeftKnee = { -62, 0, 0 },
 	} },
-	{ t = 1.02, joints = {} },
+	{ t = 1.3, joints = {} },
 }
 -- the charge: down on the haunches, then head low behind the rams for three long strides
 local function stride(t: number, right: number, left: number): Key
@@ -838,45 +847,45 @@ local function stride(t: number, right: number, left: number): Key
 end
 local stampede: { Key } = {
 	{ t = 0, joints = {} },
-	{ t = 0.14, joints = {
+	{ t = 0.26, joints = {
 		Root = { 4, 0, 0, 0, -0.95, 0.5 }, Waist = { -14, 0, 0 }, Neck = { 12, 0, 0 },
 		RightShoulder = { 30, 0, 40 }, LeftShoulder = { 30, 0, -40 },
 		RightHip = { 58, 0, 0 }, RightKnee = { -92, 0, 0 }, LeftHip = { 30, 0, 0 }, LeftKnee = { -84, 0, 0 },
 	} },
-	stride(0.24, 64, -34),
-	stride(0.34, -34, 64),
-	stride(0.44, 64, -34),
-	{ t = 0.52, ease = "out", joints = {
+	stride(0.36, 64, -34),
+	stride(0.46, -34, 64),
+	stride(0.56, 64, -34),
+	{ t = 0.64, ease = "out", joints = {
 		Root = { -10, 0, 0, 0, -0.9, -0.6 }, Waist = { -36, 0, 0 }, Neck = { 40, 0, 0 },
 		RightShoulder = { 78, 0, 20 }, LeftShoulder = { 78, 0, -20 }, RightElbow = { 10, 0, 0 }, LeftElbow = { 10, 0, 0 },
 		RightHip = { 66, 0, 0 }, RightKnee = { -80, 0, 0 }, LeftHip = { -28, 0, 0 }, LeftKnee = { -30, 0, 0 },
 	} },
-	{ t = 0.68, ease = "sine", joints = {
+	{ t = 0.8, ease = "sine", joints = {
 		Root = { -6, 0, 0, 0, -0.75, -0.4 }, Waist = { -26, 0, 0 }, Neck = { 30, 0, 0 },
 		RightShoulder = { 60, 0, 24 }, LeftShoulder = { 60, 0, -24 }, RightElbow = { 18, 0, 0 }, LeftElbow = { 18, 0, 0 },
 		RightHip = { 56, 0, 0 }, RightKnee = { -72, 0, 0 }, LeftHip = { -20, 0, 0 }, LeftKnee = { -30, 0, 0 },
 	} },
-	{ t = 1, joints = {} },
+	{ t = 1.2, joints = {} },
 }
 -- the long bite: thrown from the hips, then hauled in with the whole back
 local devour: { Key } = {
 	{ t = 0, joints = {} },
-	{ t = 0.19, joints = {
+	{ t = 0.29, joints = {
 		Root = { 10, -22, 0, 0, -0.5, 0.5 }, Waist = { 22, -26, 0 }, Neck = { -14, 44, 0 },
 		RightShoulder = { -34, 0, 48 }, LeftShoulder = { 64, 0, -14 }, LeftElbow = { 24, 0, 0 },
 		RightHip = { -10, 0, 0 }, RightKnee = { -44, 0, 0 }, LeftHip = { 36, 0, 0 }, LeftKnee = { -48, 0, 0 },
 	} },
-	{ t = 0.32, ease = "out", joints = {
+	{ t = 0.42, ease = "out", joints = {
 		Root = { -14, 14, 0, 0, -0.85, -0.6 }, Waist = { -34, 18, 0 }, Neck = { 40, -28, 0 },
 		RightShoulder = { 82, 0, 10 }, LeftShoulder = { -40, 0, -46 }, RightElbow = { 8, 0, 0 },
 		RightHip = { 60, 0, 0 }, RightKnee = { -74, 0, 0 }, LeftHip = { -26, 0, 0 }, LeftKnee = { -28, 0, 0 },
 	} },
-	{ t = 0.5, ease = "sine", joints = {
+	{ t = 0.6, ease = "sine", joints = {
 		Root = { 12, -10, 0, 0, -0.6, 0.55 }, Waist = { 26, -16, 0 }, Neck = { -14, 24, 0 },
 		RightShoulder = { 36, 0, 30 }, LeftShoulder = { 24, 0, -34 }, RightElbow = { 74, 0, 0 }, LeftElbow = { 60, 0, 0 },
 		RightHip = { 40, 0, 0 }, RightKnee = { -48, 0, 0 }, LeftHip = { 12, 0, 0 }, LeftKnee = { -52, 0, 0 },
 	} },
-	{ t = 0.8, joints = {} },
+	{ t = 0.92, joints = {} },
 }
 
 local DATA: { [string]: { Key } } = {
@@ -884,8 +893,8 @@ local DATA: { [string]: { Key } } = {
 	Peal = mirrorKeys(toll),
 	Maw = maw,
 	Knell = knell,
-	Upheave = rise,
-	Felling = drop,
+	Upheave = later(rise, 0.13),
+	Felling = later(drop, 0.13),
 	Stampede = stampede,
 	Devour = devour,
 	Shear = shear,

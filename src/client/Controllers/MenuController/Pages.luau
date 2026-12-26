@@ -171,7 +171,7 @@ local FORMS: { { form: string, text: string, moves: { MoveInfo } } } = {
 	},
 	{
 		form = "Bellwether",
-		text = "A chimera: two ram-headed arms and a serpent. Slow to start, and the hardest hits of all.",
+		text = "A tank: two ram-headed arms and a serpent. The slowest swings, and the hardest hits of all.",
 		moves = {
 			{ icon = "Toll", name = "Toll", keys = { "M1", "R2" }, text = "One ram, the other, a bite that drags them in, then both rams come down together." },
 			{ icon = "Stampede", name = "Stampede", keys = { "E", "Y" }, text = "The rams lock in front and you charge. Hits up to 24 studs away.", move = "Stampede" },
