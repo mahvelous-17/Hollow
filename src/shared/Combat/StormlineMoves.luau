@@ -69,6 +69,7 @@ M.Moves = {
 		hitbox = box(7, 7, 8.5, 0.5, -4.25),
 		hitstop = 0.035, shake = 0.14, step = 3.2, moveSpeed = 0.7,
 		tendrils = {},
+		smears = {}, -- the renderer draws its own trails and bolts
 		sound = { swing = "swing", swingAt = 0.1, hit = "hit" },
 	} :: Move,
 
@@ -81,6 +82,7 @@ M.Moves = {
 		hitbox = box(9, 7, 8, 0.5, -4),
 		hitstop = 0.04, shake = 0.16, step = 3.2, moveSpeed = 0.7,
 		tendrils = {},
+		smears = {}, -- the renderer draws its own trails and bolts
 		sound = { swing = "swing", swingAt = 0.1, hit = "hit" },
 	} :: Move,
 
@@ -93,6 +95,7 @@ M.Moves = {
 		hitbox = box(11, 8, 9, 0.5, -4.5),
 		hitstop = 0.05, shake = 0.24, step = 3, moveSpeed = 0.6,
 		tendrils = {},
+		smears = {}, -- the renderer draws its own trails and bolts
 		sound = { swing = "swing", swingAt = 0.12, hit = "hit" },
 	} :: Move,
 
@@ -105,6 +108,7 @@ M.Moves = {
 		hitbox = box(8, 10, 10, 0, -5),
 		hitstop = 0.1, shake = 0.55, step = 3.2, moveSpeed = 0.4,
 		tendrils = {},
+		smears = {}, -- the renderer draws its own trails and bolts
 		sound = { swing = "swingHeavy", swingAt = 0.2, hit = "slam" },
 	} :: Move,
 
@@ -120,6 +124,7 @@ M.Moves = {
 		hitbox = box(9, 9, 9, 0.5, -4.5),
 		hitstop = 0.06, shake = 0.35, step = 3, moveSpeed = 0.4,
 		tendrils = {},
+		smears = {}, -- the renderer draws its own trails and bolts
 		sound = { swing = "swingHeavy", swingAt = 0.1, hit = "hit" },
 	} :: Move,
 
@@ -133,6 +138,7 @@ M.Moves = {
 		hitbox = box(9, 14, 10, -1, -4.5),
 		hitstop = 0.09, shake = 0.55, step = 1.5, moveSpeed = 0.3,
 		tendrils = {},
+		smears = {}, -- the renderer draws its own trails and bolts
 		sound = { swing = "swingHeavy", swingAt = 0.13, hit = "slam" },
 	} :: Move,
 
@@ -148,6 +154,7 @@ M.Moves = {
 		rush = { from = 0.07, to = 0.31, reach = 22 },
 		moveSpeed = 0.3,
 		tendrils = {},
+		smears = {}, -- the renderer draws its own trails and bolts
 		sound = { swing = "skewer", swingAt = 0.26, hit = "pierce" },
 	} :: Move,
 
@@ -167,6 +174,7 @@ M.Moves = {
 		hitbox = box(15, 8, 15, 0, 0), -- all round
 		hitstop = 0.03, shake = 0.16, step = 0, moveSpeed = 0.55,
 		tendrils = {},
+		smears = {}, -- the renderer draws its own trails and bolts
 		sound = { swing = "swing", swingAt = 0.12, hit = "hit" },
 	} :: Move,
 } :: { [string]: Move }
