@@ -493,31 +493,38 @@ RINGS = {
     "BellScale": (lambda: ring_link("BellScale", 26, 6, scale_section), lambda: ring_link("BellScale", 560, 240, scale_section), 1024),
 }
 
-for name in list(SDF) + list(RINGS):
-    if ONLY and name not in ONLY:
-        continue
-    if name in SDF:
-        f, box, tris, size, h = SDF[name]
-        low = game_mesh(name, f, box, h * 3, tris)
-    else:
-        low_fn, high_fn, size = RINGS[name]
-        low = low_fn()
-        surface.unwrap_ring(low)
-    co = np.array([v.co for v in low.data.vertices])
-    print("PIECE", name, "tris", sum(len(p.vertices) - 2 for p in low.data.polygons),
-          "min", co.min(0).round(4).tolist(), "max", co.max(0).round(4).tolist(), flush=True)
-    if "--nobake" not in ARGS:
+
+def build(K, SDF, RINGS):
+    """Mesh, unwrap, bake and export every piece asked for. `K` is the module whose looks are used."""
+    for name in list(SDF) + list(RINGS):
+        if ONLY and name not in ONLY:
+            continue
         if name in SDF:
-            v, t = polygonise(f, box, h * (1.8 if DRAFT else 1))
-            high = to_object(name + "_sculpt", *(v, t) if DRAFT else refine(f, v, t))
+            f, box, tris, size, h = SDF[name]
+            low = game_mesh(name, f, box, h * 3, tris)
         else:
-            high = high_fn(); high.name = name + "_sculpt"
-        surface.sculpt_and_bake(low, high, size // 2 if DRAFT else size, OUT, sys.modules[__name__], DRAFT)
-        bpy.data.objects.remove(high, do_unlink=True)
-    for a in [a.name for a in low.data.attributes if a.name in ("pa", "pt", "cap")]:
-        low.data.attributes.remove(low.data.attributes[a])
-    low.data.materials.clear()
-    low.data.materials.append(bpy.data.materials.new(name + "Mat"))
-    activate(low)
-    bpy.ops.export_scene.gltf(filepath=os.path.join(OUT, name + ".glb"), export_format="GLB", use_selection=True, export_apply=True, export_yup=True)
-    low.hide_render = True
+            low_fn, high_fn, size = RINGS[name]
+            low = low_fn()
+            surface.unwrap_ring(low)
+        co = np.array([v.co for v in low.data.vertices])
+        print("PIECE", name, "tris", sum(len(p.vertices) - 2 for p in low.data.polygons),
+              "min", co.min(0).round(4).tolist(), "max", co.max(0).round(4).tolist(), flush=True)
+        if "--nobake" not in ARGS:
+            if name in SDF:
+                v, t = polygonise(f, box, h * (1.8 if DRAFT else 1))
+                high = to_object(name + "_sculpt", *(v, t) if DRAFT else refine(f, v, t))
+            else:
+                high = high_fn(); high.name = name + "_sculpt"
+            surface.sculpt_and_bake(low, high, size // 2 if DRAFT else size, OUT, K, DRAFT)
+            bpy.data.objects.remove(high, do_unlink=True)
+        for a in [a.name for a in low.data.attributes if a.name in ("pa", "pt", "cap")]:
+            low.data.attributes.remove(low.data.attributes[a])
+        low.data.materials.clear()
+        low.data.materials.append(bpy.data.materials.new(name + "Mat"))
+        activate(low)
+        bpy.ops.export_scene.gltf(filepath=os.path.join(OUT, name + ".glb"), export_format="GLB", use_selection=True, export_apply=True, export_yup=True)
+        low.hide_render = True
+
+
+if __name__ == "__main__":
+    build(sys.modules[__name__], SDF, RINGS)

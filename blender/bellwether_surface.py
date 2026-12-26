@@ -355,12 +355,12 @@ def sculpt_and_bake(low, high, size, out_dir, K, draft=False):
     high.select_set(True)
     bpy.context.view_layer.objects.active = high
     p, nrm = coords(high), coords(high, "normals")
-    h, col, rough, glow = LOOKS[name](p, high, K)
+    h, col, rough, glow, *metal = LOOKS[name](p, high, K)                                  # metal is optional
     print("SCULPT", name, len(p), "relief", h.min().round(4), h.max().round(4), "glow", glow.mean().round(3), flush=True)
     high.data.vertices.foreach_set("co", (p + nrm * h[:, None]).astype(np.float32).ravel())
     high.data.update()
     _color_attr(high.data, "c_col", col)
-    _color_attr(high.data, "c_rg", np.stack([rough, glow, glow], 1))
+    _color_attr(high.data, "c_rg", np.stack([rough, glow, metal[0] if metal else glow], 1))
     scene.render.engine = "CYCLES"
     scene.cycles.device = "CPU"
     if scene.world is None:
@@ -394,3 +394,5 @@ def sculpt_and_bake(low, high, size, out_dir, K, draft=False):
     _save(nor, path("normal"))
     _save(rg[:, :, 0] + 0.12 * (1 - ao), path("rough"))
     _save(rg[:, :, 1], path("glow"))
+    if metal:
+        _save(rg[:, :, 2], path("metal"))
