@@ -7,7 +7,7 @@ Hollow is an original open-world Tokyo ghoul game for Roblox. Think free-roam ci
 - `blender/` — Blender Python scripts that build the modular prop kits (`hollow_kit.py`, `hollow_kit2.py`) and export `.glb` files into `blender/out/`. Run headless: `blender -b -P blender/hollow_kit.py -- blender/out/hollow_kit.glb`.
 - `assets/` — textures such as the night skybox.
 - `src/shared`, `src/server`, `src/client` — the **game runtime** (Rojo layout, see `default.project.json`). Read `docs/FOUNDATION.md` before adding a system: it defines the bootstrap, `Net` remotes, `PlayerState`, `Movement` locks, character attributes and the camera API.
-- `vault/` — the shared Obsidian vault. Research lives in `vault/Research/`, start at `Cyberpunk buildings/00 Index.md`. Read the relevant note before changing how the city is built.
+- `vault/` — older notes, kept for reference. New notes go in the Roblox-Knowledge repo (see Working together). City research lives in `vault/Research/`, start at `Cyberpunk buildings/00 Index.md`. Read the relevant note before changing how the city is built.
 
 ## Rules that always apply
 - **Original IP only.** Inspired by real Tokyo street patterns. No real brands, logos, anime locations, characters or copied Cyberpunk 2077 art. Take techniques, not assets.
@@ -28,5 +28,6 @@ Hollow is an original open-world Tokyo ghoul game for Roblox. Think free-roam ci
 - After changing a runtime file, copy it to the matching Studio instance and keep both identical.
 
 ## Working together
-- Two people share this repo. Pull before you start and push when you stop. Write new design notes into `vault/` so both people (and Claude) see them.
-- Save screenshots of new work into `vault/Attachments/` and embed them in a note.
+- Two people share this repo. Pull before you start and push when you stop. Code and its pull requests stay in this repo.
+- Write new notes in the shared [Roblox-Knowledge](https://github.com/mahvelous-17/Roblox-Knowledge) repo, not in `vault/`: design notes go in `Research/Collaborator/Design/`, on a branch for review. Read that repo's `CLAUDE.md` first. If you can't open it, ask for access.
+- Save screenshots of new work into `Research/Collaborator/Attachments/` in that repo and embed them in a note.
