@@ -14,6 +14,9 @@
 	    lip raked into three points;
 	  * wet muscle between the plates that glows from its clefts (an emissive
 	    mask, turned up at night);
+	  * rose light in the seams of the armour, the grooves and edges of the
+	    blades and the veins of the spear. It runs from the wound to the spear in
+	    slow pulses, and a wind-up fills the whole tail with it until the hit;
 	  * a large hooked sickle blade on each side that sweeps back toward the
 	    root, and a hooked dorsal spike on every other segment;
 	The tip is a flat lance head.
@@ -50,7 +53,8 @@
 	stages are reported through the callback given to init (see GrowEvent).
 
 	API mirrors Tendrils: init, setOut, hide, strike, freeze, tip; plus erupt.
-	The moves themselves are data in shared Combat/MyriadMoves.
+	The moves themselves are data in shared Combat/MyriadMoves; what they do to the
+	air and the road (ghost trails, cuts, thorns, splashes) is MyriadFX.
 ]]
 
 local CollectionService = game:GetService("CollectionService")
@@ -66,8 +70,11 @@ local Kits = require(Shared:WaitForChild("Kits"))
 local Block = require(ReplicatedStorage:WaitForChild("Hollow"):WaitForChild("Combat"):WaitForChild("Block"))
 local MarrowLash = require(Shared:WaitForChild("MarrowLash"))
 local Tendrils = require(script.Parent:WaitForChild("Tendrils"))
+local Fx = require(script.Parent:WaitForChild("Fx"))
+local Venom = require(script.Parent:WaitForChild("MyriadFX"))
 
 local Myriad = {}
+Myriad.GLOW = Venom.GLOW
 
 type Side = "R" | "L" | "Low"
 
@@ -313,6 +320,8 @@ type Seg = {
 	plate: BasePart,
 	blades: { BasePart }, -- [1] right, [2] left
 	spike: BasePart?,
+	lights: { SurfaceAppearance }, -- of all of these
+	lit: number, -- how brightly they are glowing
 }
 
 type Strike = { move: MarrowLash.Move, start: number, frozenFor: number, freezeUntil: number }
@@ -322,6 +331,10 @@ type Tail = {
 	nodes: number,
 	segs: { Seg },
 	spear: BasePart,
+	spearLight: SurfaceAppearance?,
+	spearLit: number,
+	mist: ParticleEmitter?, -- off the spear, thicker as the tail winds up
+	lamp: PointLight?,
 	-- one continuous muscle per tail: overlapping textured links along a smooth
 	-- curve through the nodes, slimmer than the plates
 	flesh: { BasePart },
@@ -382,6 +395,7 @@ type Rig = {
 	strike: Strike?,
 	block: Strike?, -- the held shell: Carapace's wrap without an end until it is released
 	shudderAt: number,
+	heat: number, -- 0 at rest, 1 wound up, above it for the moment of a hit
 	lastYaw: number?,
 	phase: number,
 	wavePhase: number,
@@ -459,6 +473,12 @@ end
 local GLOW_DAY, GLOW_NIGHT = 1.2, 9
 local isNight = false
 local CORE_SUB = 3 -- muscle links per node interval
+
+-- the light in the armour, from its darkest to the crest of a pulse
+local ARMOUR_DAY, ARMOUR_NIGHT = Vector2.new(1.0, 3.6), Vector2.new(0.7, 3.4)
+local PULSE_HZ = 0.55
+local HEAT_UP, HEAT_DOWN = 14, 4.5 -- how fast a wind-up fills the tails with light, and how fast it drains
+local GLOW_STEP = 0.25 -- brightness moves in steps, so a part that barely changed is left alone
 
 local bulkParts: { BasePart } = {}
 local bulkCFrames: { CFrame } = {}
@@ -588,7 +608,15 @@ local function buildTail(def: TailDef, index: number, folder: Model): Tail
 			plate = kitPart("Plate" .. tag, "Plate", folder),
 			blades = { kitPart("BladeR" .. tag, "Blade", folder), kitPart("BladeL" .. tag, "Blade", folder) },
 			spike = if i % 2 == 1 then kitPart("Spike" .. tag, "Spike", folder) else nil,
+			lights = {},
+			lit = -1,
 		}
+		for _, p in { seg.plate, seg.blades[1], seg.blades[2], seg.spike :: any } do
+			local sa = p:FindFirstChildOfClass("SurfaceAppearance")
+			if sa then
+				table.insert(seg.lights, sa)
+			end
+		end
 		segs[i] = seg
 	end
 	local nodes = def.segs + 2
@@ -635,11 +663,47 @@ local function buildTail(def: TailDef, index: number, folder: Model): Tail
 		lump = p
 	end
 	local restLines, restBacks = restFrames(def)
+	local spear = kitPart("Spear" .. index, "Spear", folder)
+	local mist: ParticleEmitter? = nil
+	local glow: PointLight? = nil
+	if def.bud then
+		local at = Instance.new("Attachment")
+		at.Name = "Venom"
+		at.Parent = spear
+		local e = Instance.new("ParticleEmitter")
+		e.Texture = Venom.MIST
+		e.FlipbookLayout = Enum.ParticleFlipbookLayout.Grid8x8
+		e.FlipbookMode = Enum.ParticleFlipbookMode.OneShot
+		e.Color = ColorSequence.new(Color3.fromRGB(196, 30, 128), Color3.fromRGB(60, 16, 72))
+		e.LightEmission, e.LightInfluence = 0.25, 0.3
+		e.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.5), NumberSequenceKeypoint.new(1, 1.9) })
+		e.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.55), NumberSequenceKeypoint.new(0.5, 0.65), NumberSequenceKeypoint.new(1, 1) })
+		e.Lifetime = NumberRange.new(0.6, 1.1)
+		e.Speed = NumberRange.new(0.3, 1.2)
+		e.SpreadAngle = Vector2.new(180, 180)
+		e.Rotation = NumberRange.new(0, 360)
+		e.RotSpeed = NumberRange.new(-40, 40)
+		e.Acceleration = Vector3.new(0, 1.5, 0)
+		e.Rate = 0
+		e.Parent = at
+		mist = e
+		local l = Instance.new("PointLight")
+		l.Color = Color3.fromRGB(255, 50, 150)
+		l.Range = 10
+		l.Brightness = 0
+		l.Shadows = false
+		l.Parent = at
+		glow = l
+	end
 	return {
 		def = def,
 		nodes = nodes,
 		segs = segs,
-		spear = kitPart("Spear" .. index, "Spear", folder),
+		spear = spear,
+		spearLight = spear:FindFirstChildOfClass("SurfaceAppearance"),
+		spearLit = -1,
+		mist = mist,
+		lamp = glow,
 		flesh = flesh,
 		fleshGlow = nil,
 		wound = kitPart("Wound" .. index, "Flesh", folder),
@@ -705,6 +769,7 @@ local function buildRig(model: Model): Rig
 		strike = nil,
 		block = nil,
 		shudderAt = -math.huge,
+		heat = 0,
 		lastYaw = nil,
 		phase = math.random() * 10,
 		wavePhase = 0,
@@ -852,6 +917,33 @@ local function drawTail(rig: Rig, tail: Tail, striking: number)
 	local pos, tangents, lens = tail.pos, tail.tangents, tail.lens
 	local girth, bloom = tail.girth, tail.bloom
 
+	-- the light in the armour: two pulses on their way to the spear, over a wind-up's glow
+	local clock = os.clock()
+	local span = if isNight then ARMOUR_NIGHT else ARMOUR_DAY
+	local heat = if def.bud then rig.heat else 1
+	local function shine(u: number): number
+		local ph = (u * 1.15 - clock * (PULSE_HZ + 0.9 * math.min(heat, 1)) + def.phase * 0.16) % 1
+		local pulse = math.exp(-((ph - 0.5) / 0.13) ^ 2)
+		local v = span.X + (span.Y - span.X) * math.max(pulse, math.min(heat, 1) * (0.55 + 0.45 * u)) + 3 * math.max(heat - 1, 0)
+		return math.round(v / GLOW_STEP) * GLOW_STEP
+	end
+	do
+		local v = shine(1) * 1.15
+		if tail.spearLit ~= v then
+			tail.spearLit = v
+			if tail.spearLight then
+				tail.spearLight.EmissiveStrength = v
+			end
+		end
+		local grown = if def.bud then tail.armour else 0
+		if tail.mist then
+			tail.mist.Rate = grown * (3 + 22 * math.min(heat, 1.3))
+		end
+		if tail.lamp then
+			tail.lamp.Brightness = grown * ((if isNight then 0.35 else 0.15) + 1.1 * heat)
+		end
+	end
+
 	-- segments ---------------------------------------------------------------
 	local W = def.width
 	for i = 1, def.segs do
@@ -860,6 +952,13 @@ local function drawTail(rig: Rig, tail: Tail, striking: number)
 		local P, T, N = pos[n], tangents[n], tail.dorsal[n]
 		local B = T:Cross(N)
 		local u = (n - 1) / (nodes - 1)
+		local v = shine(u)
+		if seg.lit ~= v then
+			seg.lit = v
+			for _, sa in seg.lights do
+				sa.EmissiveStrength = v
+			end
+		end
 		local gw, open = girth[n], bloom[n]
 		local w = W * widthAt(u) * gw
 		-- young plates are short islands on the raw muscle; they close up as they harden
@@ -1282,6 +1381,16 @@ local function advanceGrowth(rig: Rig, want: boolean, lower: BasePart, tcf: CFra
 		if cb then
 			cb(rig.model, event, index, pos, dir, rig.rushed)
 		end
+		-- each arm comes out in a splash of what it is made of, and lights up as it opens
+		if event == "tear" then
+			Venom.splash(pos, dir + Vector3.new(0, 0.5, 0), if rig.rushed then 1.6 else 2.3)
+			Venom.mist(pos, dir, 1.4, 2)
+		elseif event == "spread" then
+			rig.heat = math.max(rig.heat, 1.35)
+			Venom.glints(pos, Vector3.yAxis, 8, 16)
+		elseif event == "retract" then
+			Venom.mist(pos, dir, 1.6, 4)
+		end
 	end
 	local back = -tcf.LookVector
 	local home = (lower.CFrame * CFrame.new(0, 0.15, 0.55)).Position
@@ -1356,6 +1465,18 @@ local function update(rig: Rig, root: BasePart, torso: BasePart, lower: BasePart
 	rig.waveHz += ((if strike then WAVE_HZ_STRIKE else WAVE_HZ_IDLE) - rig.waveHz) * ease(4, dt)
 	rig.waveAmp += ((if strike then WAVE_AMP_STRIKE else WAVE_AMP_IDLE) - rig.waveAmp) * ease(4, dt)
 	rig.wavePhase = (rig.wavePhase + rig.waveHz * dt) % 1
+	-- light gathers through the wind-up and is let go with the last hit
+	local want = 0
+	if strike then
+		local move = strike.move
+		local lt = clock - strike.start - strike.frozenFor
+		if move.wrap then
+			want = 0.55
+		elseif lt < (move.settleAt or move.hitAt) + 0.04 then
+			want = 1
+		end
+	end
+	rig.heat += (want - rig.heat) * ease(if want > rig.heat then HEAT_UP else HEAT_DOWN, dt)
 	local tcf = torso.CFrame
 	-- how far the body turned since the last frame (skipped if it is lying down)
 	local look = root.CFrame.LookVector
@@ -1426,6 +1547,10 @@ local function step()
 	local ct = Lighting.ClockTime
 	isNight = ct >= 18 or ct < 6.3
 	lastClock = clock
+	local camera = Workspace.CurrentCamera
+	if camera then
+		Venom.step(clock, camera.CFrame.Position)
+	end
 	table.clear(bulkParts)
 	table.clear(bulkCFrames)
 
@@ -1526,6 +1651,7 @@ end
 function Myriad.init(folder: Folder, growCallback: GrowCallback)
 	fxFolder = folder
 	onGrow = growCallback
+	Venom.init(folder)
 	RunService:BindToRenderStep("HollowMyriad", Enum.RenderPriority.Character.Value + 3, step)
 	-- fetch the kit early, or the first attack shows bare white meshes
 	task.spawn(function()
@@ -1574,7 +1700,169 @@ function Myriad.shudder(model: Model)
 	local rig = rigs[model]
 	if rig then
 		rig.shudderAt = os.clock()
+		rig.heat = 1.6
+		local at = model:GetPivot()
+		local mid = at.Position + at.LookVector * 2.6 + Vector3.yAxis * 0.4
+		Venom.shards(mid, at.LookVector, 6, 22, 0.55)
+		Venom.glints(mid, at.LookVector, 14, 34)
+		Venom.splash(mid, at.LookVector, 1.8, 0.3)
 	end
+end
+
+--- What a move does to the air and the road.
+local function perform(model: Model, rig: Rig, strike: Strike)
+	local move = strike.move
+	local id, hitAt = move.id, move.hitAt
+	local up = Vector3.yAxis
+	local function going(): boolean
+		return model.Parent ~= nil and rig.strike == strike
+	end
+	local function at(t: number, fn: (root: BasePart, aim: Vector3) -> ())
+		task.delay(math.max(t, 0), function()
+			local root = model:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if root and going() then
+				fn(root, root.CFrame.LookVector)
+			end
+		end)
+	end
+	-- the ghost that runs after a spear
+	for _, smear in move.smears or {} do
+		at(smear.from, function()
+			Venom.trail(function()
+				return if going() then Myriad.tip(model, smear.side) else nil
+			end, smear.to - smear.from, if move.heavy then 1.7 else 1.35)
+		end)
+	end
+	-- a sweep round the body. tilt: degrees it rolls (90 stands it up)
+	local function cut(t: number, tilt: number, def: Venom.Cut, high: number, side: number?)
+		local place = CFrame.new(side or 0, high, -0.5) * CFrame.Angles(0, 0, math.rad(tilt))
+		at(t, function(root)
+			Venom.cut(function()
+				return if root.Parent then root.CFrame * place else nil
+			end, def)
+		end)
+	end
+	local mine = model == Players.LocalPlayer.Character
+
+	if id == "Shear" then
+		cut(hitAt - 0.1, -9, { radius = 9, from = 105, to = -22, sweep = 0.12, fade = 0.26 }, 0.9)
+		cut(hitAt - 0.1, 9, { radius = 8.4, from = -105, to = 22, sweep = 0.12, fade = 0.26 }, 1.3)
+	elseif id == "Undertow" then
+		cut(hitAt - 0.11, 3, { radius = 9.6, from = -110, to = 42, sweep = 0.13, fade = 0.3 }, -1.7)
+		for k = 0, 2 do -- it rakes the road up as it passes
+			at(hitAt - 0.05 + 0.035 * k, function(root)
+				local a = math.rad(-48 + 38 * k)
+				Venom.thorns(root.CFrame * Vector3.new(math.sin(a) * 8.6, -1, -math.cos(a) * 8.6), 1.5, 0.3, root.CFrame.RightVector * 0.7, k ~= 1)
+			end)
+		end
+	elseif id == "Drumbeat" then
+		for k, t in { hitAt, move.hits[1].at, move.hits[2].at } do
+			at(t - 0.05, function(root)
+				local side = ({ 1.1, -1.1, 0 })[k]
+				local place = CFrame.new(side, ({ 1.4, 0.9, -0.4 })[k], -8)
+				Venom.drill(function()
+					return if root.Parent then root.CFrame * place else nil
+				end, 1.25, 8, 0.2)
+			end)
+			at(t, function(root, aim)
+				Venom.glints(root.Position + aim * 11 + up * 0.5, aim, 8, 34)
+			end)
+		end
+	elseif id == "Auger" then
+		at(0.1, function(root, aim) -- it winds up over the shoulder
+			Venom.mist(root.Position - aim * 2 + up * 4, up, 2, 3)
+		end)
+		at(hitAt - 0.12, function(root)
+			local began = os.clock()
+			Venom.drill(function()
+				local go = math.clamp((os.clock() - began) / 0.14, 0, 1)
+				return if root.Parent then root.CFrame * CFrame.new(0.4 * (1 - go), 1.6 - 0.8 * go, -2 - 6.5 * go) else nil
+			end, 3.3, 11, 0.42)
+		end)
+		at(hitAt - 0.02, function(root, aim)
+			local side = root.CFrame.RightVector
+			for _, s in { -1, 1 } do -- the road splits into thorns on both sides of it
+				Venom.row(root.Position + aim * 4 + side * s * 2.2, root.Position + aim * 17 + side * s * 4.2, 5, 2.1, 0.16, 0.5)
+			end
+			local front = root.Position + aim * 13 + up * 0.8
+			Venom.burst(front, aim + up * 0.2, 8.5)
+			Venom.splash(front, aim, 6.5, 0.5)
+			if mine then
+				Fx.shake(0.5, 0.35)
+			end
+		end)
+	elseif id == "Breach" then
+		cut(hitAt - 0.09, 84, { radius = 8.6, from = -95, to = 78, sweep = 0.14, fade = 0.28 }, 0.6, 1.6)
+		cut(hitAt - 0.09, 96, { radius = 8.6, from = -95, to = 78, sweep = 0.14, fade = 0.28 }, 0.6, -1.6)
+		at(hitAt - 0.02, function(root, aim)
+			local foot = root.Position + aim * 8.5
+			Venom.thorns(foot, 3.4, 0.55)
+			Venom.splash(foot - up * 2.6, up, 6, 0.55)
+			Venom.glints(foot - up * 2, up, 16, 48)
+		end)
+	elseif id == "Collapse" then
+		cut(hitAt - 0.1, 84, { radius = 9, from = 110, to = -48, sweep = 0.12, fade = 0.26 }, 0.8, 1.2)
+		cut(hitAt - 0.1, 96, { radius = 9, from = 110, to = -48, sweep = 0.12, fade = 0.26 }, 0.8, -1.2)
+		at(hitAt + 0.03, function(root, aim)
+			local foot = root.Position + aim * 8.5
+			Venom.burst(foot - up * 1.5, up, 7)
+			Venom.thorns(foot, 5, 0.7)
+			for k = 0, 5 do
+				local a = k / 6 * 2 * math.pi
+				Venom.thorns(foot + Vector3.new(math.cos(a), 0, math.sin(a)) * 6, 2.2, 0.55, Vector3.new(math.cos(a), 0, math.sin(a)) * 0.6, true)
+			end
+		end)
+	elseif id == "Burrow" then
+		at(0.29, function(root)
+			for _, s in { -1, 1 } do -- where the tails go in
+				local hole = root.CFrame * Vector3.new(2.6 * s, -2.8, -6.5)
+				Venom.splash(hole, up, 3, 0.45)
+				Venom.thorns(hole, 1.6, 0.35, nil, true)
+				Venom.mist(hole, up, 1.6, 2)
+			end
+		end)
+	elseif id == "Carapace" then
+		at(0.06, function(root)
+			for k = 0, 1 do -- two ghosts wind round the body the other way
+				local began = os.clock()
+				Venom.trail(function()
+					local t = os.clock() - began
+					local a = (if k == 0 then 1 else -1) * t * 11 + k * math.pi
+					return if going() and root.Parent then root.CFrame * Vector3.new(math.sin(a) * 4.2, -2.4 + 5.2 * t / 0.7, math.cos(a) * 4.2) else nil
+				end, 0.7, 0.95, 0.24)
+			end
+			Venom.flare(root.Position, 2.4, 14, 0.7)
+		end)
+	elseif id == "Bristle" then
+		at(hitAt - 0.05, function(root)
+			local mid = root.Position
+			for k = 0, 9 do
+				local a = k / 10 * 2 * math.pi
+				local out = Vector3.new(math.cos(a), 0, math.sin(a))
+				Venom.thorns(mid + out * 5, 2.4, 0.6, out * 0.9, k % 2 == 0)
+				task.delay(0.06, Venom.thorns, mid + out * 9, 3, 0.5, out * 0.7, true)
+			end
+			Venom.splash(mid - up * 2, up, 9, 0.55)
+			Venom.burst(mid + up, up, 9)
+		end)
+		for s = -1, 1, 2 do
+			cut(hitAt - 0.06, 4 * s, { radius = 10, from = 150 * s, to = -150 * s, sweep = 0.2, fade = 0.3 }, 0.6 * s)
+		end
+	end
+end
+
+--- A strike landed: it goes off in crystal and liquid where it hit.
+function Myriad.hit(model: Model, pos: Vector3, aim: Vector3, heavy: boolean)
+	local rig = rigs[model]
+	if rig then
+		rig.heat = 1.9
+	end
+	Venom.burst(pos, aim + Vector3.new(0, 0.35, 0), if heavy then 7.5 else 4.6)
+end
+
+--- Burrow: the road breaks open over the tails as they dig toward `spot`.
+function Myriad.tunnel(from: Vector3, spot: Vector3, delay: number)
+	Venom.row(from, spot, math.clamp(math.round((spot - from).Magnitude / 2.4), 2, 9), 1.15, math.max(delay - 0.1, 0.05), 0.22)
 end
 
 function Myriad.setOut(model: Model, out: boolean)
@@ -1608,7 +1896,9 @@ function Myriad.strike(model: Model, moveId: string)
 	end
 	local rig = getRig(model)
 	local now = os.clock()
-	rig.strike = { move = move, start = now, frozenFor = 0, freezeUntil = 0 }
+	local strike: Strike = { move = move, start = now, frozenFor = 0, freezeUntil = 0 }
+	rig.strike = strike
+	perform(model, rig, strike)
 	-- an NPC's attack pulls it out; a player's is only out while the server says so (1)
 	if not Players:GetPlayerFromCharacter(model) then
 		rig.predictedUntil = now + MarrowLash.MARROW_LINGER
@@ -1632,6 +1922,17 @@ function Myriad.erupt(model: Model, spot: Vector3, facing: Vector3, delay: numbe
 	end
 	jaw.cf = CFrame.lookAlong(spot, facing)
 	jaw.hitAt = os.clock() + delay
+	rig.heat = 1.6
+	task.delay(math.max(delay - 0.02, 0), function()
+		Venom.thorns(spot + Vector3.yAxis, 5.2, 0.6)
+		Venom.splash(spot, Vector3.yAxis, 8, 0.6)
+		Venom.burst(spot + Vector3.yAxis * 2.5, Vector3.yAxis, 7)
+		for k = 0, 6 do
+			local a = k / 7 * 2 * math.pi
+			local out = Vector3.new(math.cos(a), 0, math.sin(a))
+			Venom.thorns(spot + out * 6.2 + Vector3.yAxis, 2, 0.5, out * 0.8, true)
+		end
+	end)
 end
 
 --- The strike was parried: each striking tail catches on the guard, then goes back to rest.

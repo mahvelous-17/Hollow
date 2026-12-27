@@ -9,7 +9,7 @@
 #   _color   sRGB, with ambient occlusion from the sculpt multiplied in
 #   _normal  tangent space, OpenGL (+Y), what Roblox expects
 #   _rough / _metal   greyscale
-#   _glow    greyscale emissive mask (flesh only)
+#   _glow    greyscale emissive mask: the light in the seams, grooves and edges
 #
 # Design rules learnt from playtests: hard edges stay hard (nothing here rounds
 # the silhouette), no bright crack network over the armour (it read as lava
@@ -194,6 +194,14 @@ BONE = np.array((0.34, 0.25, 0.37))       # worn edges
 JET = np.array((0.0085, 0.0045, 0.013))   # blades
 STEEL = np.array((0.30, 0.24, 0.36))      # ground cutting edge
 CLOT = np.array((0.070, 0.003, 0.006))    # dried blood
+VENOM = np.array((0.80, 0.012, 0.30))     # the light inside: rose at the skirt of a seam
+HOT = np.array((1.0, 0.36, 0.70))         # and nearly white where it is deepest
+
+
+def lit(col, glow):
+    """Roblox multiplies the glow by the colour map, so the light is painted in as well."""
+    g = np.clip(glow, 0, 1)
+    return mix(col, mix(VENOM, HOT, sstep(0.55, 1.0, g)), sstep(0.02, 0.35, g))
 
 
 def horn(p, seed, along=(26, 1.6, 26)):
@@ -301,8 +309,18 @@ def look_plate(p, ob):
     rough = mix(rough, 0.24, wear) + 0.25 * chip + 0.2 * cut
     rough = mix(rough, 0.16, 0.7 * front * sstep(-0.2, 0.6, mid))  # wet where it slides over flesh
     rough = mix(rough, 0.34 + 0.2 * np.clip(fold, 0, 1) ** 2, flank)
-    metal = (0.10 + 0.35 * wear * (1 - chip)) * (1 - flank)
-    return h, finish(col, rough, metal)
+    # beetle sheen: violet, wine and steel blue drifting into each other
+    drift = noise(p, 1.3, 81, 2)
+    sheen = mix(np.array((0.085, 0.010, 0.120)), np.array((0.016, 0.022, 0.130)), sstep(-0.5, 0.6, drift))
+    col = mix(col, sheen, 0.55 * back * (1 - dark) * (1 - wear) * (1 - chip) * (inner < 0.5))
+    metal = np.maximum(0.10 + 0.35 * wear * (1 - chip), 0.55 * back * (1 - dark)) * (1 - flank)
+    # light in the two sutures and the side gutter, swelling toward the front, and none in between
+    seam = np.exp(-((lw - sut_c) / 0.011) ** 2) * sstep(0.12, 0.2, t) * (1 - sstep(0.60, 0.74, t))
+    side = np.exp(-((lw - 0.735) / 0.012) ** 2) * sstep(0.16, 0.3, t) * (1 - sstep(0.62, 0.86, t))
+    halo = np.exp(-np.abs(lw - sut_c) / 0.05) * sstep(0.12, 0.2, t) * (1 - sstep(0.60, 0.74, t))
+    lip = 0.8 * np.exp(-((t - 0.05) / 0.018) ** 2) * sstep(0.12, 0.4, lat)
+    glow = np.clip((seam + 0.75 * side + 0.10 * halo) * back + lip * back, 0, 1) * (1 - chip) * (inner < 0.5) * (1 - spike)
+    return h, finish(lit(col, glow), rough, metal, glow)
 
 
 def look_blade(p, ob):
@@ -359,7 +377,12 @@ def look_blade(p, ob):
     rough = 0.27 + 0.035 * big + 0.02 * fib + 0.25 * fuller + 0.12 * ridges + 0.10 * root
     rough = mix(rough, 0.20, steel) + 0.12 * cut + 0.2 * nick
     metal = 0.15 + 0.5 * steel + 0.15 * sstep(0.3, 0.9, edge)
-    return h, finish(col, rough, metal)
+    # the groove is full of light at the root and thins to a thread; the cutting edge carries it to the point
+    core = np.clip(1 - (fw / 0.42) ** 2, 0, 1) * fe * (1 - 0.35 * u)
+    skirt = 0.16 * np.exp(-np.clip(fw - 0.4, 0, 9) / 0.5) * fe
+    rim = sstep(0.055, 0.0, d) * (v < 0.6) * sstep(0.16, 0.5, u)
+    glow = np.clip(core + skirt + 0.9 * rim, 0, 1) * (1 - nick)
+    return h, finish(lit(col, glow), rough, metal, glow)
 
 
 def look_spear(p, ob):
@@ -430,7 +453,12 @@ def look_spear(p, ob):
     rough = 0.27 + 0.06 * big + 0.03 * fib + 0.3 * ch + 0.3 * pore + 0.2 * shade - 0.06 * step + 0.12 * collar
     rough = mix(rough, 0.2, np.maximum(steel * 0.8, wear)) + 0.18 * cut + 0.2 * nick
     metal = 0.12 + 0.4 * np.maximum(steel, wear)
-    return h, finish(col, rough, metal)
+    # light along the channels beside the ridge, under each overlapping plate, and down both edges
+    vein = np.exp(-((away - 0.34) / 0.045) ** 2) * m
+    under = np.clip(shade * (step < 0.4), 0, 1) ** 2 * sstep(0.12, 0.5, away) * fade * 0.75
+    blade = np.exp(-(np.arctan2(sa, np.abs(ca)) / 0.05) ** 2) * sstep(0.2, 0.45, u)
+    glow = np.clip(vein + under + 0.95 * blade, 0, 1) * (1 - nick)
+    return h, finish(lit(col, glow), rough, metal, glow)
 
 
 def look_flesh(p, ob):
@@ -464,7 +492,7 @@ def look_flesh(p, ob):
     col = mix(col, fat, 0.55 * web)
     col = mix(col, CLOT, 0.65 * clot * (1 - web))
     glow = np.clip(cleft * (1 - 0.75 * web) * (1 - 0.6 * clot) + 0.10 * prof * (1 - clot), 0, 1)
-    col = mix(col, np.array((0.85, 0.05, 0.02)), 0.75 * cleft * (1 - web) * (1 - 0.6 * clot))
+    col = mix(col, np.array((0.90, 0.03, 0.26)), 0.80 * cleft * (1 - web) * (1 - 0.6 * clot))
     rough = 0.24 + 0.08 * micro + 0.12 * web + 0.15 * clot + 0.1 * cleft
     return h, finish(col, rough, np.zeros(len(p)), glow)
 
@@ -472,8 +500,9 @@ def look_flesh(p, ob):
 LOOKS = {"MyriadPlate": look_plate, "MyriadBlade": look_blade, "MyriadSpike": look_blade,
          "MyriadSpear": look_spear, "MyriadFlesh": look_flesh}
 CAGE = {"MyriadPlate": 0.032, "MyriadFlesh": 0.09, "MyriadSpear": 0.05, "MyriadBlade": 0.03, "MyriadSpike": 0.025}
-# which greyscale maps a piece gets besides roughness (default: metal)
+# which greyscale maps a piece gets besides roughness (default: ARMOUR_MAPS)
 MAPS = {"MyriadFlesh": ("glow",)}
+ARMOUR_MAPS = ("metal", "glow")
 
 
 # ------------------------------------------------------------------ bake
@@ -592,5 +621,5 @@ def sculpt_and_bake(low, high, size, out_dir):
     _save(nor, path("normal"))
     _save(rmg[:, :, 0] + 0.12 * (1 - np.clip(ao, 0, 1)), path("rough"))
     for kind, channel in (("glow", 2), ("metal", 1)):
-        if kind in MAPS.get(name, ("metal",)):
+        if kind in MAPS.get(name, ARMOUR_MAPS):
             _save(rmg[:, :, channel], path(kind))
