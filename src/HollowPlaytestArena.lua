@@ -18,9 +18,9 @@ local WALL_TOP = 460 -- above Config.Flight.Ceiling
 
 local M = Enum.Material
 local rgb = Color3.fromRGB
-local ASPHALT, PAVING, CONCRETE, METAL = rgb(58, 58, 60), rgb(150, 148, 144), rgb(150, 148, 143), rgb(74, 78, 84)
+local ASPHALT, PAVING, CONCRETE, METAL = rgb(104, 105, 110), rgb(176, 174, 168), rgb(150, 148, 143), rgb(74, 78, 84)
 local PAINT = rgb(222, 222, 214)
-local VARIANTS = { [M.Asphalt] = "HollowWetAsphalt", [M.Pavement] = "HollowSidewalk", [M.Concrete] = "HollowConcrete", [M.Granite] = "HollowStone", [M.Metal] = "HollowSteel" }
+local VARIANTS = { [M.Asphalt] = "HollowAsphalt", [M.Pavement] = "HollowSidewalk", [M.Concrete] = "HollowConcrete", [M.Granite] = "HollowStone", [M.Metal] = "HollowSteel" }
 local PROPS = { "VendingMachine", "UtilityPole", "StreetLight", "Shopfront", "RoofUnit", "WaterTank", "Planter", "Guardrail", "Bicycle",
 	"LaneLamp", "Tree", "BlossomTree", "Bench", "Hokora" }
 
@@ -201,7 +201,7 @@ function A.build(parent, opts)
 	end
 
 	---------------------------------------------------------------- NE: coin parking
-	box("Parking", "LotSurface", 34, 112, KERB, KERB + 0.12, -92, -34, rgb(62, 63, 68), M.Asphalt)
+	box("Parking", "LotSurface", 34, 112, KERB, KERB + 0.12, -92, -34, rgb(112, 113, 120), M.Concrete)
 	for i = 0, 5 do
 		box("Parking", "BayLine", 40 + i * 13, 40.4 + i * 13, KERB + 0.12, KERB + 0.18, -91, -72, PAINT, M.SmoothPlastic, false)
 	end
@@ -227,12 +227,24 @@ function A.build(parent, opts)
 	prop("Park", "Bench", Vector3.new(74, KERB + 0.15, 78))
 	prop("Park", "Bench", Vector3.new(88, KERB + 0.15, 78))
 	prop("Park", "Hokora", Vector3.new(46, KERB + 0.15, 88), 45)
-	lantern("Park", Vector3.new(80, KERB, 90))
-	lantern("Park", Vector3.new(44, KERB, 46))
+	lantern("Park", Vector3.new(80, KERB + 0.15, 90))
+	lantern("Park", Vector3.new(44, KERB + 0.15, 46))
 	-- the street itself: lights and guard rails, open at the crossings
-	for _, x in { -48, 60 } do
-		prop("Ground", "StreetLight", Vector3.new(x, KERB, -25), 180)
-		prop("Ground", "StreetLight", Vector3.new(x + 24, KERB, 25), 0)
+	-- (brighter than in the city: people must see each other's attacks)
+	local function streetLight(x, z, yaw)
+		local m = prop("Ground", "StreetLight", Vector3.new(x, KERB, z), yaw)
+		local l = Instance.new("SpotLight")
+		l.Face, l.Angle, l.Range, l.Brightness = Enum.NormalId.Bottom, 150, 60, 3
+		l.Color, l.Parent = rgb(255, 232, 200), m:FindFirstChild("StreetLight__Lamp", true)
+		CS:AddTag(l, "HollowNightLight")
+	end
+	for _, x in { -104, -48, 28, 74 } do
+		streetLight(x, -25, 180)
+		streetLight(x + 20, 25, 0)
+	end
+	for _, z in { -78, 60 } do
+		streetLight(23, z, 90)
+		streetLight(-23, z + 24, -90)
 	end
 	for _, side in { -1, 1 } do
 		for _, x in { -62, -53, 42, 51, 60, 88, 97 } do
