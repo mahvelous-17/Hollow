@@ -50,8 +50,10 @@ def load():
         L.new(tex("rough"), b.inputs["Roughness"])
         nm = N.new("ShaderNodeNormalMap")
         L.new(tex("normal"), nm.inputs["Color"]); L.new(nm.outputs["Normal"], b.inputs["Normal"])
-        b.inputs["Emission Color"].default_value = (1, 0.33, 0.05, 1)
-        mu = N.new("ShaderNodeMath"); mu.operation = "MULTIPLY"; mu.inputs[1].default_value = 4
+        if k in ("GauntR", "GauntL", "Plate"):
+            L.new(tex("metal"), b.inputs["Metallic"])
+        b.inputs["Emission Color"].default_value = (1, 0.24, 0.02, 1)
+        mu = N.new("ShaderNodeMath"); mu.operation = "MULTIPLY"; mu.inputs[1].default_value = 1.3
         L.new(tex("glow"), mu.inputs[0]); L.new(mu.outputs[0], b.inputs["Emission Strength"])
         ob.data.materials.clear(); ob.data.materials.append(m)
         meshes[k] = ob.data

@@ -332,6 +332,8 @@ local function impactAt(attacker: Model, victim: Model, move: MarrowLash.Move, a
 	victimReact(victim, move, crimson)
 	if formOf(attacker) == "Stormline" then
 		Stormline.hit(attacker, victim, pos, aim, move.heavy)
+	elseif formOf(attacker) == "Bellwether" then
+		Bellwether.hit(attacker, pos, aim, move.heavy)
 	end
 	Poses.freeze(attacker, move.hitstop)
 	kagune(attacker).freeze(attacker, move.hitstop)
@@ -624,7 +626,7 @@ local function playMove(attacker: Model, moveId: string, aim: Vector3, predicted
 		for k = 0, 2 do
 			task.delay(math.max(move.hitAt - 0.16, 0) + k * 0.06, function()
 				if attacker.Parent then
-					Fx.afterimage(attacker, 0.22 + 0.04 * k, if formOf(attacker) == "Stormline" then Stormline.GLOW else nil)
+					Fx.afterimage(attacker, 0.22 + 0.04 * k, if form == "Stormline" then Stormline.GLOW elseif form == "Bellwether" then Bellwether.GLOW else nil)
 				end
 			end)
 		end

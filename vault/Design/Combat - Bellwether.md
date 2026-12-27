@@ -4,16 +4,22 @@ The tank. A huge horned gauntlet on each of the user's own arms, and one horned 
 
 - Aaron asked (Dec 26) for slower attacks, mostly the M1s, that do more damage and feel like a tank, but stay balanced.
 - Later that day he asked for the two fist tentacles to become gauntlets the user wears, each with a small stem to the back, and for the snake to be just a tail.
+- Then he found it dull next to the other kagune and the gauntlets a little too big, and asked for effects made for fire instead of the borrowed electric ones.
 - Whether Bellwether goes in the official game is still open.
 
 Numbers are in `Combat/BellwetherMoves`, body poses in `Combat/Poses`, sounds in `Combat/MyriadSounds`. The models come from `blender/bellwether_kit.py`.
 
-![[bellwether_gauntlets.jpg]]
-*Front, back, a hook just after it lands, and walking at night.*
+![[bellwether_molten_day.jpg]]
+*Standing, under a daytime sky.*
+
+![[bellwether_fire.jpg]]
+*Toll as it swings and as it lands, Knell, and Stampede.*
+
+The version before this one: [[bellwether_gauntlets.jpg]].
 
 ## The gauntlets and the tail
 
-- **Gauntlets:** a bone fist, stepped plates, a coiled ram horn on each side and an elbow spike, with green muscle glowing between the plates. They are fixed to the lower arms, so a punch is a body pose and the user really throws it.
+- **Gauntlets:** a bone fist, stepped plates, a coiled ram horn on each side and an elbow spike, in black glass and gold with molten cracks between the plates. They are about 16% smaller than the first ones (`GAUNT_WIDTH`, `GAUNT_LENGTH`); hitboxes did not change. They are fixed to the lower arms, so a punch is a body pose and the user really throws it.
 - **Stems:** one thin strand of muscle with three bone rings from each cuff to the upper back.
 - **Stance:** while the kagune is out, the arms stay bent under the weight.
 - **Tail:** trails behind in an S and swings against each punch. It only attacks in Devour.
@@ -29,6 +35,22 @@ Numbers are in `Combat/BellwetherMoves`, body poses in `Combat/Poses`, sounds in
 | Block | both gauntlets close in front of the face |
 
 The ground M1s now reach about 13.4 studs with their step, against 14.4 with the tentacles. Damage, timing and stun did not change.
+
+## The fire
+
+- **On the body:** light is pumped down the stems into the fists and along the tail. Small flames sit on the horn tips, the elbow spikes and in the serpent's mouth. A wind-up heats the whole gauntlet until the hit lets it go.
+- **In the attacks:** burning cuts, rings, pillars of fire, fireballs, embers and scorched road. All of it is in `CombatController/BellwetherFX` and is used only by Bellwether. Nothing is shared with Stormline.
+- **How it burns:** `tools/ui_art/bellwether_flames.py` simulates a flame as a fluid and saves 14 frames: 8 burning, then 6 burning out. The shapes step through those frames, so a flame breaks up instead of fading.
+- **Shapes:** `blender/bellwether_fx_kit.py` makes the arc, ring, pillar and scorch. In Studio they are in `ReplicatedStorage.Hollow.Combat.BellwetherFxKit`, with the frames in its `Flames` folder (`EmissiveStrength` 0.8; higher turns white at night).
+- **If the arc is rebuilt**, copy its new size into `KIT` in BellwetherFX.
+
+| Asset | Id |
+|---|---|
+| Shapes (model) | 117122164597444 (arc), 138638975286605 (ring, pillar, scorch) |
+| Flame 1 to 8 | 83090648833649, 130301518494262, 122651194068214, 106815659871377, 112665344765116, 129524236415779, 108975990856673, 79382248672833 |
+| Flame 9 to 14 | 94048829502719, 110374710152225, 127745139787775, 84921067292721, 136696836852444, 111913765416600 |
+| Fireball, small flame | 119835115887841, 102263651031431 |
+| Scorch, its glow | 116088054222931, 123658299250776 |
 
 ## Speed and damage
 
@@ -65,6 +87,7 @@ Worked out from the move data with the PvP rules (80% damage, 8% less per attack
 
 ## Checked and not checked
 
-- Checked in Studio with the gauntlets, one player against a standing NPC: the M1 string (12, 12, 10 and 20 damage; hits 0.57, 0.56 and 0.87 s apart), the air combo, Devour from 19 studs, Stampede, drawing, putting away, the block pose, walking, day and night, 60 fps on Aaron's Mac.
+- Checked in Studio with the new look and fire, one player against a standing NPC: the M1 string (12, 12, 10, 20), the air combo (6, 17), Stampede (16), Devour (7), the block pose, 59 to 60 fps on Aaron's Mac, no new errors, and Stormline's own M1 effects.
+- One 0.5 s stall showed up in the air combo run while screenshots were being taken. It did not come back in later punch runs without screenshots, but the air combo itself was not repeated that way.
 - Checked before the redesign and not again: four M1s into a block break the guard on the fourth.
 - Not checked: two real players, real network lag, phones, being parried, the sparring partner.

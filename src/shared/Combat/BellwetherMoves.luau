@@ -57,7 +57,7 @@ local function swing(id: string, left: boolean): Move
 		hitbox = box(12, 8, 10, 0.5, -5),
 		hitstop = 0.1, shake = 0.45, step = 3.4, moveSpeed = 0.35,
 		tendrils = {},
-		smears = { { side = if left then "L" else "R", from = 0.2, to = 0.46 } },
+		smears = {}, -- the renderer draws its own
 		sound = { swing = "swingHeavy", swingAt = 0.26, hit = "hit" },
 	} :: Move
 end
@@ -75,7 +75,7 @@ M.Moves = {
 		hitbox = box(9, 7, 10, 0, -5),
 		hitstop = 0.08, shake = 0.35, step = 3, moveSpeed = 0.35,
 		tendrils = {},
-		smears = { { side = "R", from = 0.2, to = 0.42 }, { side = "L", from = 0.2, to = 0.42 } },
+		smears = {}, -- the renderer draws its own
 		sound = { swing = "swingHeavy", swingAt = 0.25, hit = "hit" },
 	} :: Move,
 
@@ -88,7 +88,7 @@ M.Moves = {
 		hitbox = box(11, 10, 11.5, 0, -5.75),
 		hitstop = 0.16, shake = 0.85, step = 3.6, moveSpeed = 0.2,
 		tendrils = {},
-		smears = { { side = "R", from = 0.42, to = 0.72 }, { side = "L", from = 0.42, to = 0.72 } },
+		smears = {}, -- the renderer draws its own
 		sound = { swing = "swingHeavy", swingAt = 0.52, hit = "slam" },
 	} :: Move,
 
@@ -104,7 +104,7 @@ M.Moves = {
 		hitbox = box(11, 9, 10, 0.5, -5),
 		hitstop = 0.1, shake = 0.45, step = 3.4, moveSpeed = 0.35,
 		tendrils = {},
-		smears = { { side = "R", from = 0.22, to = 0.48 }, { side = "L", from = 0.22, to = 0.48 } },
+		smears = {}, -- the renderer draws its own
 		sound = { swing = "swingHeavy", swingAt = 0.27, hit = "hit" },
 	} :: Move,
 
@@ -118,7 +118,7 @@ M.Moves = {
 		hitbox = box(11, 14, 10.5, -1, -4.75),
 		hitstop = 0.15, shake = 0.8, step = 1.5, moveSpeed = 0.3,
 		tendrils = {},
-		smears = { { side = "R", from = 0.19, to = 0.47 }, { side = "L", from = 0.19, to = 0.47 } },
+		smears = {}, -- the renderer draws its own
 		sound = { swing = "swingHeavy", swingAt = 0.25, hit = "slam" },
 	} :: Move,
 
@@ -135,7 +135,7 @@ M.Moves = {
 		moveSpeed = 0.25,
 		tendrils = {},
 		low = path({ { 0, 4, -1, -3 }, { 0.32, 3.6, 0.6, 4.5 }, { 0.58, 2, 1.6, 6 }, { 0.72, 3, 0.4, 5 } }), -- streams out behind
-		smears = { { side = "R", from = 0.3, to = 0.72 }, { side = "L", from = 0.3, to = 0.72 } },
+		smears = {}, -- the renderer draws its own
 		sound = { swing = "swingHeavy", swingAt = 0.32, hit = "slam" },
 	} :: Move,
 
@@ -151,7 +151,7 @@ M.Moves = {
 		hitstop = 0.08, shake = 0.35, step = 0, moveSpeed = 0.25,
 		tendrils = {},
 		low = path({ { 0, 4, -1, -3 }, { 0.29, 3, 1.2, 5 }, { 0.36, 1.4, 0.8, -7 }, { 0.42, 0.2, 0.6, -17.5 }, { 0.48, 0.2, 0.6, -16 }, { 0.6, 0.8, 0.6, -6.5 } }),
-		smears = { { side = "Low", from = 0.28, to = 0.5 } },
+		smears = {}, -- the renderer draws its own
 		sound = { swing = "skewer", swingAt = 0.34, hit = "pierce" },
 	} :: Move,
 } :: { [string]: Move }

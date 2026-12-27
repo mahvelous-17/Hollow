@@ -1,9 +1,9 @@
 # Surface of the Bellwether kit: sculpted relief, colour, roughness and glow per vertex of
 # the dense copy, baked with Cycles onto the game mesh (same method as myriad_surface.py).
 #
-# Palette: aged ivory horn and bone, verdigris muscle, petrol scales with bronze edges, and
-# amber light deep in the clefts. Pale armour over dark flesh keeps it apart from the red
-# and black kagunes at any distance.
+# Palette: black glass plates edged with gold, a clean ivory fist, petrol scales, and molten
+# light: in every seam, in the grooves of the horns up to their white-hot points, and down the
+# tail. The gold and the fire are what the eye finds first, and no other kagune has them.
 import bpy, math, os
 import numpy as np
 from myriad_surface import sstep, mix, noise, cells, attr, coords, _color_attr, _emit, _pixels, _save, TAU
@@ -13,6 +13,8 @@ IVORY, HORN, UMBER, PITCH = C(0.60, 0.47, 0.30), C(0.27, 0.165, 0.085), C(0.085,
 MEAT, DEEP, SINEW = C(0.012, 0.085, 0.080), C(0.002, 0.016, 0.018), C(0.36, 0.42, 0.33)
 SCALE, SCALE2, BRONZE = C(0.006, 0.027, 0.032), C(0.016, 0.055, 0.047), C(0.23, 0.135, 0.050)
 BLOOD, AMBER = C(0.075, 0.006, 0.006), C(0.95, 0.36, 0.05)
+GLASS, GLASS2, GOLD, MAGMA = C(0.010, 0.011, 0.016), C(0.030, 0.034, 0.050), C(0.90, 0.42, 0.10), C(1.0, 0.30, 0.03)
+BRASS = C(0.86, 0.52, 0.13)                                               # the same gold where it is not metal, on the tail
 
 
 def gauss(x, w):
@@ -27,6 +29,21 @@ def cracks(p, freq, seed, width):
     """Branching hairlines: the zero crossings of a noise, broken up by another."""
     n = np.abs(noise(p, freq, seed, 3))
     return (1 - sstep(0, width, n)) * sstep(-0.1, 0.5, noise(p, freq * 0.6, seed + 3, 2))
+
+
+def glass(p, seed):
+    """Black volcanic glass: broad knapped facets with a hard shine. Returns height, colour, roughness."""
+    d1, d2, rv = cells(p, 260, seed, (p.min(0) - 0.1, p.max(0) + 0.1))
+    facet = sstep(0.0, 0.05, d2 - d1)
+    ripple = np.sin(d1 * 90) * sstep(0.16, 0.05, d1)
+    h = 0.010 * facet + 0.0016 * ripple + 0.003 * noise(p, 5, seed + 1, 2)
+    col = mix(GLASS, GLASS2, np.clip(0.55 * rv + 0.5 * (1 - facet), 0, 1))
+    return h, col, 0.16 + 0.16 * rv + 0.10 * (1 - facet)
+
+
+def heat(u, at, soft):
+    """0 cold .. 1 white hot toward the point of a horn."""
+    return sstep(at, at + soft, u)
 
 
 def keratin(p, along, seed, age):
@@ -64,7 +81,7 @@ def muscle(p, u, v, seed):
     col = mix(DEEP, MEAT, np.clip(prof * 0.95 + 0.25 * fine, 0, 1))
     col = mix(col, SINEW, 0.5 * web)
     glow = cleft * (1 - 0.8 * web)
-    col = mix(col, AMBER * 0.7, 0.55 * glow)
+    col = mix(col, MAGMA, 0.8 * glow)
     return h, col, 0.24 + 0.08 * fine + 0.12 * web, glow
 
 
@@ -77,90 +94,108 @@ def look_gaunt(p, ob, K):
     h, c, r, glow = muscle(p, p[:, 1] * 1.4, ang / TAU * 26 + 0.8 * noise(p, 1.8, 11, 2), 12)
     hollow = sstep(-0.84, -0.92, p[:, 1]) * sstep(0.86, 0.78, K.arm_shape(p)[1])
     c, glow = mix(c, 0.4 * DEEP + 0.6 * BLOOD, hollow), glow * (1 - hollow)
-    layers = []                                              # (mask, height, colour, roughness, glow)
+    layers = []                                              # (mask, height, colour, roughness, glow, metal)
 
-    # forearm plates: growth rings across, worn pale rims, dark where they slide under the next one
+    # forearm plates: black glass, a thick gold rim and keel, molten veins running back from the hand
     for k in range(3):
         d, v = K.plate_dist(p, k)
-        front, back, _, _ = K.PLATES[k]
-        g = (v + 0.05 * noise(p, 4, 61 + k, 2)) * 4.0 + 0.6 * noise(p, 1.7, 64 + k, 2)
-        f = g % 1
-        groove = np.maximum(gauss(f, 0.09), gauss(f - 1, 0.09)) * sstep(-0.5, 0.4, noise(p, 1.9, 67 + k, 2))
         lat = np.abs(ang) / math.pi
-        hk, ck, rk, crk = keratin(p, p[:, 1], 70 + 5 * k, 0.40 + 0.20 * lat - 0.30 * sstep(0.3, 0.9, v) + 0.06 * k)
-        g2 = (v * 23 + 3 * noise(p, 2.5, 90 + k, 2)) % 1
-        hk = hk + 0.012 * np.minimum(f / 0.75, (1 - f) / 0.25) - 0.014 * groove + 0.004 * np.minimum(g2, 1 - g2)
-        ck = mix(ck, UMBER * 0.8, 0.55 * groove)
-        rim = gauss(v - 0.96, 0.07)
-        ck = mix(ck, IVORY * 1.2, 0.60 * rim + 0.45 * gauss(ang, 0.09) * (1 - groove))
-        ck = mix(ck, UMBER * 0.45, 0.80 * sstep(0.34, 0.12, v) * (k > 0))
+        hk, ck, rk = glass(p, 70 + 5 * k)
+        wave = 0.030 * np.sin(ang * 11 + k * 2)
+        rim = sstep(0.80, 0.84, v + wave)
+        keel = gauss(ang, 0.075) * sstep(0.10, 0.30, v) + 0.9 * gauss(np.abs(ang) - 1.05, 0.045) * sstep(0.35, 0.6, v)
+        line = gauss(v + wave - 0.68, 0.022)                                                # an inlaid thread inside the rim
+        gold = np.clip(rim + sstep(0.35, 0.6, keel) + sstep(0.3, 0.6, line), 0, 1)
+        worn = sstep(0.25, 0.7, noise(p, 7, 81 + k, 3))
+        hk = hk * (1 - gold) + gold * (0.016 + 0.004 * noise(p, 14, 84 + k, 2))
+        ck = mix(ck, GOLD * (0.80 + 0.25 * noise(p, 5, 87 + k, 2))[:, None], gold * (1 - 0.35 * worn))
+        rk = mix(rk, 0.24 + 0.18 * worn, gold)
+        vein = np.maximum(cracks(p, 2.3, 90 + k, 0.050), 0.9 * gauss(v - 0.10 - 0.05 * np.sin(ang * 6), 0.05) * (k > 0)) * (1 - gold)
+        hk = hk - 0.030 * vein
         inside = sstep(-0.02, -0.07, (K.arm_shape(p)[1] - (K.PLATES[k][2] + 0.10 + K.PLATES[k][3] * np.clip(v, 0, 1.2) ** 1.7)) * 0.5)
-        ck = mix(ck, mix(DEEP, BLOOD, sstep(-0.4, 0.6, noise(p, 5, 93, 2))), inside)
-        layers.append((near(d), hk * (1 - 0.7 * inside), ck, mix(rk, 0.35, inside), 0.7 * crk * sstep(0.2, 0.7, noise(p, 1.3, 94 + k, 2)) * (1 - inside)))
+        ck = mix(mix(ck, MAGMA, 0.9 * vein), 0.5 * DEEP + 0.5 * BLOOD, inside)
+        layers.append((near(d), hk * (1 - 0.7 * inside), ck, mix(rk, 0.35, inside), vein * (1 - inside), gold * (1 - inside)))
 
-    # the fist: battered bone, a separate shade for every bone, amber deep in the seams
+    # the fist: clean pale bone, gold caps on the knuckles, fire in the seams
     front = sstep(1.05, 1.40, p[:, 1])
-    bones = [b for f in K.FINGERS for b in f] + K.THUMB + [K.SHIELD]
+    bones = [b for f in K.FINGERS for b in f] + K.THUMB
     ds = np.stack([b(p) for b in bones])
     order = np.sort(ds, axis=0)
-    hf, cf, rf, kf = keratin(p, p[:, 1], 31, 0.20 + 0.22 * sstep(0.7, 0.1, p[:, 1]) - 0.10 * front)
-    shade = np.random.default_rng(32).uniform(0.86, 1.10, len(bones))[ds.argmin(0)]
-    cf = cf * shade[:, None]
+    hf, cf, rf, kf = keratin(p, p[:, 1], 31, 0.05 - 0.10 * front)
+    shade = np.random.default_rng(32).uniform(1.05, 1.30, len(bones))[ds.argmin(0)]
+    cf = cf * shade[:, None] * C(1.10, 1.0, 0.86)
     joint = 0.6 * gauss(order[1] - order[0], 0.018) * near(order[0], 0.06)                   # dark lines between the bones
     parts = np.sort(np.stack([ds[i:i + 3].min(0) for i in range(0, 15, 3)]), axis=0)
-    seam = gauss(parts[1] - parts[0], 0.026) * near(order[0], 0.06)                          # light only between two fingers
+    seam = gauss(parts[1] - parts[0], 0.045) * near(order[0], 0.06)                          # light only between two fingers
     dent_d, _, rv = cells(p, 34, 43, ((-1.4, 0.2, -1.2), (1.4, 1.8, 1.2)))
     dent = np.clip(1 - (dent_d / (0.07 + 0.08 * rv)) ** 2, 0, 1) * front
-    big_crk = cracks(p, 1.8, 47, 0.026) * sstep(0.2, 0.9, p[:, 1])
+    big_crk = cracks(p, 2.1, 47, 0.036) * sstep(0.2, 0.9, p[:, 1])
     hf = hf - 0.034 * np.maximum(seam, joint * 0.6) - 0.026 * dent - 0.034 * big_crk
     cf = mix(cf, IVORY * 1.2, 0.5 * front * (1 - dent))
     cf = mix(cf, UMBER, 0.35 * dent)
-    cf = mix(cf, UMBER * 0.5, 0.75 * np.maximum(seam, joint))
+    cf = mix(cf, UMBER * 0.35, 0.80 * np.maximum(seam, joint))
     lit = np.clip(seam * sstep(-0.3, 0.4, noise(p, 3, 49, 2)) * sstep(0.35, 0.9, p[:, 1]) + big_crk, 0, 1)
-    cf = mix(cf, AMBER * 0.6, 0.85 * lit)
-    cf = mix(cf, BLOOD, 0.50 * front * sstep(0.45, 0.8, noise(p, 3.1, 50, 3)))               # old blood on the face of it
+    cf = mix(cf, MAGMA, 0.95 * lit)
     dome = K.knuckles(p)
-    layers.append((np.maximum(near(order[0]), near(dome, 0.06)), hf, cf, rf, lit))
+    cap = near(dome, 0.05) * (1 - sstep(-0.004, 0.02, dome))
+    hf = hf * (1 - cap) + cap * (0.012 + 0.005 * noise(p, 12, 53, 2))
+    cf = mix(cf, GOLD * (0.85 + 0.25 * noise(p, 5, 54, 2))[:, None], cap)
+    rf, lit = mix(rf, 0.26, cap), lit * (1 - cap)
+    layers.append((np.maximum(near(order[0]), near(dome, 0.06)), hf, cf, rf, lit, cap))
 
-    # the spike over the elbow and the two coiled horns
-    d, u, _ = K.ELBOW.at(p)
-    he, ce, re, _ = keratin(p, u * 3, 111, 0.22 + 0.85 * u)
-    layers.append((near(d - K.ELBOW.rad(u)) * sstep(0.10, 0.30, u), he, mix(ce, PITCH * 1.5, sstep(0.60, 0.95, u)), mix(re, 0.20, sstep(0.5, 0.9, u)), 0 * u))
+    # on the back of the hand a gold setting, and in it a molten eye with a ram's flat pupil
+    hs, cs, rs = glass(p, 57)
+    e = (p - K.EMBER_AT) / K.EMBER_R
+    er = np.hypot(e[:, 0], e[:, 1])
+    ring = sstep(1.62, 1.50, er) * sstep(0.98, 1.08, er)
+    eye = sstep(1.05, 0.97, er)
+    pupil = eye * gauss(e[:, 1], 0.17) * sstep(0.72, 0.55, np.abs(e[:, 0]))
+    flow = 0.72 + 0.28 * noise(np.stack([np.arctan2(e[:, 1], e[:, 0]) * 2.2, er * 1.4, er * 0], 1), 2.4, 58, 3)
+    edge = sstep(0.045, 0.02, np.abs(K.SHIELD.rim(p)))
+    gold = np.clip(ring + edge * (1 - eye), 0, 1)
+    cs = mix(mix(mix(cs, GOLD, gold), MAGMA * flow[:, None], eye), PITCH, pupil)
+    layers.append((np.maximum(np.maximum(near(K.SHIELD(p)), near(K.EMBER(p), 0.03)), sstep(1.75, 1.60, er) * sstep(0.42, 0.50, p[:, 2])), hs * (1 - gold) * (1 - eye) + 0.014 * gold, cs,
+                   mix(mix(rs, 0.24, gold), 0.10, eye), eye * (1 - pupil) * flow, gold))
+
+    # the spikes: over the elbow and on the knuckles, black at the root and burning at the point
+    for t, seed, on in [(K.ELBOW, 111, 0.55)] + [(t, 115 + i, 0.40) for i, t in enumerate(K.STUDS)]:
+        d, u, _ = t.at(p)
+        he, ce, re = glass(p, seed)
+        hot = heat(u + 0.10 * noise(p, 6, seed + 1, 2), on, 0.35)
+        band = gauss(u - 0.20, 0.05)
+        layers.append((near(d - t.rad(u)) * sstep(0.08, 0.16, u), he * (1 - band) + 0.014 * band, mix(mix(ce, GOLD, band), mix(MAGMA, C(1, 0.62, 0.22), hot), hot),
+                       mix(re, 0.24, band), hot, band))
+    # the coiled horns: ivory rings, fire in the grooves that climbs until the whole point glows
     dh, u, _ = K.COIL.at(q)
     f = (u * K.COIL_RINGS) % 1
-    groove = np.maximum(gauss(f, 0.09), gauss(f - 1, 0.09)) * (1 - sstep(0.74, 0.95, u))
+    groove = np.maximum(gauss(f, 0.085), gauss(f - 1, 0.085)) * (1 - sstep(0.80, 0.95, u))
     g2 = (u * K.COIL_RINGS * 5 + 0.9 * noise(p, 3, 5, 2)) % 1
     lines = np.minimum(g2, 1 - g2) * 2
-    hc, cc, rc, _ = keratin(p, u * 6, 21, 0.30 + 0.72 * u ** 1.5)
-    hc = hc + 0.009 * lines * (1 - sstep(0.7, 0.9, u)) - 0.018 * groove
-    cc = mix(cc, UMBER * 0.7, 0.80 * groove + 0.22 * (1 - lines))
-    cc = mix(cc, IVORY * 1.15, 0.45 * gauss(f - 0.68, 0.10) * (1 - u) * (1 - groove))        # worn ring crests
-    cc = mix(cc, PITCH * 1.6, sstep(0.80, 0.98, u))
-    rc = mix(rc + 0.2 * groove, 0.22, sstep(0.75, 0.95, u))
-    layers.append((near(dh - K.coil_r(u), 0.03) * sstep(0.06, 0.16, u), hc, cc, rc, 0 * u))
-    for on, h1, c1, r1, g1 in layers:
+    hc, cc, rc, _ = keratin(p, u * 6, 21, 0.02 + 0.75 * sstep(0.30, 0.75, u))
+    hot = heat(u + 0.03 * noise(p, 6, 23, 2), 0.72, 0.22)
+    hc = hc + 0.009 * lines * (1 - sstep(0.7, 0.9, u)) - 0.022 * groove
+    cc = mix(cc, IVORY * 1.3, 0.45 * gauss(f - 0.68, 0.14) * (1 - u) * (1 - groove))
+    burn = np.clip(groove * sstep(0.16, 0.60, u) * (0.55 + 0.45 * sstep(-0.3, 0.3, noise(p, 4, 24, 2))) + hot, 0, 1)
+    cc = mix(mix(cc, UMBER * 0.5, 0.8 * groove), mix(MAGMA, C(1, 0.62, 0.22), hot), burn)
+    layers.append((near(dh - K.coil_r(u), 0.03) * sstep(0.06, 0.16, u), hc, cc, mix(rc + 0.2 * groove, 0.25, hot), burn, 0 * u))
+    metal = np.zeros(len(p))
+    for on, h1, c1, r1, g1, m1 in layers:
         h, c, r, glow = h * (1 - on) + h1 * on, mix(c, c1, on), mix(r, r1, on), glow * (1 - on) + g1 * on
-    return done(h, c, r, glow)
+        metal = metal * (1 - on) + m1 * on
+    return (*done(h, c, r, glow), metal)
 
 
 def look_plate(p, ob, K):
     x, y, z, ang, lat, d, rear = K.plate_parts(p)
     inner = sstep(-0.045, -0.065, d)
-    g = (y + 0.10 * lat + 0.03 * noise(p, 4, 61, 2)) * 5.0 + 0.9 * noise(p, 1.7, 62, 2)
-    f = g % 1
-    ring = np.minimum(f / 0.75, (1 - f) / 0.25)
-    groove = np.maximum(gauss(f, 0.10), gauss(f - 1, 0.10))
-    h, c, r, crk = keratin(p, y, 63, 0.30 + 0.35 * lat ** 1.5 + 0.25 * sstep(0.1, 0.5, y) - 0.22 * rear)
-    some = sstep(-0.5, 0.5, noise(p, 1.9, 64, 2))                                            # a line fades out along its length
-    g2 = (y * 31 + 3 * noise(p, 2.5, 65, 2)) % 1
-    h = h + 0.016 * ring * some - 0.012 * groove * some + 0.004 * np.minimum(g2, 1 - g2)
-    c = mix(c, UMBER * 0.8, 0.50 * groove * some)
-    c = mix(c, IVORY * 1.15, 0.5 * gauss(ang, 0.10) * (1 - groove) + 0.35 * rear * gauss(f - 0.7, 0.14))
-    edge = sstep(0.62, 0.70, lat)
-    c = mix(c, MEAT, 0.75 * edge * sstep(-0.5, 0.5, noise(p, 8, 66, 2)))
-    glow = 0.0 * inner
-    c = mix(c, mix(DEEP, BLOOD, sstep(-0.4, 0.6, noise(p, 5, 68, 2))), inner)
-    return done(h * (1 - 0.8 * inner), c, mix(r, 0.35, inner), glow)
+    h, c, r = glass(p, 63)
+    gold = np.clip(sstep(-0.24, -0.32, y) + sstep(0.36, 0.42, y) + sstep(0.35, 0.6, gauss(ang, 0.12)) + sstep(0.60, 0.66, lat), 0, 1)
+    worn = sstep(0.25, 0.7, noise(p, 7, 64, 3))
+    h = h * (1 - gold) + gold * (0.014 + 0.004 * noise(p, 14, 65, 2))
+    c, r = mix(c, GOLD * (0.80 + 0.25 * noise(p, 5, 66, 2))[:, None], gold * (1 - 0.35 * worn)), mix(r, 0.24 + 0.18 * worn, gold)
+    vein = cracks(p, 3.0, 67, 0.06) * (1 - gold) * (1 - inner)
+    c = mix(mix(c, MAGMA, 0.9 * vein), 0.5 * DEEP + 0.5 * BLOOD, inner)
+    return (*done((h - 0.02 * vein) * (1 - 0.8 * inner), c, mix(r, 0.35, inner), vein), gold * (1 - inner))
 
 
 def tapered(tube, rings, seed, root):
@@ -176,6 +211,16 @@ def tapered(tube, rings, seed, root):
         c = mix(c, MEAT * 0.8, 0.8 * base)
         return done(h + 0.012 * base, c, mix(r, 0.20, sstep(0.5, 0.9, u)) - 0.1 * base)
     return look
+
+
+def look_crest(p, ob, K):
+    q = p * C(1, 1, 1.9)                                    # the field is flattened, see sdf_crest
+    _, u, _ = K.CREST.at(q)
+    h, c, r = glass(p, 181)
+    hot = heat(u + 0.10 * noise(p, 6, 182, 2), 0.34, 0.42)
+    vein = gauss(np.abs(noise(p, 4, 183, 2)), 0.06) * sstep(0.05, 0.3, u) * (1 - hot)
+    c = mix(mix(c, MAGMA, 0.9 * vein), mix(MAGMA, C(1, 0.62, 0.22), hot), hot)
+    return done(h - 0.01 * vein, c, r, np.clip(hot + vein, 0, 1))
 
 
 def look_flesh(p, ob, K):
@@ -196,7 +241,7 @@ def look_flesh(p, ob, K):
     col = mix(col, SINEW, 0.60 * web)
     col = mix(col, C(0.10, 0.02, 0.05), 0.55 * vein)
     glow = cleft * (1 - 0.8 * web)
-    col = mix(col, AMBER * 0.8, 0.75 * glow)
+    col = mix(col, MAGMA, 0.9 * glow)
     return done(h, col, 0.23 + 0.06 * fine + 0.14 * web + 0.1 * cleft, glow)
 
 
@@ -240,13 +285,13 @@ def look_scale(p, ob, K):
     back = gauss(np.arctan2(np.cos(a), np.sin(a)), 0.75)
     c_s = mix(SCALE, SCALE2, np.clip(0.5 * ident + 0.4 * mott + 0.2, 0, 1))
     c_s = mix(c_s, SCALE * 0.35, 0.75 * back * sstep(-0.1, 0.5, mott + 0.3 * ident))        # dark saddle
-    c_s = mix(c_s, BRONZE, 0.75 * edge * (0.45 + 0.55 * ident) + 0.35 * keel)
+    c_s = mix(c_s, BRASS, 0.85 * edge * (0.45 + 0.55 * ident) + 0.35 * keel)
     c_s = mix(c_s, DEEP * 0.6, 0.9 * gap)
     c_b = mix(IVORY * 0.62, HORN, np.clip(0.45 + 0.4 * mott - 0.4 * lap, 0, 1))
     c_b = mix(c_b, DEEP, 0.85 * bgro)
-    line = gauss(bw - 0.76, 0.05)
-    glow = np.clip(0.45 * gap * line + 0.25 * bgro * line, 0, 1)
-    c_s = mix(c_s, AMBER * 0.6, 0.8 * glow)
+    line = gauss(bw - 0.84, 0.20)
+    glow = np.clip(gap * line * (1 - belly) + 0.8 * bgro * belly * sstep(0.1, 0.6, bw), 0, 1)
+    c_s, c_b = mix(c_s, MAGMA, 0.95 * glow), mix(c_b, MAGMA, 0.95 * glow)
     r_s = 0.30 + 0.12 * ident + 0.3 * gap - 0.06 * edge
     return done(h_b * belly + h_s * (1 - belly), mix(c_s, c_b, belly), mix(r_s, 0.36 + 0.2 * bgro, belly), glow)
 
@@ -270,20 +315,22 @@ def look_head(p, ob, K):
     h = 0.018 * dome - 0.007 * gap + 0.003 * mott + 0.001 * noise(p, 30, 103)
     c = mix(SCALE, SCALE2 * 1.1, np.clip(0.55 * rv + 0.35 * mott + 0.15, 0, 1))
     c = mix(c, SCALE * 0.4, 0.6 * top * sstep(-0.2, 0.5, mott))
-    c = mix(c, BRONZE, 0.42 * dome ** 3 * rv + 0.25 * snout * rv)
+    c = mix(c, BRASS, 0.45 * dome ** 3 * rv + 0.30 * snout * rv)
     c = mix(c, DEEP * 0.6, 0.85 * gap)
     r = 0.32 + 0.12 * rv + 0.25 * gap
     lipz = gauss(p[:, 2] + 0.01, 0.06) * sstep(0.35, 0.6, p[:, 1])
     c = mix(c, IVORY * 0.55, 0.6 * lipz * (1 - gap))
     # bone: horns, cheek spines, brows
-    glow = np.zeros(len(p))
+    lit = np.zeros(len(p))
     for t, w, seed in ((K.HORN, 0.05, 111), (K.CHEEK, 0.04, 121), (K.BROW, 0.012, 131)):
         d, u, _ = t.at(q)
         on = sstep(w, 0.0, d - t.rad(u)) * (sstep(0.0, 0.14, u) if t is not K.BROW else 0.42)
         if t is not K.BROW:                                  # not where it only passes over the skull
             on = on * sstep(-0.03, 0.01, K.skull(p) - (d - t.rad(u)))
         hb, cb, rb, _ = keratin(p, u * 2, seed, 0.20 + (0.9 * u if t is not K.BROW else 0.25))
-        cb = mix(cb, PITCH * 1.5, sstep(0.6, 0.98, u) if t is not K.BROW else 0.0 * u)
+        hot = heat(u, 0.42, 0.40) if t is not K.BROW else 0.0 * u
+        cb = mix(cb, mix(MAGMA, C(1, 0.62, 0.22), hot), hot)
+        lit = np.maximum(lit * (1 - on), hot * on)
         h, c, r = h * (1 - on) + hb * on, mix(c, cb, on), mix(r, rb, on)
     # wet mouth: everything under the gum line that faces in or down
     n = coords(ob, "normals")
@@ -307,7 +354,9 @@ def look_head(p, ob, K):
     c = mix(c, PITCH, 0.8 * pit)
     ray = noise(np.stack([np.arctan2(e[:, 2], e[:, 1]) * 2.5, er * 0.4, er * 0], 1), 3, 105, 2)
     c = c * (1 + 0.45 * ray * eye)[:, None]
-    glow = np.clip(eye * iris * (1 - slit) * (0.65 + 0.35 * ray), 0, 1)
+    seam = 0.8 * gap ** 3 * sstep(0.25, 0.7, noise(p, 1.7, 106, 2)) * (1 - inner) * (1 - eye) * (h < 0.004)
+    c = mix(c, MAGMA, 0.8 * seam)
+    glow = np.clip(eye * iris * (1 - slit) * (0.65 + 0.35 * ray) + lit * (1 - eye) + 0.8 * seam, 0, 1)
     return done(h, c, r, glow)
 
 
@@ -344,7 +393,7 @@ def look_jaw(p, ob, K):
     c = mix(c, mix(C(0.045, 0.012, 0.030), C(0.012, 0.006, 0.014), sstep(1.2, 1.7, p[:, 1])), on)
     h, r = h * (1 - on) + 0.004 * noise(p, 24, 144) * on, mix(r, 0.18, on)
     h, c, r = teeth(p, q, [K.LFANG] + K.LOWER, h, c, r)
-    glow = 0.28 * inner * (1 - on) * sstep(0.75, 0.45, p[:, 1]) * sstep(0.0, 0.5, wob)         # light far back in the throat
+    glow = 0.75 * inner * (1 - on) * sstep(0.75, 0.45, p[:, 1]) * sstep(0.0, 0.5, wob)         # light far back in the throat
     return done(h, c, r, glow)
 
 
@@ -360,13 +409,14 @@ def look_root(p, ob, K):
         d, u, _ = t.at(p)
         on = sstep(0.035, 0.0, d - t.rad(u)) * sstep(0.10, 0.30, u)
         hb, cb, rb, _ = keratin(p, u * 2, 160 + k, 0.15 + 0.9 * u)
-        cb = mix(cb, PITCH * 1.5, sstep(0.7, 1, u))
-        h, c, r, glow = h * (1 - on) + hb * on, mix(c, cb, on), mix(r, rb, on), glow * (1 - on)
+        hot = heat(u, 0.45, 0.4)
+        cb = mix(cb, mix(MAGMA, C(1, 0.62, 0.22), hot), hot)
+        h, c, r, glow = h * (1 - on) + hb * on, mix(c, cb, on), mix(r, rb, on), glow * (1 - on) + hot * on
     return done(h, c, r, glow)
 
 
 LOOKS = {
-    "BellGauntR": look_gaunt, "BellPlate": look_plate, "BellSpur": tapered("SPUR", 13, 171, 0.22), "BellCrest": tapered("CREST", 9, 181, 0.25),
+    "BellGauntR": look_gaunt, "BellPlate": look_plate, "BellSpur": tapered("SPUR", 13, 171, 0.22), "BellCrest": look_crest,
     "BellFlesh": look_flesh, "BellScale": look_scale, "BellHead": look_head, "BellJaw": look_jaw, "BellRoot": look_root,
 }
 CAGE = {"BellGauntR": 0.05, "BellFlesh": 0.09, "BellScale": 0.09, "BellPlate": 0.04, "BellRoot": 0.08, "BellHead": 0.05, "BellJaw": 0.04}

@@ -9,7 +9,7 @@ SRC, OUTP, VIEW = args[:3]
 NIGHT = "night" in args[3:]
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
-KINDS = ("GauntR", "GauntL", "Plate", "Spur", "Flesh", "Scale", "Crest", "Head", "Jaw", "Root")
+KINDS = ("GauntR", "GauntL", "Plate", "Flesh", "Scale", "Crest", "Head", "Jaw", "Root")
 
 
 def material(name):
@@ -94,7 +94,7 @@ def serpent(start, open_=0.6):
 if VIEW == "parts":
     for i, k in enumerate(KINDS):
         x, z = (i % 5) * 3.6, -(i // 5) * 3.8
-        d = {"GauntR": 0.8, "GauntL": 0.8, "Head": 1.25, "Jaw": 1.3, "Spur": 1.7, "Crest": 2.0, "Root": 1.5, "Plate": 2.0, "Flesh": 1.8, "Scale": 2.0}[k]
+        d = {"GauntR": 0.8, "GauntL": 0.8, "Head": 1.25, "Jaw": 1.3, "Crest": 2.0, "Root": 1.5, "Plate": 2.0, "Flesh": 1.8, "Scale": 2.0}[k]
         put(k, (x, 0, z), (0.80, 0.55, 0.22), (0.45, -0.80, 0.40), d)
     tgt, at, lens, res = Vector((7.2, 0, -1.7)), Vector((7.2, -26, 1)), 50, (1500, 760)
 elif VIEW == "gauntlet":

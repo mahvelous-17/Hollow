@@ -7,7 +7,7 @@
 # by a thin stem of muscle, and one long serpent for a tail. Original design for Hollow.
 #
 #   BellGauntR the right gauntlet: a bone fist, stepped plates, a coiled horn on each side
-#              and an elbow spike. BellGauntL is its mirror image and uses the same maps
+#              and an elbow spike, in black glass, gold and molten cracks. BellGauntL is its mirror image and uses the same maps
 #   BellPlate  ringed keratin sleeve, on the stems
 #   BellSpur   goat-horn spur (not used in the game now)
 #   BellFlesh  one link of stem muscle, repeats along its length
@@ -134,8 +134,16 @@ class Block:
         self.m, self.h = np.stack([np.cross(y, z), y, z]), np.array((wide, L / 2, thick))
         self.soft, self.swell = soft, swell
 
+    def own(self, p):
+        return (p - self.c) @ self.m.T
+
+    def rim(self, p):
+        """distance to its outline, seen from outside"""
+        q = np.abs(self.own(p))
+        return np.maximum(q[:, 0] - self.h[0], q[:, 1] - self.h[1]) + self.soft * 0.6
+
     def __call__(self, p):
-        q = (p - self.c) @ self.m.T
+        q = self.own(p)
         t = np.clip(q[:, 1] / self.h[1], -1, 1)
         q[:, 2] += 0.35 * q[:, 0] ** 2 / self.h[0]                          # humped across
         q[:, [0, 2]] /= (1 + self.swell * t)[:, None]
@@ -156,8 +164,16 @@ THUMB = [Block((-0.66, 0.10, -0.10), (-0.98, 0.62, -0.38), (-1, 0.3, -0.3), 0.23
 KNUCKLES = [((f[0].c[0] * 1.02, f[1].c[1] + 0.02, 0.44), f[0].h[0]) for f in FINGERS]
 
 
-ELBOW = Tube([(0, -0.62, 0.50), (0, -1.02, 0.72), (0, -1.42, 0.80), (0, -1.86, 0.70), (0, -2.12, 0.50)],
-             lambda u: (0.27 * (1 - u) ** 0.8 + 0.010) * (1 + 0.09 * np.abs(np.sin(u * 28)) * (1 - u)))
+ELBOW = Tube([(0, -0.62, 0.50), (0, -1.02, 0.78), (0, -1.46, 0.96), (0, -1.92, 1.02), (0, -2.34, 0.92)],
+             lambda u: 0.27 * (1 - u) ** 0.8 + 0.008)
+# a short spike on each knuckle, leaning out from the middle of the fist
+STUDS = [Tube([(c[0], c[1] - 0.10, c[2] - 0.06), (c[0] * 1.05, c[1] + 0.10, c[2] + 0.20), (c[0] * 1.12, c[1] + 0.40, c[2] + 0.32), (c[0] * 1.18, c[1] + 0.66 - 0.10 * abs(c[0]), c[2] + 0.30)],
+              lambda u, w=w: w * 0.72 * (1 - u) ** 0.85 + 0.006, 200) for c, w in KNUCKLES]
+EMBER_AT, EMBER_R = np.array((0, 0.42, 0.60)), np.array((0.27, 0.21, 0.15))              # the molten eye on the back of the hand
+
+
+def EMBER(p):
+    return ell(p, EMBER_AT, EMBER_R)
 # three plates of horn lap up the forearm: front edge, back edge, size, flare at the back
 PLATES = [(0.16, -0.42, 1.00, 0.26), (-0.28, -0.84, 1.10, 0.32), (-0.70, -1.34, 1.24, 0.36)]
 
@@ -210,6 +226,10 @@ def hand(p):
         d = smin(d, one, 0.022)
     d = smin(d, knuckles(p), 0.05)
     d = smin(d, SHIELD(p), 0.03)
+    d = smin(d, np.maximum(np.abs(np.hypot((p[:, 0]) / EMBER_R[0], (p[:, 1] - EMBER_AT[1]) / EMBER_R[1]) - 1.28) * 0.22 - 0.045, np.abs(p[:, 2] - 0.60) - 0.13), 0.02)
+    d = smin(d, EMBER(p), 0.008)
+    for t in STUDS:
+        d = smin(d, t(p), 0.03)
     one = THUMB[0](p)
     for b in THUMB[1:]:
         one = smin(one, b(p), 0.04)
@@ -572,7 +592,7 @@ def flesh_section(a):
 
 
 SDF = {  # field, box, game triangles, texture size, sculpt voxel
-    "BellGauntR": (sdf_gaunt, ((-1.6, -2.35, -1.3), (1.6, 2.2, 1.4)), 15000, 2048, 0.0105),
+    "BellGauntR": (sdf_gaunt, ((-1.6, -2.6, -1.3), (1.6, 2.35, 1.4)), 16000, 2048, 0.0105),
     "BellPlate": (sdf_plate, ((-0.78, -0.85, -0.62), (0.78, 0.65, 0.78)), 3000, 1024, 0.0065),
     "BellSpur": (sdf_spur, ((-0.5, -1.35, -0.4), (1.25, 0.5, 0.4)), 1100, 512, 0.0070),
     "BellCrest": (sdf_crest, ((-0.35, -1.0, -0.3), (0.95, 0.5, 0.3)), 600, 512, 0.0060),

@@ -3,12 +3,16 @@
 	Bellwether: the Chimera kagune (client only, purely visual).
 
 	Two kinds of limb grow from one back. A pair of huge horned gauntlets is worn on the user's own
-	arms: plates of horn over green muscle, a bone fist, and a ram's horn coiled on each side. A thin
+	arms: plates of black glass and gold over molten cracks, a bone fist, and a ram's horn coiled on each side. A thin
 	stem of muscle joins each one to its shoulder blade. Below them hangs one long scaled serpent,
 	crested and horned, which is simply a tail until Devour throws it forward.
 	Our own design; the parts are Blender meshes (blender/bellwether_kit.py) with a sculpted
 	surface baked to colour, normal, roughness and glow maps (blender/bellwether_surface.py).
 	Their MeshParts live in ReplicatedStorage.Hollow.Combat.BellwetherKit.
+
+	It burns: molten light is pumped down the stems into the fists and along the tail, fire licks off
+	the points of the horns, and a wind-up heats the whole gauntlet until the hit lets it go. The
+	burning cuts, rings, pillars, explosions and scorched road are BellwetherFX.
 
 	The gauntlets are fixed to the forearms, so the body poses (shared Combat/Poses) are the attacks,
 	and the stance held here (Poses.stance) keeps the arms bent under the weight. The tail is Myriad's
@@ -37,6 +41,7 @@ local MarrowLash = require(Shared:WaitForChild("MarrowLash"))
 local Poses = require(Shared:WaitForChild("Poses"))
 local Fx = require(script.Parent:WaitForChild("Fx"))
 local Tendrils = require(script.Parent:WaitForChild("Tendrils"))
+local Fire = require(script.Parent:WaitForChild("BellwetherFX"))
 
 local Bellwether = {}
 
@@ -65,15 +70,29 @@ local STRANDS, STRAND_LINKS = 3, 5 -- per arm
 local LUMP_COLOR = Color3.fromRGB(40, 24, 22)
 
 -- the gauntlets. Sizes are for the slim R15 forearm and grow with a thicker one
-local GAUNT_WIDTH, GAUNT_LENGTH = 1.12, 0.98
+local GAUNT_WIDTH, GAUNT_LENGTH = 0.94, 0.83
 local GAUNT_LIFT = 0.12 -- studs its wrist sits above the user's own, along the forearm
 local CUFF_END = 1.36 -- from its wrist back to the rim of the cuff (Blender units)
 local KNUCKLES = Vector3.new(0, 1.62, 0.1) -- what hits (Blender axes)
 local SOCKET = Vector3.new(0.34, -0.98, 0.62) -- where the stem goes in, behind the elbow (right arm)
 local FOREARM = Vector3.new(0.7, 1.1, 0.85) -- the limb all this was fitted on
 local PUNCH_SWELL = 0.13 -- how much bigger a fist looks for the moment it lands
-local STEM_LINKS, STEM_WIDTH = 9, 0.42
+local STEM_LINKS, STEM_WIDTH = 9, 0.38
 local STEM_RINGS = { 0.3, 0.52, 0.74 } -- where a ring of bone sits along it
+
+-- the fire
+local MOLTEN = {
+	hot = Color3.fromRGB(255, 146, 44),
+	lit = Color3.fromRGB(255, 104, 14),
+	deep = Color3.fromRGB(150, 26, 6),
+}
+Bellwether.GLOW = MOLTEN.lit
+-- what burns on a gauntlet: the points of both horns and of the elbow spike (Blender axes, right arm)
+local BURNS = { Vector3.new(1.22, 0.16, 0.05), Vector3.new(-1.22, 0.16, 0.05), Vector3.new(0, -2.2, 0.96) }
+local HEAT_UP, HEAT_DOWN = 9, 3.2 -- how fast a wind-up heats a fist and how fast it cools (1/s)
+local FIRE_RANGE = 130 -- studs from the camera at which it stops burning
+local GLOW_STEP = 0.2 -- light changes in steps this big, so few surfaces change in one frame
+
 local TAIL_COUNTER = 0.9 -- how much of the chest's turn the tail swings against
 
 -- turning: how fast each link catches up with the body's heading (rad/s of a
@@ -106,16 +125,16 @@ local KIT_TINT = Color3.fromRGB(74, 70, 58) -- seen until the textures load
 	glow:   how hard its glowing parts shine by day and by night (nil = it has none) ]]
 type KitDef = { center: Vector3, size: Vector3, glow: { number }? }
 local KIT: { [string]: KitDef } = {
-	GauntR = { center = Vector3.new(-0.0000, 0.0643, -0.1857), size = Vector3.new(2.5193, 2.0615, 3.8501), glow = { 1.6, 5 } },
-	GauntL = { center = Vector3.new(0.0000, 0.0643, -0.1857), size = Vector3.new(2.5193, 2.0615, 3.8501), glow = { 1.6, 5 } }, -- the right one mirrored
-	Plate = { center = Vector3.new(0, 0.1242, -0.0600), size = Vector3.new(1.2353, 0.9911, 1.2187) },
-	Head = { center = Vector3.new(0.0010, 0.0584, 0.6219), size = Vector3.new(1.5968, 1.2749, 2.9151), glow = { 2, 6 } },
+	GauntR = { center = Vector3.new(-0.0007, 0.0832, -0.1686), size = Vector3.new(2.5185, 2.0991, 4.3191), glow = { 1.6, 3 } },
+	GauntL = { center = Vector3.new(0.0007, 0.0832, -0.1686), size = Vector3.new(2.5185, 2.0991, 4.3191), glow = { 1.6, 3 } }, -- the right one mirrored
+	Plate = { center = Vector3.new(0, 0.1242, -0.0600), size = Vector3.new(1.2353, 0.9911, 1.2187), glow = { 1.5, 3 } },
+	Head = { center = Vector3.new(0.0010, 0.0584, 0.6219), size = Vector3.new(1.5968, 1.2749, 2.9151), glow = { 1.8, 3.5 } },
 	Jaw = { center = Vector3.new(0.0002, 0.0039, 0.5871), size = Vector3.new(0.8301, 0.6143, 1.8540), glow = { 1, 3 } },
-	Crest = { center = Vector3.new(-0.2194, 0.0002, -0.2262), size = Vector3.new(0.9896, 0.2541, 1.1120) },
-	Root = { center = Vector3.new(-0.0011, 0.0631, 0.1973), size = Vector3.new(1.5917, 1.5483, 1.2288), glow = { 1.2, 5 } },
+	Crest = { center = Vector3.new(-0.2194, 0.0002, -0.2262), size = Vector3.new(0.9896, 0.2541, 1.1120), glow = { 1.6, 3 } },
+	Root = { center = Vector3.new(-0.0011, 0.0631, 0.1973), size = Vector3.new(1.5917, 1.5483, 1.2288), glow = { 1.5, 3.5 } },
 	-- one link of the muscle in a stem, and one ring of the tail; both repeat end to end
-	Flesh = { center = Vector3.zero, size = Vector3.new(1, 0.8934, 1), glow = { 1.2, 5 } },
-	Scale = { center = Vector3.new(0, 0.0474, 0), size = Vector3.new(1, 0.9073, 1), glow = { 1, 4 } },
+	Flesh = { center = Vector3.zero, size = Vector3.new(1, 0.8934, 1), glow = { 1.5, 3.5 } },
+	Scale = { center = Vector3.new(0, 0.0474, 0), size = Vector3.new(1, 0.9073, 1), glow = { 1.5, 3.5 } },
 }
 
 --[[ The tail's layout. Offsets:
@@ -181,7 +200,7 @@ type Growth = {
 	nextDrip: number,
 }
 
-type Glow = { sa: SurfaceAppearance, day: number, night: number }
+type Glow = { sa: SurfaceAppearance, day: number, night: number, shown: number, along: number }
 
 -- a gauntlet on one arm, and the stem that feeds it
 type Arm = {
@@ -193,7 +212,12 @@ type Arm = {
 	rings: { BasePart },
 	wound: BasePart, -- the torn collar on the back
 	socket: BasePart, -- and the one on the cuff
-	glowing: { Glow },
+	glowing: { Glow }, -- the gauntlet and its collars
+	pumped: { Glow }, -- the stem, link by link
+	heat: number, -- 0 at rest, 1 wound up, above it for the moment of a hit
+	burns: { ParticleEmitter },
+	embers: ParticleEmitter,
+	lamp: PointLight,
 	from: Vector3, -- where the stem leaves the back
 	tipPos: Vector3,
 }
@@ -207,6 +231,7 @@ type Tail = {
 	head: BasePart,
 	jaw: BasePart,
 	glowing: { Glow },
+	breath: ParticleEmitter, -- fire between its teeth
 	wound: BasePart,
 	lump: BasePart, -- the bulge in the back
 	pos: { Vector3 },
@@ -245,7 +270,6 @@ type Rig = {
 	arms: { Arm },
 	tail: Tail,
 	light: PointLight,
-	glowKey: number,
 	live: boolean,
 	swell: number, -- 0..1: the bulge in the back; above 0 while any of it is out
 	rushed: boolean, -- an attack interrupted the pull-out
@@ -418,10 +442,11 @@ local function newGrowth(): Growth
 	return { wait = 0, out = 0, armour = 0, tore = false, spread = false, nextDrip = 0 }
 end
 
-local function lit(list: { Glow }, p: BasePart, kind: string)
+--- `along`: how far down its limb the part is, 0..1, for the light that is pumped along it.
+local function lit(list: { Glow }, p: BasePart, kind: string, along: number?)
 	local glow, sa = KIT[kind].glow, p:FindFirstChildOfClass("SurfaceAppearance")
 	if glow and sa then
-		table.insert(list, { sa = sa, day = glow[1], night = glow[2] })
+		table.insert(list, { sa = sa, day = glow[1], night = glow[2], shown = -1, along = along or 1 })
 	end
 end
 
@@ -441,28 +466,106 @@ local function softLight(part: BasePart, offset: Vector3, range: number)
 	CollectionService:AddTag(soft, "HollowNightLight")
 end
 
+local function point(part: BasePart, at: Vector3): Attachment
+	local a = Instance.new("Attachment")
+	a.Position = at
+	a.Parent = part
+	return a
+end
+
+local function numbers(...: number): NumberSequence
+	local v = { ... }
+	local keys = {}
+	for i = 1, #v, 2 do
+		keys[(i + 1) // 2] = NumberSequenceKeypoint.new(v[i], v[i + 1])
+	end
+	return NumberSequence.new(keys)
+end
+
+--- Fire that clings to a point and licks upward. Its rate is set as the limb heats.
+local function fireAt(at: Attachment, size: number): ParticleEmitter
+	local e = Instance.new("ParticleEmitter")
+	e.Name = "Fire"
+	e.Texture = Fire.LICK
+	e.FlipbookLayout = Enum.ParticleFlipbookLayout.Grid8x8
+	e.FlipbookMode = Enum.ParticleFlipbookMode.OneShot
+	e.LightEmission, e.LightInfluence, e.Brightness = 0.6, 0, 1.5
+	e.Size = numbers(0, size * 0.45, 0.4, size, 1, size * 0.6)
+	e.Transparency = numbers(0, 1, 0.15, 0.25, 0.6, 0.5, 1, 1)
+	e.Lifetime = NumberRange.new(0.3, 0.55)
+	e.Speed = NumberRange.new(0.4, 1.4)
+	e.EmissionDirection = Enum.NormalId.Top
+	e.SpreadAngle = Vector2.new(25, 25)
+	e.Acceleration = Vector3.new(0, 5, 0)
+	e.Rotation = NumberRange.new(-20, 20)
+	e.RotSpeed = NumberRange.new(-40, 40)
+	e.VelocityInheritance = 0.25
+	e.Rate = 0
+	e.Parent = at
+	return e
+end
+
+local function embersAt(at: Attachment): ParticleEmitter
+	local e = Instance.new("ParticleEmitter")
+	e.Name = "Embers"
+	e.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+	e.Color = ColorSequence.new(MOLTEN.hot, MOLTEN.lit)
+	e.LightEmission, e.LightInfluence, e.Brightness = 1, 0, 2
+	e.Size = numbers(0, 0.16, 0.6, 0.11, 1, 0)
+	e.Lifetime = NumberRange.new(0.6, 1.3)
+	e.Speed = NumberRange.new(0.6, 3)
+	e.SpreadAngle = Vector2.new(180, 180)
+	e.Acceleration = Vector3.new(0, 3.2, 0)
+	e.Drag = 1.2
+	e.Rate = 0
+	e.Parent = at
+	return e
+end
+
 local function buildArm(side: number, folder: Model): Arm
 	local letter = if side > 0 then "R" else "L"
 	local kind = "Gaunt" .. letter
+	local gaunt = kitPart(kind, kind, folder)
+	-- a point given in the right gauntlet's Blender axes, on this one
+	local def, size = KIT[kind], Vector3.new(GAUNT_WIDTH, GAUNT_WIDTH, GAUNT_LENGTH)
+	local function on(p: Vector3): Attachment
+		return point(gaunt, (Vector3.new(-p.X * side, p.Z, p.Y) - def.center) * size)
+	end
+	local burns = {}
+	for i, at in BURNS do
+		burns[i] = fireAt(on(at), if i == 3 then 0.75 else 0.95)
+	end
+	local lamp = Instance.new("PointLight")
+	lamp.Name = "FistLight"
+	lamp.Color = MOLTEN.lit
+	lamp.Range = 9
+	lamp.Shadows = false
+	lamp.Parent = on(Vector3.new(0, 1.2, 1.4))
 	local arm: Arm = {
 		side = side,
 		limb = if side > 0 then "Right" else "Left",
 		growth = newGrowth(),
-		gaunt = kitPart(kind, kind, folder),
+		gaunt = gaunt,
 		stem = {},
 		rings = {},
 		wound = kitPart("Root" .. letter, "Root", folder),
 		socket = kitPart("Socket" .. letter, "Root", folder),
 		glowing = {},
+		pumped = {},
+		heat = 0,
+		burns = burns,
+		embers = embersAt(on(Vector3.new(0, 1.1, 0.2))),
+		lamp = lamp,
 		from = Vector3.zero,
 		tipPos = Vector3.zero,
 	}
 	for k = 1, STEM_LINKS do
 		arm.stem[k] = kitPart("Stem" .. letter .. k, "Flesh", folder)
-		lit(arm.glowing, arm.stem[k], "Flesh")
+		lit(arm.pumped, arm.stem[k], "Flesh", k / STEM_LINKS)
 	end
 	for k = 1, #STEM_RINGS do
 		arm.rings[k] = kitPart("Ring" .. letter .. k, "Plate", folder)
+		lit(arm.pumped, arm.rings[k], "Plate", STEM_RINGS[k])
 	end
 	lit(arm.glowing, arm.gaunt, kind)
 	lit(arm.glowing, arm.wound, "Root")
@@ -497,13 +600,15 @@ local function buildTail(def: TailDef, folder: Model): Tail
 	ball.Parent = lump
 	lump.Parent = folder
 	local restLines, restBacks = restFrames(def)
+	local head = kitPart("Head", "Head", folder)
 	local tail: Tail = {
 		def = def,
 		nodes = nodes,
 		segs = segs,
-		head = kitPart("Head", "Head", folder),
+		head = head,
 		jaw = kitPart("Jaw", "Jaw", folder),
 		glowing = {},
+		breath = fireAt(point(head, Vector3.new(0, -0.35, 0.8) * def.headSize), 0.6),
 		wound = kitPart("RootTail", "Root", folder),
 		lump = lump,
 		pos = table.create(nodes, Vector3.zero),
@@ -528,12 +633,14 @@ local function buildTail(def: TailDef, folder: Model): Tail
 		strands = strands,
 		strandsShown = true,
 	}
-	for _, seg in segs do
-		lit(tail.glowing, seg.body, "Scale")
+	tail.breath.LockedToPart = true -- it whips about too fast for fire to be left behind
+	for i, seg in segs do
+		lit(tail.glowing, seg.body, "Scale", i / def.segs)
+		lit(tail.glowing, seg.crest, "Crest", i / def.segs)
 	end
 	lit(tail.glowing, tail.head, "Head")
 	lit(tail.glowing, tail.jaw, "Jaw")
-	lit(tail.glowing, tail.wound, "Root")
+	lit(tail.glowing, tail.wound, "Root", 0)
 	return tail
 end
 
@@ -545,7 +652,7 @@ local function buildRig(model: Model): Rig
 
 	local light = Instance.new("PointLight")
 	light.Name = "WoundLight"
-	light.Color = Color3.fromRGB(255, 150, 52)
+	light.Color = MOLTEN.lit
 	light.Range = 7
 	light.Brightness = 0.5
 	light.Shadows = false
@@ -558,7 +665,6 @@ local function buildRig(model: Model): Rig
 		arms = arms,
 		tail = tail,
 		light = light,
-		glowKey = -1,
 		live = false,
 		swell = 0,
 		rushed = false,
@@ -1168,20 +1274,63 @@ local function advanceGrowth(rig: Rig, want: boolean, lower: BasePart, tcf: CFra
 	end
 end
 
---- What glows: raw muscle shines hotter and cools as the bone closes over it.
-local function updateGlow(rig: Rig)
-	local raw = math.round((1 - rig.arms[1].growth.armour) * 6)
-	local key = raw + (if isNight then 10 else 0)
-	if rig.glowKey == key then
-		return
+--- How brightly a part shines, as a share of its usual light for this time of day.
+local function shine(g: Glow, share: number)
+	local key = math.round(share / GLOW_STEP) * GLOW_STEP * (if isNight then g.night else g.day)
+	if g.shown ~= key then
+		g.shown = key
+		g.sa.EmissiveStrength = key
 	end
-	rig.glowKey = key
-	local heat = 1 + raw / 6 * (if isNight then 0.6 else 1.6)
-	for _, list in { rig.arms[1].glowing, rig.arms[2].glowing, rig.tail.glowing } do
-		for _, g in list do
-			g.sa.EmissiveStrength = (if isNight then g.night else g.day) * heat
+end
+
+--- A swell of light travelling along a limb: 1 at its crest, 0 away from it.
+local function pumped(along: number, clock: number, rate: number, offset: number): number
+	local x = (along - (clock * rate + offset) % 1.5 + 0.25) / 0.16
+	return math.exp(-x * x)
+end
+
+--- The fire and the light: pumped from the back into the fists and along the tail, hotter through a
+--- wind-up, let go by the hit, and hottest while raw muscle still shows.
+local function burn(rig: Rig, clock: number, dt: number)
+	local strike = rig.strike
+	local lt = if strike then clock - strike.start - strike.frozenFor else 0
+	local devour = strike ~= nil and strike.move.id == "Devour"
+	local cam = Workspace.CurrentCamera
+	local seen = cam ~= nil and (cam.CFrame.Position - rig.arms[1].tipPos).Magnitude < FIRE_RANGE
+	for _, arm in rig.arms do
+		local grown = arm.growth.armour
+		local want = if rig.blocking then 0.6 else 0
+		if strike and not devour then
+			local id, hitAt = strike.move.id, strike.move.hitAt
+			-- a hook heats one fist; everything else heats both
+			if not ((id == "Toll" and arm.side < 0) or (id == "Peal" and arm.side > 0)) then
+				want = if lt < hitAt then 1 elseif lt < hitAt + 0.08 then 1.8 else 0
+			end
 		end
+		arm.heat += (want - arm.heat) * (1 - math.exp(-dt * (if want > arm.heat then HEAT_UP else HEAT_DOWN)))
+		local heat = arm.heat
+		local flicker = 1 + 0.10 * math.sin(clock * 9 + arm.side * 2) + 0.07 * math.sin(clock * 23)
+		local raw = 1 - grown
+		for _, g in arm.glowing do
+			shine(g, (0.85 + 0.75 * heat + 1.0 * raw) * flicker)
+		end
+		for _, g in arm.pumped do
+			shine(g, 0.6 + (1.5 + 0.6 * heat) * pumped(g.along, clock, 0.55 + 0.5 * heat, arm.side * 0.25) + 0.4 * heat + raw)
+		end
+		local out = seen and grown >= 0.8
+		for _, e in arm.burns do
+			e.Rate = if out then 9 + 26 * math.min(heat, 1.2) else 0
+		end
+		arm.embers.Rate = if out then 5 + 30 * math.min(heat, 1.2) else 0
+		arm.lamp.Enabled = seen and grown > 0.3
+		arm.lamp.Brightness = (if isNight then 0.5 else 0.35) * flicker * grown * (1 + 1.2 * heat)
 	end
+	local tail = rig.tail
+	local bite = if devour then 1.2 else 0
+	for _, g in tail.glowing do
+		shine(g, 0.65 + (1.3 + bite) * pumped(g.along, clock, if devour then 1.6 else 0.4, 0) + bite * 0.7 + 1 - tail.growth.armour)
+	end
+	tail.breath.Rate = if seen and tail.growth.armour >= 1 then (if devour then 40 else 7) else 0
 end
 
 local function yawOf(look: Vector3): number
@@ -1210,7 +1359,7 @@ local function update(rig: Rig, root: BasePart, torso: BasePart, lower: BasePart
 	for _, arm in rig.arms do
 		drawArm(rig, arm, torso, clock)
 	end
-	updateGlow(rig)
+	burn(rig, clock, dt)
 	rig.live = true
 end
 
@@ -1223,6 +1372,8 @@ local function step()
 	lastClock = clock
 	table.clear(bulkParts)
 	table.clear(bulkCFrames)
+	local camera = Workspace.CurrentCamera
+	Fire.step(clock, if camera then camera.CFrame.Position else Vector3.zero)
 
 	for model, rig in rigs do
 		if not model.Parent then
@@ -1314,6 +1465,7 @@ end
 function Bellwether.init(folder: Folder, growCallback: GrowCallback)
 	fxFolder = folder
 	onGrow = growCallback
+	Fire.init(folder)
 	RunService:BindToRenderStep("HollowBellwether", Enum.RenderPriority.Character.Value + 5, step)
 	-- fetch the kit early, or the first attack shows bare white meshes
 	task.spawn(function()
@@ -1344,6 +1496,12 @@ function Bellwether.shudder(model: Model)
 	local rig = rigs[model]
 	if rig then
 		rig.shudderAt = os.clock()
+		local a, b = rig.arms[1], rig.arms[2]
+		a.heat, b.heat = 1.6, 1.6
+		local aim = model:GetPivot().LookVector
+		local mid = (a.tipPos + b.tipPos) / 2 + aim * 0.8
+		Fire.ring(mid, aim, 0.8, 4.4, 0.35)
+		Fire.embers(mid, aim, 14, 34)
 	end
 end
 
@@ -1371,7 +1529,8 @@ function Bellwether.hide(model: Model)
 	end
 end
 
---- Dust, cracked road and shaken air where the fists come down.
+--- What a move does to the air and the road: fire dragged behind the fists, a ring of it where
+--- they land, a pillar and burning road under a slam.
 local function impactAt(model: Model, rig: Rig, strike: Strike)
 	local id = strike.move.id
 	local function at(t: number, fn: (root: BasePart, aim: Vector3) -> ())
@@ -1382,51 +1541,124 @@ local function impactAt(model: Model, rig: Rig, strike: Strike)
 			end
 		end)
 	end
+	-- fire dragged along a circle round the chest. tilt: degrees it rolls (90 stands it up)
+	local function cut(t: number, tilt: number, def: Fire.Cut, up: number, ahead: number, side: number?)
+		local face = if math.abs(tilt) < 45 then CFrame.Angles(math.rad(16), 0, 0) else CFrame.Angles(0, math.rad(if tilt > 90 then -28 else 28), 0)
+		local place = CFrame.new(side or 0, up, -ahead) * face * CFrame.Angles(0, 0, math.rad(tilt))
+		at(t, function(root)
+			Fire.cut(function()
+				return if root.Parent then root.CFrame * place else nil
+			end, def)
+		end)
+	end
+	local up = Vector3.yAxis
 	local mine = model == Players.LocalPlayer.Character
 	local hitAt = strike.move.hitAt
 	if id == "Toll" or id == "Peal" then
+		local s = if id == "Toll" then 1 else -1
+		cut(hitAt - 0.12, -8 * s, { radius = 5.6, thick = 0.8, from = 100 * s, to = -38 * s, sweep = 0.12, fade = 0.3 }, 0.7, 0.4)
 		at(hitAt - 0.02, function(root, aim)
-			Fx.airRing(root.Position + aim * 5.5 + Vector3.new(0, 0.9, 0), aim, 1, 4.5, 5, 0.2)
+			local fist = root.Position + aim * 5 + up * 0.8
+			Fire.ring(fist, aim, 0.8, 4.8, 0.36, 2.5)
+			Fx.airRing(fist, aim, 1, 4.5, 5, 0.2)
 		end)
 	elseif id == "Maw" then
+		cut(hitAt - 0.11, -6, { radius = 5.4, thick = 0.8, from = 105, to = -8, sweep = 0.11, fade = 0.28 }, 0.7, 0.4)
+		cut(hitAt - 0.11, 6, { radius = 5.4, thick = 0.8, from = -105, to = 8, sweep = 0.11, fade = 0.28 }, 0.7, 0.4)
 		at(hitAt - 0.01, function(root, aim) -- the two fists ring together
-			Fx.shockRing(root.Position + aim * 4.5 + Vector3.new(0, 0.9, 0), aim, 0.8, 5, 0.18)
+			local clap = root.Position + aim * 4.6 + up * 0.8
+			Fire.ring(clap, root.CFrame.RightVector, 0.6, 6, 0.42)
+			Fire.burst(clap, up, 5)
+			Fire.embers(clap, up, 14, 34)
+			Fx.shockRing(clap, aim, 0.8, 5, 0.18)
 		end)
 	elseif id == "Knell" then
+		for _, side in { -1, 1 } do
+			cut(hitAt - 0.13, 90 + 9 * side, { radius = 6.6, thick = 0.8, from = 135, to = -48, sweep = 0.13, fade = 0.32 }, 0.5, 0.5, 1.1 * side)
+		end
 		at(hitAt, function(root, aim)
+			local ground = root.Position + aim * 6 - up * 2
 			for _, side in { -1, 1 } do
-				Fx.slam(root.Position + aim * 6 + root.CFrame.RightVector * (1.6 * side) - Vector3.new(0, 2.5, 0), side == 1)
+				Fx.slam(ground + root.CFrame.RightVector * (1.6 * side) - up * 0.5, side == 1)
 			end
-			Fx.crater(root.Position + aim * 6, 5, 12)
-			Fx.shockRing(root.Position + aim * 6 - Vector3.new(0, 2.4, 0), Vector3.yAxis, 2, 13, 0.3)
+			Fire.scorch(ground, 15, { model, fxFolder })
+			Fire.pillar(ground - up * 0.8, 3.4, 11, 0.7)
+			Fire.burst(ground + up, up, 9)
+			Fire.ring(ground - up * 0.6, up, 1.5, 14, 0.6)
 			if mine then
 				Fx.shake(0.6, 0.4)
 			end
 		end)
+	elseif id == "Upheave" then
+		for _, side in { -1, 1 } do
+			cut(hitAt - 0.13, 90 + 8 * side, { radius = 6.2, thick = 0.8, from = -80, to = 110, sweep = 0.14, fade = 0.32 }, 0.6, 0.4, 1.1 * side)
+		end
+		at(hitAt - 0.01, function(root, aim)
+			Fire.pillar(root.Position + aim * 4.5 - up * 2.8, 2, 9, 0.5)
+			Fire.ring(root.Position + aim * 4.5 - up * 2.4, up, 1, 5.5, 0.4)
+			Fire.embers(root.Position + aim * 4.5, up, 12, 40)
+		end)
+	elseif id == "Felling" then
+		for _, side in { -1, 1 } do
+			cut(hitAt - 0.12, 90 + 8 * side, { radius = 6.2, thick = 0.8, from = 125, to = -55, sweep = 0.12, fade = 0.3 }, 0.4, 0.4, 1.1 * side)
+		end
+		at(hitAt, function(root, aim)
+			Fire.ring(root.Position + aim * 4.5 - up * 1.5, up, 1, 7, 0.4, -5)
+		end)
 	elseif id == "Stampede" then
 		at(hitAt - 0.34, function(root, aim)
-			Fx.slam(root.Position - aim * 1.5 - Vector3.new(0, 2.5, 0), true) -- it pushes off
+			local ground = root.Position - aim * 1.5 - up * 2
+			Fx.slam(ground - up * 0.5, true) -- it pushes off
+			Fire.ring(ground - up * 0.6, up, 1, 7, 0.45)
+			Fire.scorch(ground, 7, { model, fxFolder })
+			Fire.embers(ground + up * 0.6, up - aim, 14, 40)
 			if mine then
 				Fx.speedLines(0.4)
 				Fx.punchFov(9, 0.45)
 			end
 		end)
-		for k = 0, 2 do
-			at(hitAt - 0.28 + 0.08 * k, function(root, aim)
-				Fx.airRing(root.Position + aim * 5 + Vector3.new(0, 0.6, 0), aim, 2.5, 6, -8, 0.22)
+		for k = 0, 3 do
+			at(hitAt - 0.28 + 0.07 * k, function(root, aim)
+				Fire.ring(root.Position + aim * 3.5 + up * 0.4, -aim, 1.2, 4.6, 0.36, 4)
+				Fire.wake(root.Position - up * 2.9, aim) -- it leaves the road burning
+				if k % 2 == 0 then
+					Fx.afterimage(model, 0.24, MOLTEN.lit)
+				end
 			end)
 		end
 		at(hitAt - 0.03, function(root, aim)
 			Fx.wake(root.Position, aim) -- the road splits ahead of the fists
-			Fx.shockRing(root.Position + aim * 6, aim, 2, 9, 0.22)
+			local front = root.Position + aim * 6 + up * 0.5
+			Fire.burst(front, aim, 10)
+			Fire.ring(front, aim, 1.5, 8.5, 0.5, 3)
+			Fire.scorch(front - up * 2, 12, { model, fxFolder })
 			if mine then
 				Fx.shake(0.5, 0.35)
 			end
 		end)
 	elseif id == "Devour" then
-		at(hitAt - 0.06, function(root, aim)
-			Fx.shockRing(root.Position + aim * 6 + Vector3.new(0, 0.6, 0), aim, 0.8, 4, 0.16)
+		at(hitAt - 0.08, function(root, aim)
+			local from = root.Position + aim * 4 + up * 0.5
+			Fire.ring(from, aim, 0.8, 4.4, 0.36, 5)
+			Fire.embers(from, aim, 10, 46)
 		end)
+		at(hitAt, function()
+			Fire.burst(rig.tail.tipPos, up, 6)
+		end)
+	end
+end
+
+--- A strike landed: it bursts into fire where it hit.
+function Bellwether.hit(model: Model, pos: Vector3, aim: Vector3, heavy: boolean)
+	local rig = rigs[model]
+	Fire.burst(pos, aim + Vector3.new(0, 0.3, 0), if heavy then 8 else 5.5)
+	if heavy or not rig then
+		return
+	end
+	for _, arm in rig.arms do
+		if arm.heat > 0.7 then
+			arm.embers:Emit(10)
+		end
 	end
 end
 
