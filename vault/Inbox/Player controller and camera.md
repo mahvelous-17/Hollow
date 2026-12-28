@@ -26,6 +26,10 @@ Keep from before: hips square and level, feet shoulder-wide, arms never crossing
 
 ![[100_strafe_whole_body.jpg]]
 
+**The everyday walk is relaxed.** On 28 December 2026 Aaron asked for a more relaxed, human walk with less bent arms. The arms now hang long and swing loosely (elbows 13 to 33°, they were 54 to 104°), the body stands more upright, the shoulders twist less and the feet lift lower. The backpedal's hands dropped from a fists-up guard too. Sprint is unchanged, and so is the speed, 13 studs a second, which is really an easy jog.
+
+![[101_relaxed_walk.jpg]]
+
 Aaron wants animations made in Blender. The jog, sprint and backpedal now are: 11 foot poses and 10 arm poses a stride, 40 baked frames, on a rig of the classic avatar body (`blender/run_anim.py`, `blender/out/hollow_run.blend`).
 
 ## Shiftlock
