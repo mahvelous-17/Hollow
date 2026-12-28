@@ -22,9 +22,9 @@ Keep from before: hips square and level, feet shoulder-wide, arms never crossing
 
 ![[84_run_front_side_back.jpg]]
 
-**Moving while shiftlocked.** Backward and sideways used to run on the old code-made walk, with the feet close together and the hips rolling, which Aaron called girly. Now going backward plays its own Blender backpedal: low, feet wide, chest square to the camera's view, fists up. Sidesteps turn the hips about 45° into the move and run on the jog's legs, with the same guard on top.
+**Moving while shiftlocked.** Backward and sideways used to run on the old code-made walk, with the feet close together and the hips rolling, which Aaron called girly. Now going backward plays its own Blender backpedal: low, feet wide, chest square to the camera's view, fists up. Sidesteps first turned only the hips. On 28 December 2026 Aaron asked for the whole body to walk the way the key points with the head still facing straight ahead, so now the body comes round fully (hips 90° for a pure sidestep, chest a little less so the neck isn't at its limit) and plays the normal jog that way. Backward stays a backpedal, because the head can't face ahead on a body turned round; back-left and back-right angle that backpedal 45°. Attacking, blocking, being stunned, rolling and flying square the body up again. It is visual only: the root part still faces the camera, so aim and block direction are unchanged. Kagunes turn with the back they grow from. Code: `turnBody` in `Locomotion`.
 
-![[85_locked_back_and_side.jpg]]
+![[100_strafe_whole_body.jpg]]
 
 Aaron wants animations made in Blender. The jog, sprint and backpedal now are: 11 foot poses and 10 arm poses a stride, 40 baked frames, on a rig of the classic avatar body (`blender/run_anim.py`, `blender/out/hollow_run.blend`).
 

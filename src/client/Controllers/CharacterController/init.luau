@@ -245,6 +245,7 @@ local function step(dt: number)
 
 	local locked = attr("LockMove") == true or CharacterState.isStunned(char)
 	setSprinting(not locked and dodge == nil and wantsSprint(moving))
+	Locomotion.strafing = CameraController.getShiftLockYaw() ~= nil and now >= aimUntil
 
 	if wantDodgeAt > 0 then
 		if now - wantDodgeAt > M.DodgeBuffer or (not locked and tryDodge()) then

@@ -22,6 +22,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Hollow = ReplicatedStorage:WaitForChild("Hollow")
 local Config = require(Hollow:WaitForChild("Config"))
+local CharacterState = require(Hollow:WaitForChild("CharacterState"))
 local Idle = require(script.Parent:WaitForChild("Idle"))
 local Strides = require(script.Parent:WaitForChild("Strides"))
 
@@ -54,6 +55,7 @@ type Rig = {
 	air: number, fallSpeed: number, grounded: boolean,
 	dip: number, dipVel: number, drop: number,
 	guard: number, weight: number, hipYaw: number, seed: number,
+	turn: number, square: number, -- the whole body turned toward a strafe, and how much it may
 	bend: number, bendVel: number, bendS: number, bendSVel: number, -- the chest trailing the hips
 	dodge: { kind: string, start: number }?,
 	conns: { RBXScriptConnection },
@@ -62,6 +64,7 @@ type Rig = {
 local Locomotion = {}
 --- Called for each step the local player takes: weight 0..1, side 1 right or -1 left.
 Locomotion.onStep = nil :: ((number, number) -> ())?
+Locomotion.strafing = false -- the local player is shiftlocked with hands free: the body may turn to where it walks
 
 local rigs: { [Model]: Rig } = {}
 local JOINTS = {
@@ -146,6 +149,7 @@ local function build(model: Model): Rig?
 		phase = 0, vel = Vector3.zero, acc = Vector3.zero, yaw = yaw, yawRate = 0,
 		air = 0, fallSpeed = 0, grounded = true,
 		dip = 0, dipVel = 0, drop = 0, guard = 0, weight = 0, hipYaw = 0, seed = math.random() * 100,
+		turn = 0, square = 0,
 		bend = 0, bendVel = 0, bendS = 0, bendSVel = 0,
 		dodge = nil, conns = {},
 	}
@@ -372,6 +376,50 @@ local function stride(channel: number, phase: number, sprint: number, back: numb
 	return b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)))
 end
 
+local LUNGE_HOLD = 0.2 -- seconds of a dash during which the body keeps its angle
+local TURN_RATE = 9 -- how quickly the body comes round into a strafe
+local TURN_MAX = 620 -- degrees a second
+local CHEST_OPEN = 0.2 -- share of that turn the chest gives back, so the neck never twists the full way
+--- Facing a target, the whole body turns to walk where it is going and only the head keeps facing ahead.
+--- Going backward it cannot turn round without losing sight of the target, so it backpedals, angled the
+--- same way. Fighting, blocking, dodging and flying stay square. Returns degrees to the left.
+local function turnBody(rig: Rig, rootCF: CFrame, now: number, dt: number): number
+	local model = rig.model
+	local own = rootCF:VectorToObjectSpace(rig.vel)
+	local speed = own.Magnitude
+	local may
+	if model == Players.LocalPlayer.Character then
+		may = Locomotion.strafing
+	elseif math.abs(rig.yawRate) < 2.5 then
+		may = true -- moving sideways and not turning into it: that player is shiftlocked
+	else
+		may = rig.square > 0.5
+	end
+	local dodge = rig.dodge
+	local dashing = dodge ~= nil and dodge.kind == "Dash" and now - dodge.start < LUNGE_HOLD
+	if
+		model:GetAttribute("Flight") ~= nil
+		or model:GetAttribute("Attacking") == true
+		or model:GetAttribute("Blocking") == true
+		or CharacterState.isStunned(model)
+		or (dodge ~= nil and dodge.kind ~= "Dash")
+	then
+		may = false
+	end
+	rig.square = mix(rig.square, if may then 1 else 0, 1 - exp(-14 * dt))
+	if dashing and may then
+		return rig.turn -- the lunge plays in whatever direction the body already had
+	end
+	local goal = 0
+	if may and speed > 1.5 then
+		local x, z = own.X / speed, own.Z / speed
+		goal = math.deg(if z <= 0.25 then math.atan2(-x, -z) else math.atan2(x, z)) * rig.square
+	end
+	local step = (goal - rig.turn) * (1 - exp(-(if may then TURN_RATE else 18) * dt))
+	rig.turn += clamp(step, -TURN_MAX * dt, TURN_MAX * dt)
+	return rig.turn
+end
+
 local out: { [string]: CFrame } = {}
 local rested: Idle.Pose = {}
 
@@ -398,6 +446,9 @@ local function animate(rig: Rig, dt: number, now: number)
 	rig.yaw = yaw
 	rig.yawRate = mix(rig.yawRate, clamp(dYaw / math.max(dt, 1e-3), -14, 14), 1 - exp(-10 * dt))
 
+	-- from here on rootCF is the turned body: everything is posed as if it simply ran forward
+	local turn = turnBody(rig, rootCF, now, dt)
+	rootCF *= CFrame.Angles(0, rad(turn), 0)
 	local vel = rootCF:VectorToObjectSpace(rig.vel)
 	local acc = rootCF:VectorToObjectSpace(rig.acc)
 	local speed = vel.Magnitude
@@ -720,6 +771,19 @@ local function animate(rig: Rig, dt: number, now: number)
 		local skull = back * neck.c0 * out.Neck * neck.c1:Inverse()
 		local lowest = math.min(skull.Position.Y - 0.3 * L, back.Position.Y - 0.36 * L)
 		pelvis += Vector3.new(0, math.max(-rig.stand - lowest, 0), 0)
+	end
+
+	-- ---- turned into a strafe: the head stays on the target
+	if math.abs(turn) > 0.05 then
+		local waist, neck = rig.joints.Waist, rig.joints.Neck
+		local hips = pelvis.Rotation * waist.r0
+		local chest = hips * out.Waist * waist.r1:Inverse()
+		local skull = chest * neck.r0 * out.Neck * neck.r1:Inverse()
+		chest = CFrame.Angles(0, rad(-turn * CHEST_OPEN), 0) * chest
+		skull = CFrame.Angles(0, rad(-turn), 0) * skull
+		out.Waist = hips:Inverse() * chest * waist.r1
+		out.Neck = (chest * neck.r0):Inverse() * skull * neck.r1
+		pelvis = CFrame.Angles(0, rad(turn), 0) * pelvis
 	end
 	out.Root = rig.joints.Root.c0:Inverse() * pelvis * rig.joints.Root.c1
 end
