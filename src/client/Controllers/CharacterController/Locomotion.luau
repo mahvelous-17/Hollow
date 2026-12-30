@@ -526,7 +526,7 @@ local function animate(rig: Rig, dt: number, now: number)
 	y += moving * mix(0.022, -0.05, run) * (1 - gallop) * L * bob + stride(AT.HipY, phase, sprint, back) / 1000 * L * gallop
 	local forward = clamp(-acc.Z, -75, 75)
 	local kick = forward * (if forward > 0 then 0.17 else 0.24) + 4 * guard - dip / L * 40 -- reaction to forces
-	local leanF = mix(2.5 * run + 9 * sprint, mix(7 + 24 * sprint, 9, brace), gallop) + kick
+	local leanF = mix(2.5 * run + 9 * sprint, mix(11 + 23 * sprint, 9, brace), gallop) + kick
 	local leanS = clamp(rig.yawRate * speed * 0.16, -15, 15) - clamp(acc.X, -60, 60) * 0.09
 		- dir.X * 6 * brace * gallop -- into a sidestep
 	leanF *= 1 - air * 0.6
@@ -686,7 +686,9 @@ local function animate(rig: Rig, dt: number, now: number)
 		local chest = CFrame.Angles(0, rad(wind * 0.25), 0)
 			* deg(-lateF - nod - air * 7, 0, rig.bendS - rock)
 			* CFrame.Angles(0, rad(wind * 0.75), 0)
-		local head = CFrame.Angles(0, rad(wind * 0.12 + look), 0) * deg(-lateF * 0.3 + nod * 0.3 - air * 3, 0, leanS * 0.4)
+		-- the head rides on the chest a moment late; held perfectly still it looks like a machine's
+		local settle = stride(AT.ChestPitch, phase - 0.07, sprint, brace) / 10
+		local head = CFrame.Angles(0, rad(wind * 0.2 + look), 0) * deg(-lateF * 0.3 - settle * 0.5 - air * 3, 0, leanS * 0.4 - rock * 0.35)
 		local waist, neck = rig.joints.Waist, rig.joints.Neck
 		out.Waist = out.Waist:Lerp((pelvis.Rotation * waist.r0):Inverse() * chest * waist.r1, gallop)
 		out.Neck = out.Neck:Lerp((chest * neck.r0):Inverse() * head * neck.r1, gallop)
@@ -714,10 +716,11 @@ local function animate(rig: Rig, dt: number, now: number)
 		local wrist = 0
 		if gallop > 0 then
 			local q = if s == 1 then phase else phase + 0.5
-			px = mix(px, stride(AT.Swing, q, sprint, brace) / 10 * vigour + rig.bendVel * 0.05, gallop)
+			local loose = 1 + 0.16 * math.noise(now * 0.9, rig.seed, s * 7) -- nor are the two arms ever twins
+			px = mix(px, stride(AT.Swing, q, sprint, brace) / 10 * vigour * loose + rig.bendVel * 0.05, gallop)
 			pz = mix(pz, stride(AT.Out, q, sprint, brace) / 10, gallop)
 			yawIn = mix(yawIn, stride(AT.In, q, sprint, brace) / 10, gallop)
-			e = mix(e, stride(AT.Elbow, q, sprint, brace) / 10, gallop)
+			e = mix(e, stride(AT.Elbow, q, sprint, brace) / 10 * (2 - loose), gallop)
 			wrist = stride(AT.Wrist, q, sprint, brace) / 10 * gallop * (1 - air)
 		end
 		-- ready stance: hands up and forward, the front one higher

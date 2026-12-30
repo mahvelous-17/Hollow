@@ -29,49 +29,56 @@ LEG = 1.748  # hip to ankle
 
 # ------------------------------------------------------------------ keys
 # Each row: phase of the stride (0 to 1), then the values. Degrees and leg lengths.
-# The everyday pace, loose and unhurried: upright, feet low, arms hanging long and swinging from the shoulder.
+def pendulum(back, front, straight, bent, out, turn, drag=0.10):
+    """An arm swung from the shoulder: it never stops dead at either end, and each joint follows the one
+    above it a moment later, elbow by `drag` of a stride and hand by twice that. Rows as in "arm" below."""
+    rows = []
+    for i in range(10):
+        p = i / 10
+        wave = lambda late: 0.5 - 0.5 * math.cos(math.tau * (p - 0.02 - late))  # 0 behind, 1 in front
+        # a little quicker through the bottom than a plain pendulum, but always moving
+        s = wave(0) + 0.05 * math.sin(2 * math.tau * (p - 0.02)) * -1
+        e = wave(drag)
+        rows.append((p, back + (front - back) * s, out[0] + (out[1] - out[0]) * s, turn[0] + (turn[1] - turn[0]) * e,
+                     straight + (bent - straight) * e ** 1.3, -11 * math.sin(math.tau * (p - 0.02 - drag))))
+    return rows
+
+
+# The everyday pace, an easy lope: long loose arms swinging from the shoulder, the trunk turning with them.
 JOG = {
     # right foot: forward, height, pitch (minus = heel up)
     "foot": [
-        (0.00, 0.33, 0.00, 7), (0.08, -0.08, 0.00, 0), (0.16, -0.49, 0.12, -34), (0.22, -0.60, 0.21, -48),
-        (0.30, -0.55, 0.25, -48), (0.40, -0.30, 0.25, -34), (0.50, 0.03, 0.23, -18), (0.60, 0.32, 0.19, -6),
-        (0.70, 0.49, 0.16, 4), (0.80, 0.53, 0.09, 10), (0.90, 0.46, 0.03, 10),
+        (0.00, 0.34, 0.00, 7), (0.08, -0.08, 0.00, 0), (0.16, -0.50, 0.13, -38), (0.22, -0.62, 0.24, -54),
+        (0.30, -0.57, 0.32, -56), (0.40, -0.30, 0.34, -40), (0.50, 0.05, 0.32, -21), (0.60, 0.35, 0.28, -7),
+        (0.70, 0.52, 0.21, 3), (0.80, 0.56, 0.12, 9), (0.90, 0.48, 0.04, 9),
     ],
     # hips: height, side (plus = right), pitch, yaw
     "hips": [
-        (0.00, -0.040, 0.014, 2, 4), (0.07, -0.076, 0.024, 3, 3), (0.16, -0.040, 0.014, 2, -1),
-        (0.28, 0.008, 0.000, 1, -4), (0.42, -0.012, -0.010, 1, -4.5),
+        (0.00, -0.050, 0.014, 2, 6), (0.08, -0.100, 0.026, 4, 4), (0.17, -0.045, 0.016, 3, -1),
+        (0.29, 0.034, 0.000, 0, -6), (0.41, 0.002, -0.012, 0, -7),
     ],
-    # chest in body space: pitch, yaw, roll
+    # chest in body space: pitch, yaw, roll. It folds just after the foot lands and opens in the air.
     "chest": [
-        (0.00, 0, -9, 1.5), (0.09, 2, -9, 2), (0.20, 0.5, -4, 1), (0.32, -1, 5, 0), (0.42, -0.5, 8.5, -1),
+        (0.00, -1, -15, 2), (0.10, 4, -15, 3), (0.20, 2.5, -7, 2), (0.31, -2, 7, 0), (0.42, -3, 14, -1.5),
     ],
     # right arm: swing (plus = forward), out from the ribs, turned in, elbow, wrist
-    # A loose pendulum: nearly straight behind, folding a little as it comes forward, the hand trailing.
-    "arm": [
-        (0.00, -31, 8, 2, 14, 4), (0.09, -32, 8, 2, 13, 1), (0.18, -23, 7, 3, 16, -6), (0.27, -5, 6, 6, 21, -9),
-        (0.37, 14, 5, 10, 27, -6), (0.48, 25, 4, 13, 32, 1), (0.59, 24, 4, 13, 32, 6), (0.69, 14, 5, 10, 28, 8),
-        (0.79, -3, 6, 6, 22, 8), (0.90, -22, 7, 3, 17, 7),
-    ],
+    "arm": pendulum(-46, 36, 10, 38, (10, 5), (2, 12)),
 }
+# Flat out: low and leaning, arms almost straight and thrown in long arcs, the back hand above the shoulder.
 SPRINT = {
     "foot": [
-        (0.00, 0.42, 0.00, 2), (0.08, -0.12, 0.00, -2), (0.16, -0.66, 0.20, -50), (0.22, -0.80, 0.38, -74),
-        (0.30, -0.72, 0.52, -84), (0.40, -0.34, 0.59, -66), (0.50, 0.13, 0.61, -40), (0.60, 0.49, 0.58, -18),
-        (0.70, 0.69, 0.46, -2), (0.80, 0.71, 0.27, 7), (0.90, 0.60, 0.09, 6),
+        (0.00, 0.42, 0.00, 2), (0.08, -0.12, 0.00, -2), (0.16, -0.66, 0.20, -50), (0.22, -0.80, 0.37, -72),
+        (0.30, -0.72, 0.50, -80), (0.40, -0.34, 0.57, -62), (0.50, 0.13, 0.59, -38), (0.60, 0.49, 0.55, -17),
+        (0.70, 0.69, 0.43, -2), (0.80, 0.71, 0.25, 7), (0.90, 0.60, 0.08, 6),
     ],
     "hips": [
-        (0.00, -0.045, 0.012, 4, 4), (0.07, -0.105, 0.024, 7, 3), (0.16, -0.040, 0.014, 4, -1),
-        (0.29, 0.056, 0.000, 1, -4), (0.42, 0.014, -0.010, 2, -5),
+        (0.00, -0.070, 0.014, 4, 8), (0.08, -0.140, 0.028, 7, 5), (0.17, -0.060, 0.016, 5, -1),
+        (0.29, 0.060, 0.000, 0, -8), (0.41, 0.005, -0.012, 1, -9),
     ],
     "chest": [
-        (0.00, 1, -21, 3), (0.09, 5, -21, 4), (0.20, 1.5, -8, 2), (0.32, -2.5, 13, 0), (0.42, -1, 20, -2),
+        (0.00, -1, -23, 2.5), (0.10, 6, -23, 3.5), (0.20, 4, -11, 2.5), (0.31, -3, 11, 0), (0.42, -4, 22, -2),
     ],
-    "arm": [
-        (0.00, -78, 15, 2, 48, 8), (0.09, -79, 15, 2, 44, 3), (0.18, -54, 13, 6, 52, -10), (0.27, -2, 9, 18, 76, -16),
-        (0.37, 36, 5, 34, 102, -8), (0.48, 47, 3, 42, 114, 4), (0.59, 46, 3, 42, 113, 10), (0.69, 27, 6, 30, 97, 13),
-        (0.79, -14, 10, 14, 74, 13), (0.90, -66, 14, 4, 54, 12),
-    ],
+    "arm": pendulum(-74, 60, 12, 44, (16, 8), (2, 16)),
 }
 # Running backward while facing a target: low, wide and square, hands loose in front. "Forward" for the foot is
 # the way the body travels, so a foot lands behind the body on its ball and lifts off in front, toes last.
