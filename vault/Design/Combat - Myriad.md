@@ -81,3 +81,31 @@ Settings made in Studio, not in a script: the kit meshes have no `TextureID` (a 
 In a Studio play test, by night and by day: the M1 chain, Burrow, Carapace, and putting the kagune away. Breach, Collapse and Bristle were played on a dummy at night. About 59 fps through six seconds of attacks without a pause, against 60 at rest, and no errors from these scripts. Stormline looks as it did.
 
 Not checked: two real players, a phone, and the air combo done by a player's own jump.
+
+## Five abilities (Dec 30)
+
+Aaron picked these five from a page of options. He likes crystal, the road breaking and the counter; he turned down ghosts, spins, dashes, grabs, cages and spears from the sky.
+
+| Key | Gamepad | Move | What it does | Damage | Cooldown |
+| --- | --- | --- | --- | --- | --- |
+| E | Y | Burrow | the jaw under the nearest target, now with a crystal flower and broken road | as before | as before |
+| R | L2 | Carapace | the counter; the shell is now crystal, and bursts into rays | as before | as before |
+| Z | R1 | Splinter | a 44 degree fan of needles, 26 studs, that stay in for 3 s | 4 | 9 s |
+| Z again | R1 | Shatter | every needle goes off, stuns 0.8 s | 7 | none |
+| X | X | Fracture | breaks a block at once, lifts 40 | 12 | 12 s |
+| V | D-pad left | Ten Thousand Thorns | two waves down a lane 14 wide and 44 long | 12 + 24 | a full meter |
+
+- **Meter:** 100 damage dealt fills it. Damage to NPCs and damage taken count half (`PvP.ULTIMATE`). The ultimate does not fill itself.
+- **Armour:** for the first 1.25 s of the ultimate, light hits hurt but do not stop it. Heavy hits do.
+- **Adding abilities to another kagune:** give its kit `Third`, `Fourth` or `Ultimate` in `Combat/Kits`. Keys, HUD tiles, touch buttons and the server follow the kit. Each move needs an icon of its own name in `Ui/Art`; Myriad's come from `tools/ui_art/myriad_icons.py`.
+- **Move fields new for this:** `far`, `fan`, `pins`, `follow`, `pinned`, `breaks`, `armour` (see `Combat/MarrowLash`).
+- **Seen while tuning:** tall crystal goes black at night once the flash fades, so a steady light stays with it (`MyriadFX.flare(..., true)`). The tails swing out wide in the ultimate, or they hide the second wave.
+
+![[myriad5_splinter.jpg]]
+![[myriad5_shatter.jpg]]
+![[myriad5_fracture.jpg]]
+![[myriad5_thorns.jpg]]
+![[myriad5_thorns_side.jpg]]
+![[myriad5_carapace.jpg]]
+![[myriad5_burrow.jpg]]
+![[myriad5_hud.jpg]]
