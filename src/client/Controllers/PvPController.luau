@@ -96,12 +96,12 @@ local function show(title: string, note: string, color: Color3)
 	end)
 end
 
-local function addRow(killer: string, victim: string, mine: boolean, left: boolean)
+local function addRow(killer: string, victim: string, mine: boolean, how: string)
 	local row = Kit.box({ Name = "Row", LayoutOrder = math.floor(os.clock() * 1000), Size = UDim2.fromOffset(360, 26) }, feed)
 	Art.sprite("Panel", { Position = UDim2.fromOffset(-14, -3), Size = UDim2.fromOffset(380, 32), ImageColor3 = if mine then C.Red else C.Ink, ImageTransparency = 0.3 }, row)
 	local line = Kit.box({ Position = UDim2.fromOffset(4, 0), Size = UDim2.fromScale(1, 1), ZIndex = 2 }, row)
 	Kit.row(line, 6)
-	for i, part in { killer, if left then "chased off" else "beat", victim } do
+	for i, part in { killer, how, victim } do
 		Kit.text(part, { LayoutOrder = i, TextSize = 16, FontFace = if i == 2 then Theme.Font.Medium else Theme.Font.Heavy, TextColor3 = if i == 2 then C.Mute else C.Paper, TextStrokeTransparency = 0.6 }, line)
 	end
 	table.insert(rows, row)
@@ -117,17 +117,17 @@ local function addRow(killer: string, victim: string, mine: boolean, left: boole
 	end)
 end
 
-local function onFeed(killer: string, victim: string, killerId: number, victimId: number, streak: number, left: boolean)
+local function onFeed(killer: string, victim: string, killerId: number, victimId: number, streak: number, left: boolean, devoured: boolean?)
 	local me = player.UserId
-	addRow(killer, victim, killerId == me or victimId == me, left)
+	addRow(killer, victim, killerId == me or victimId == me, if left then "chased off" elseif devoured then "devoured" else "beat")
 	if killerId == me then
 		show(
-			if left then `{victim} ran` else `{victim} is down`,
+			if left then `{victim} ran` elseif devoured then `{victim} devoured` else `{victim} is dead`,
 			if streak > 1 then `{streak} in a row` elseif left then "Leaving a fight counts as a loss." else "",
 			C.Red
 		)
 	elseif victimId == me then
-		show("You are down", `Beaten by {killer}`, C.Ink)
+		show(if devoured then "Devoured" else "You died", if devoured then `By {killer}` else `Beaten by {killer}`, C.Ink)
 	end
 end
 

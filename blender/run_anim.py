@@ -1,6 +1,6 @@
-"""Hollow run cycles, keyframed in Blender and baked for the game.
+"""Hollow walk and run cycles, keyframed in Blender and baked for the game.
 
-Builds the classic R15 body as a rig, keys one stride each of the jog, sprint and backpedal on it, saves
+Builds the classic R15 body as a rig, keys one stride each of the walk, jog, sprint and backpedal on it, saves
 blender/out/hollow_run.blend to look at or edit, and writes every frame to
 src/client/Controllers/CharacterController/Strides.luau.
 
@@ -11,7 +11,7 @@ In Blender: 1 unit = 1 stud, +Y is forward, +X the character's right. Frame 0 is
 touching down, frame 40 the same moment one stride later. The left side is the right side half a stride
 later, so key the right side and the middle; hand edits to the left side are not baked.
 The feet are controls ("Foot.R"); thigh and shin follow them by IK. A foot stays down for frames 0 to
-6.4 and must slide back evenly over them, because the game moves the ground under it at that pace.
+6.4 (16 in the walk) and must slide back evenly over them, because the game moves the ground under it at that pace.
 """
 import math
 import os
@@ -24,57 +24,89 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 BLEND = os.path.join(HERE, "out", "hollow_run.blend")
 LUAU = os.path.join(HERE, "..", "src", "client", "Controllers", "CharacterController", "Strides.luau")
 FRAMES = 40
-DOWN = 0.16  # share of the stride a foot is on the ground
+DOWN = 0.16  # share of the stride a foot is on the ground, running
+WALK_DOWN = 0.40  # and walking
 LEG = 1.748  # hip to ankle
 
 # ------------------------------------------------------------------ keys
 # Each row: phase of the stride (0 to 1), then the values. Degrees and leg lengths.
-JOG = {
-    # right foot: forward, height, pitch (minus = heel up)
+def pendulum(back, front, straight, bent, out, turn, drag=0.10):
+    """An arm swung from the shoulder: it never stops dead at either end, and each joint follows the one
+    above it a moment later, elbow by `drag` of a stride and hand by twice that. Rows as in "arm" below."""
+    rows = []
+    for i in range(10):
+        p = i / 10
+        wave = lambda late: 0.5 - 0.5 * math.cos(math.tau * (p - 0.02 - late))  # 0 behind, 1 in front
+        # a little quicker through the bottom than a plain pendulum, but always moving
+        s = wave(0) + 0.05 * math.sin(2 * math.tau * (p - 0.02)) * -1
+        e = wave(drag)
+        rows.append((p, back + (front - back) * s, out[0] + (out[1] - out[0]) * s, turn[0] + (turn[1] - turn[0]) * e,
+                     straight + (bent - straight) * e ** 1.3, -11 * math.sin(math.tau * (p - 0.02 - drag))))
+    return rows
+
+
+# The everyday pace: a slow, long-striding walk, heel first. Both feet leave the ground for a blink between
+# steps, too low to see: it lets the legs swing calmly at the speed the game needs. The body rides highest over the
+# standing leg and lowest between steps. Tilts and sways are those of 70 recorded walks, a little larger.
+WALK = {
+    # right foot: forward, height, pitch (minus = heel up), side (plus = away from the middle, 0 = under the hip)
     "foot": [
-        (0.00, 0.34, 0.00, 4), (0.08, -0.08, 0.00, 0), (0.16, -0.50, 0.14, -40), (0.22, -0.63, 0.27, -58),
-        (0.30, -0.58, 0.37, -64), (0.40, -0.29, 0.42, -48), (0.50, 0.08, 0.43, -26), (0.60, 0.38, 0.40, -10),
-        (0.70, 0.55, 0.31, 0), (0.80, 0.58, 0.18, 6), (0.90, 0.49, 0.06, 6),
+        (0.00, 0.450, 0.03, 15, -0.07), (0.05, 0.304, 0.00, 1, -0.09), (0.12, 0.099, 0.00, 0, -0.10),
+        (0.20, -0.135, 0.00, 0, -0.10), (0.27, -0.340, 0.01, -4, -0.10), (0.335, -0.530, 0.07, -22, -0.09),
+        (0.40, -0.720, 0.18, -50, -0.07), (0.47, -0.730, 0.22, -55, -0.03), (0.56, -0.500, 0.20, -42, 0.02),
+        (0.67, -0.060, 0.14, -20, 0.05), (0.79, 0.320, 0.09, 1, 0.02), (0.90, 0.490, 0.06, 13, -0.04),
     ],
-    # hips: height, side (plus = right), pitch, yaw
+    # hips: height, side (plus = right), pitch, yaw, tilt (plus = right side down)
     "hips": [
-        (0.00, -0.040, 0.012, 3, 3), (0.07, -0.090, 0.022, 5, 2), (0.16, -0.035, 0.012, 3, -1),
-        (0.28, 0.034, 0.000, 1, -3), (0.42, 0.004, -0.010, 2, -3.5),
+        (0.00, -0.115, 0.006, 2, 7, 2.5), (0.10, -0.092, 0.034, 2, 5, 0), (0.22, -0.070, 0.042, 1, 0, -3),
+        (0.36, -0.092, 0.024, 1, -5, -3.5),
     ],
-    # chest in body space: pitch, yaw, roll
     "chest": [
-        (0.00, 1, -15, 2), (0.09, 4, -15, 3), (0.20, 1, -6, 1.5), (0.32, -1.5, 9, 0), (0.42, -0.5, 14, -1.5),
+        (0.00, 0.5, -7, 1.5), (0.12, 1, -6, 3), (0.25, 0, -1, 3), (0.38, 0, 5, 1),
+    ],
+    "arm": pendulum(-19, 13, 8, 22, (5, 10), (0, 16)),
+}
+# The fighting pace, with the kagune out, an easy lope: long loose arms swinging from the shoulder, the trunk turning with them.
+JOG = {
+    # right foot: forward, height, pitch (minus = heel up), side (plus = away from the middle, 0 = under the hip)
+    "foot": [
+        (0.00, 0.34, 0.00, 7, -0.08), (0.08, -0.08, 0.00, 0, -0.10), (0.16, -0.50, 0.13, -38, -0.09),
+        (0.22, -0.62, 0.24, -54, -0.05), (0.30, -0.57, 0.32, -56, 0.01), (0.40, -0.30, 0.34, -40, 0.06),
+        (0.50, 0.05, 0.32, -21, 0.08), (0.60, 0.35, 0.28, -7, 0.06), (0.70, 0.52, 0.21, 3, 0.02),
+        (0.80, 0.56, 0.12, 9, -0.03), (0.90, 0.48, 0.04, 9, -0.06),
+    ],
+    # hips: height, side (plus = right), pitch, yaw, tilt (plus = right side down)
+    "hips": [
+        (0.00, -0.050, 0.022, 2, 6, 3), (0.08, -0.100, 0.044, 4, 4, -0.5), (0.17, -0.045, 0.030, 3, -1, -4),
+        (0.29, 0.034, 0.004, 0, -6, -4.5), (0.41, 0.002, -0.016, 0, -7, -4),
+    ],
+    # chest in body space: pitch, yaw, roll. It folds just after the foot lands and opens in the air.
+    "chest": [
+        (0.00, -1, -15, 4.5), (0.10, 4, -15, 5.5), (0.20, 2.5, -7, 4), (0.31, -2, 7, 0.5), (0.42, -3, 14, -3),
     ],
     # right arm: swing (plus = forward), out from the ribs, turned in, elbow, wrist
-    # It hangs on at both ends and whips through the middle: thrown back long, brought forward folded.
-    "arm": [
-        (0.00, -50, 13, 2, 58, 6), (0.09, -51, 13, 2, 54, 2), (0.18, -34, 11, 5, 58, -8), (0.27, 0, 8, 14, 74, -12),
-        (0.37, 27, 5, 28, 94, -6), (0.48, 35, 4, 36, 104, 3), (0.59, 34, 4, 36, 103, 8), (0.69, 20, 6, 26, 90, 10),
-        (0.79, -10, 9, 12, 72, 10), (0.90, -42, 12, 4, 62, 9),
-    ],
+    "arm": pendulum(-46, 36, 12, 48, (6, 15), (-2, 24)),
 }
+# Flat out: low and leaning, arms almost straight and thrown in long arcs, the back hand above the shoulder.
 SPRINT = {
     "foot": [
-        (0.00, 0.42, 0.00, 2), (0.08, -0.12, 0.00, -2), (0.16, -0.66, 0.20, -50), (0.22, -0.80, 0.38, -74),
-        (0.30, -0.72, 0.52, -84), (0.40, -0.34, 0.59, -66), (0.50, 0.13, 0.61, -40), (0.60, 0.49, 0.58, -18),
-        (0.70, 0.69, 0.46, -2), (0.80, 0.71, 0.27, 7), (0.90, 0.60, 0.09, 6),
+        (0.00, 0.42, 0.00, 2, -0.10), (0.08, -0.12, 0.00, -2, -0.12), (0.16, -0.66, 0.20, -50, -0.10),
+        (0.22, -0.80, 0.37, -72, -0.05), (0.30, -0.72, 0.50, -80, 0.02), (0.40, -0.34, 0.57, -62, 0.07),
+        (0.50, 0.13, 0.59, -38, 0.09), (0.60, 0.49, 0.55, -17, 0.07), (0.70, 0.69, 0.43, -2, 0.02),
+        (0.80, 0.71, 0.25, 7, -0.04), (0.90, 0.60, 0.08, 6, -0.08),
     ],
     "hips": [
-        (0.00, -0.045, 0.012, 4, 4), (0.07, -0.105, 0.024, 7, 3), (0.16, -0.040, 0.014, 4, -1),
-        (0.29, 0.056, 0.000, 1, -4), (0.42, 0.014, -0.010, 2, -5),
+        (0.00, -0.070, 0.022, 4, 8, 3.5), (0.08, -0.140, 0.046, 7, 5, -0.5), (0.17, -0.060, 0.030, 5, -1, -5),
+        (0.29, 0.060, 0.004, 0, -8, -5.5), (0.41, 0.005, -0.016, 1, -9, -4.5),
     ],
     "chest": [
-        (0.00, 1, -21, 3), (0.09, 5, -21, 4), (0.20, 1.5, -8, 2), (0.32, -2.5, 13, 0), (0.42, -1, 20, -2),
+        (0.00, -1, -23, 5.5), (0.10, 6, -23, 6.5), (0.20, 4, -11, 4.5), (0.31, -3, 11, 0.5), (0.42, -4, 22, -3.5),
     ],
-    "arm": [
-        (0.00, -78, 15, 2, 48, 8), (0.09, -79, 15, 2, 44, 3), (0.18, -54, 13, 6, 52, -10), (0.27, -2, 9, 18, 76, -16),
-        (0.37, 36, 5, 34, 102, -8), (0.48, 47, 3, 42, 114, 4), (0.59, 46, 3, 42, 113, 10), (0.69, 27, 6, 30, 97, 13),
-        (0.79, -14, 10, 14, 74, 13), (0.90, -66, 14, 4, 54, 12),
-    ],
+    "arm": pendulum(-74, 60, 14, 56, (12, 19), (-4, 15)),
 }
-# Running backward while facing a target: low, wide and square with the fists up. "Forward" for the foot is
+# Running backward while facing a target: low, wide and square, hands loose in front. "Forward" for the foot is
 # the way the body travels, so a foot lands behind the body on its ball and lifts off in front, toes last.
-# The game also borrows the hips-up half of this for sidestepping, over the jog's legs.
+# The game also borrows the hips-up half of this for sidestepping square, while attacking or blocking.
 BACK = {
     "foot": [
         (0.00, 0.32, 0.00, -14), (0.08, 0.03, 0.00, -3), (0.16, -0.26, 0.02, 5), (0.22, -0.36, 0.08, 12),
@@ -89,9 +121,9 @@ BACK = {
         (0.00, 3, 6, 0.5), (0.09, 4, 6, 1), (0.20, 3, 3, 0.5), (0.32, 2, -3, 0), (0.42, 2, -6, -0.5),
     ],
     "arm": [
-        (0.00, 38, 6, 30, 108, 4), (0.09, 38, 6, 30, 108, 4), (0.18, 35, 6, 29, 105, 2), (0.28, 29, 7, 27, 100, 0),
-        (0.38, 23, 8, 25, 96, 0), (0.48, 20, 8, 24, 94, 2), (0.58, 20, 8, 24, 94, 4), (0.68, 24, 8, 25, 97, 6),
-        (0.78, 30, 7, 27, 102, 6), (0.88, 36, 6, 29, 107, 5),
+        (0.00, 22, 8, 18, 62, 4), (0.09, 22, 8, 18, 62, 4), (0.18, 19, 8, 17, 59, 2), (0.28, 12, 9, 15, 54, 0),
+        (0.38, 5, 10, 13, 50, 0), (0.48, 1, 10, 12, 48, 2), (0.58, 1, 10, 12, 48, 4), (0.68, 6, 10, 13, 51, 6),
+        (0.78, 13, 9, 15, 56, 6), (0.88, 20, 8, 17, 61, 5),
     ],
 }
 
@@ -205,16 +237,16 @@ def animate(rig, name, keys):
     def wrapped(phase):  # a key on either side of the loop, so the curves run through it smoothly
         return [f for f in (phase * FRAMES + k * FRAMES for k in (-1, 0, 1)) if -0.6 * FRAMES <= f <= 1.6 * FRAMES]
 
-    for p, m, (height, side, pitch, yaw) in both(keys["hips"]):
+    for p, m, (height, side, pitch, yaw, *tilt) in both(keys["hips"]):
         for f in wrapped(p):
-            key(rig, "Hips", f, (side * m * LEG, 0, height * LEG), (-pitch, 0, yaw * m))
+            key(rig, "Hips", f, (side * m * LEG, 0, height * LEG), (-pitch, sum(tilt) * m, yaw * m))
     for p, m, (pitch, yaw, roll) in both(keys["chest"]):
         for f in wrapped(p):
             key(rig, "Chest", f, rot=(-pitch, roll * m, yaw * m))
     for s, side, shift in ((".R", 1, 0), (".L", -1, 0.5)):
-        for p, along, height, pitch in keys["foot"]:
+        for p, along, height, pitch, *out in keys["foot"]:
             for f in wrapped(p + shift):
-                key(rig, "Foot" + s, f, (0, along * LEG, height * LEG), (pitch, 0, 0))
+                key(rig, "Foot" + s, f, (sum(out) * side * LEG, along * LEG, height * LEG), (pitch, 0, 0))
         for p, swing, out, turn, elbow, wrist in keys["arm"]:
             for f in wrapped(p + shift):
                 key(rig, "UpperArm" + s, f, rot=(swing, -out * side, turn * side))
@@ -236,7 +268,7 @@ def animate(rig, name, keys):
 # ------------------------------------------------------------------ bake
 CHANNELS = [
     "Along", "Raise", "FootPitch", "HipY", "HipX", "HipPitch", "HipYaw", "ChestPitch", "ChestYaw", "ChestRoll",
-    "Swing", "Out", "In", "Elbow", "Wrist",
+    "Swing", "Out", "In", "Elbow", "Wrist", "FootOut", "HipRoll",
 ]
 
 
@@ -259,6 +291,7 @@ def bake(rig, action):
             hips.z * 1000, hips.x * 1000, -rot("Hips")[0] * 10, rot("Hips")[2] * 10,
             -chest[0] * 10, chest[2] * 10, chest[1] * 10,
             arm[0] * 10, -arm[1] * 10, arm[2] * 10, rot("ForeArm.R")[0] * 10, rot("Hand.R")[0] * 10,
+            foot.x * 1000, rot("Hips")[1] * 10,
         ])
     return rows
 
@@ -266,11 +299,12 @@ def bake(rig, action):
 def write(clips):
     lines = [
         "--!strict",
-        "-- Jog, sprint and backpedal, keyframed in Blender. Made by blender/run_anim.py: edit there, not here.",
+        "-- Walk, jog, sprint and backpedal, keyframed in Blender. Made by blender/run_anim.py: edit there, not here.",
         "-- One row per frame of a stride, frame 1 with the right foot touching down. The left side reads the",
         "-- same rows half a stride later. Lengths in thousandths of a leg, angles in tenths of a degree.",
         "local Strides = {",
-        "\tDown = %g, -- share of the stride a foot is on the ground" % DOWN,
+        "\tDown = %g, -- share of the stride a foot is on the ground, running" % DOWN,
+        "\tWalkDown = %g, -- and walking" % WALK_DOWN,
         "\tChannels = {",
     ]
     lines += ["\t\t%s = %d," % (c, i + 1) for i, c in enumerate(CHANNELS)]
@@ -290,9 +324,9 @@ def main():
         rig = bpy.data.objects["HollowBody"]
     else:
         rig = build()
-        for name, keys in (("Sprint", SPRINT), ("Jog", JOG), ("Back", BACK)):
+        for name, keys in (("Sprint", SPRINT), ("Walk", WALK), ("Jog", JOG), ("Back", BACK)):
             animate(rig, name, keys)
-        for name in ("Jog", "Sprint", "Back"):
+        for name in ("Walk", "Jog", "Sprint", "Back"):
             track = rig.animation_data.nla_tracks.new()
             track.name, track.mute = name, True
             track.strips.new(name, 0, bpy.data.actions[name])
@@ -301,7 +335,7 @@ def main():
         os.makedirs(os.path.dirname(BLEND), exist_ok=True)
         bpy.context.preferences.filepaths.save_version = 0
         bpy.ops.wm.save_as_mainfile(filepath=BLEND)
-    write([(n, bake(rig, bpy.data.actions[n])) for n in ("Jog", "Sprint", "Back")])
+    write([(n, bake(rig, bpy.data.actions[n])) for n in ("Walk", "Jog", "Sprint", "Back")])
 
 
 main()

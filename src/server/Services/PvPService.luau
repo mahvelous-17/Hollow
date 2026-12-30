@@ -4,7 +4,7 @@
 	  - spawn safety and who is out of PvP because of the story (shared Combat/PvP)
 	  - who is in combat (InFightUntil, read with PvP.inCombat). Leaving the game in a fight counts as a loss
 	  - Kills and Deaths (PlayerState), Streak, and the kill feed: PvP.Feed to every client
-	      (killer name, victim name, killer UserId, victim UserId, streak, left)
+	      (killer name, victim name, killer UserId, victim UserId, streak, left, devoured)
 
 	PvPService.beaten:Connect(function(killer, victim, streak) end)  -- for rewards, rank, missions
 ]]
@@ -24,7 +24,8 @@ PvPService.beaten = Signal.new() :: Signal.Signal<Player, Player, number>
 
 local feed: RemoteEvent
 -- the last player to hurt each player, until one of them dies
-local lastHit: { [Player]: { by: Player, at: number } } = {}
+-- `down`: they are lying beaten, so that hit counts however long ago it was. `eaten`: by was the devourer
+local lastHit: { [Player]: { by: Player, at: number, down: boolean?, eaten: boolean? } } = {}
 
 local function now(): number
 	return workspace:GetServerTimeNow()
@@ -42,7 +43,7 @@ local function lost(victim: Player, left: boolean)
 	lastHit[victim] = nil
 	victim:SetAttribute("InFightUntil", 0)
 	victim:SetAttribute("Streak", 0)
-	if not hit or now() - hit.at > PvP.FIGHT_TIME or not hit.by.Parent then
+	if not hit or (not hit.down and now() - hit.at > PvP.FIGHT_TIME) or not hit.by.Parent then
 		return
 	end
 	local killer = hit.by
@@ -50,8 +51,29 @@ local function lost(victim: Player, left: boolean)
 	killer:SetAttribute("Streak", streak)
 	PlayerState.add(killer, "Kills", 1)
 	PlayerState.add(victim, "Deaths", 1)
-	feed:FireAllClients(killer.DisplayName, victim.DisplayName, killer.UserId, victim.UserId, streak, left)
+	feed:FireAllClients(killer.DisplayName, victim.DisplayName, killer.UserId, victim.UserId, streak, left, hit.eaten == true)
 	PvPService.beaten:Fire(killer, victim, streak)
+end
+
+--- DownService: `victim` went down. Dying or leaving from here on is a loss to whoever put them there.
+function PvPService.downed(victim: Player)
+	local hit = lastHit[victim]
+	if hit and now() - hit.at <= PvP.FIGHT_TIME then
+		hit.down = true
+	end
+end
+
+--- DownService: they got up again. The fight goes on from here.
+function PvPService.gotUp(victim: Player)
+	local hit = lastHit[victim]
+	if hit then
+		hit.down, hit.at = nil, now()
+	end
+end
+
+--- DownService: `by` devoured `victim`, who dies now. The win goes to the one who devoured them.
+function PvPService.devoured(victim: Player, by: Player)
+	lastHit[victim] = { by = by, at = now(), down = true, eaten = true }
 end
 
 local function onCharacter(player: Player, char: Model)
@@ -87,7 +109,10 @@ function PvPService.init()
 	CombatService.onHit(function(info)
 		local a, v = info.attackerPlayer, info.victimPlayer
 		if a and v and a ~= v then
-			lastHit[v] = { by = a, at = now() }
+			local before = lastHit[v]
+			-- the hit that put them down is told here after DownService has heard of it
+			local down = v.Character ~= nil and v.Character:GetAttribute("Downed") == true
+			lastHit[v] = { by = a, at = now(), down = down or (before and before.down) }
 			fight(a, v)
 		end
 	end)
@@ -109,7 +134,8 @@ function PvPService.start()
 		task.spawn(added, player)
 	end
 	Players.PlayerRemoving:Connect(function(player)
-		if PvP.inCombat(player) and not closing then
+		local hit = lastHit[player]
+		if (PvP.inCombat(player) or (hit and hit.down)) and not closing then
 			lost(player, true)
 		end
 		lastHit[player] = nil

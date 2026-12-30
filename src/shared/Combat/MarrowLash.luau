@@ -57,6 +57,7 @@ export type Move = {
 	wrap: boolean?, -- the tails coil round the body
 	launch: number?, -- a hit carries both fighters this many studs up, to go on in the air
 	slam: boolean?, -- a hit throws the target straight down
+	single: boolean?, -- only the upper two of four arms take part
 }
 
 local M = {}
@@ -154,7 +155,40 @@ local drop_R: { Waypoint } = {
 	{ t = 0.62, pos = v(2.8, 6.2, 0.6) },
 }
 
+--- How a form devours someone (Devours). Looks only: the server never strikes with it.
+function M.feast(id: string, tendrils: { R: { Waypoint }?, L: { Waypoint }? }, low: { Waypoint }?): Move
+	return {
+		id = id,
+		hitAt = 1.46, settleAt = 1.44, cancelAt = 1.6, endAt = 1.85, -- "hit": where it lets go
+		damage = 0, stun = 0, knockback = 0, lift = 0,
+		heavy = false,
+		harmless = true,
+		hitbox = { size = Vector3.one, offset = CFrame.identity },
+		hitstop = 0, shake = 0, step = 0, moveSpeed = 1,
+		tendrils = tendrils,
+		low = low,
+		smears = {},
+		single = true,
+		sound = { swing = "swing", swingAt = 0, hit = "hit" },
+	}
+end
+
+-- FeastMarrow: one spears down into the body, the other after it, and both lift it.
+local function feast(side: number, back: number): { Waypoint }
+	return {
+		{ t = 0.00, pos = v(2.8 * side, 6.2, 0.6) },
+		{ t = back - 0.17, pos = v(4.4 * side, 10.8, 2.8) },
+		{ t = back - 0.08, pos = v(2.8 * side, 8.2, -3.6) },
+		{ t = back, pos = v(0.4 * side, -1.4, -7.0) },
+		{ t = back + 0.06, pos = v(0.4 * side, -2.5, -7.1) },
+		{ t = 0.80, pos = v(0.4 * side, -2.2, -7.0) },
+		{ t = 1.15, pos = v(0.5 * side, 0.4, -7.0) },
+		{ t = 1.44, pos = v(0.5 * side, 0.6, -7.0) },
+	}
+end
+
 M.Moves = {
+	FeastMarrow = M.feast("FeastMarrow", { R = feast(1, 0.3), L = feast(-1, 0.65) }),
 	Uproot = {
 		id = "Uproot",
 		hitAt = 0.21,

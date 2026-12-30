@@ -40,7 +40,16 @@ local NO_BOX = box(0.1, 0.1, 0.1, 0, 0, 0)
 
 M.GUARD_DAMAGE = 0.2 -- share of the damage that gets through Carapace
 
+-- one after another into the body, then wound into one drill that stays in it
+local feast = MarrowLash.feast("FeastMyriad", {
+	R = { at(0, 6, 3, 0), at(0.12, 5, 7, 2.5), at(0.19, 3, 5.4, -3), at(0.26, 0.8, -1.6, -7.2), at(0.32, 0.8, -2.3, -7.4), at(0.7, 0.7, -2.2, -7.2), at(0.95, 0, -2, -7), at(1.42, 0, -2.4, -7) },
+	L = { at(0, -6, 3, 0), at(0.28, -5.6, 7, 2.5), at(0.37, -3, 5.4, -3), at(0.44, -0.8, -1.6, -7.2), at(0.5, -0.8, -2.3, -7.4), at(0.7, -0.7, -2.2, -7.2), at(0.95, 0, -2, -7), at(1.42, 0, -2.4, -7) },
+}, { at(0, 3, -1.6, -4), at(0.36, 1.4, 5, 1), at(0.52, 0, 8.6, -1), at(0.58, 0, 5, -5), at(0.64, 0, -1.6, -7.4), at(0.95, 0, -2, -7), at(1.42, 0, -2.4, -7) })
+feast.braid = { from = 0.7, to = 1, turns = 2 }
+feast.smears = { { side = "R", from = 0.12, to = 0.3 }, { side = "L", from = 0.3, to = 0.48 }, { side = "Low", from = 0.5, to = 0.68 } }
+
 M.Moves = {
+	FeastMyriad = feast,
 	Shear = {
 		id = "Shear",
 		hitAt = 0.2,

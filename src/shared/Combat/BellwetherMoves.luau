@@ -33,6 +33,7 @@ M.CHAIN = { "Toll", "Peal", "Maw", "Knell" }
 -- When the tail's jaw opens and when it snaps shut, in seconds of the move.
 M.BITES = {
 	Devour = { open = 0.2, shut = 0.42 },
+	FeastBellwether = { open = 0.74, shut = 1.06 },
 } :: { [string]: { open: number, shut: number } }
 
 local function box(x: number, y: number, z: number, oy: number, oz: number)
@@ -63,6 +64,9 @@ local function swing(id: string, left: boolean): Move
 end
 
 M.Moves = {
+	-- the fists are body poses; the serpent comes round from the right and down on it
+	FeastBellwether = MarrowLash.feast("FeastBellwether", {}, path({ { 0, 4, -1, -3 }, { 0.5, 6.5, 0.5, 2 }, { 0.74, 5.6, 3.4, -3 }, { 0.92, 3, 5, -5 }, { 1.06, 0.3, -0.6, -6 }, { 1.2, 0.2, -1.1, -6 }, { 1.44, 0.2, -0.9, -6 } })),
+
 	Toll = swing("Toll", false),
 	Peal = swing("Peal", true),
 

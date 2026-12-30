@@ -199,6 +199,13 @@ local function run(spawnCF: CFrame, look: { suit: Color3, legs: Color3, skin: Co
 		for _, tr in tracks do
 			tr:Stop(0.1)
 		end
+		if model:GetAttribute("Downed") == true then -- devoured: clients let the body fade (DownController)
+			task.delay(RESPAWN, function()
+				model:Destroy()
+				run(spawnCF, look, folder)
+			end)
+			return
+		end
 		local push = Vector3.new(0, 8, 0)
 		if fleeFrom then
 			local ar = fleeFrom:FindFirstChild("HumanoidRootPart") :: BasePart?
@@ -228,7 +235,7 @@ local function run(spawnCF: CFrame, look: { suit: Color3, legs: Color3, skin: Co
 			local t = os.clock()
 			local stunned = Combat and (function()
 				local u = model:GetAttribute("StunnedUntil")
-				return type(u) == "number" and u > Workspace:GetServerTimeNow()
+				return model:GetAttribute("Downed") == true or (type(u) == "number" and u > Workspace:GetServerTimeNow())
 			end)()
 
 			if not stunned then

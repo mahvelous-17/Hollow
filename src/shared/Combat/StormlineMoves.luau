@@ -37,7 +37,11 @@ local function cuts(from: number, to: number, reach: number, blades: { string })
 	return out
 end
 
+local feast = cuts(0.14, 1.5, 1.4, { "RF" })
+table.insert(feast, { blade = "LF", from = 0.42, to = 1.5, reach = 1.4 })
+
 M.BLADES = {
+	FeastStormline = feast,
 	Jolt = cuts(0.05, 0.24, 1.25, { "RF" }),
 	Rake = cuts(0.04, 0.24, 1.3, { "LE" }),
 	Cyclone = cuts(0.07, 0.36, 1.3, { "RL" }),
@@ -60,6 +64,7 @@ local function box(x: number, y: number, z: number, oy: number, oz: number)
 end
 
 M.Moves = {
+	FeastStormline = MarrowLash.feast("FeastStormline", {}),
 	Jolt = {
 		id = "Jolt",
 		hitAt = 0.15, cancelAt = 0.25, endAt = 0.4,

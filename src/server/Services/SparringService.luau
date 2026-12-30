@@ -128,7 +128,7 @@ end
 local function rootOf(model: Model?): BasePart?
 	local hum = model and model:FindFirstChildOfClass("Humanoid")
 	local root = model and model:FindFirstChild("HumanoidRootPart")
-	return if hum and hum.Health > 0 and root and root:IsA("BasePart") then root else nil
+	return if hum and hum.Health > 0 and root and root:IsA("BasePart") and (model :: Model):GetAttribute("Downed") ~= true then root else nil
 end
 
 --- The closest player it may fight: near, kagune out, and not in a story part.
@@ -317,7 +317,12 @@ local function spawnOne(at: CFrame)
 
 	task.spawn(function()
 		while model.Parent and hum.Health > 0 do
-			if not CharacterState.isStunned(model) then
+			if model:GetAttribute("Downed") == true then
+				fight(nil)
+				rest(1)
+				lastFight = os.clock()
+				hum.WalkSpeed = 0
+			elseif not CharacterState.isStunned(model) then
 				step(os.clock())
 			end
 			animate(flat(root.AssemblyLinearVelocity).Magnitude)

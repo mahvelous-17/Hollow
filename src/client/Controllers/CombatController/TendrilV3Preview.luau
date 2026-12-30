@@ -68,7 +68,7 @@ for i, point in guide do
 end
 
 UserInputService.InputBegan:Connect(function(input, processed)
-	if not processed and input.KeyCode == Enum.KeyCode.B then
+	if not processed and input.KeyCode == Enum.KeyCode.K then -- B devours
 		local mode = player:GetAttribute(attribute) or 0
 		player:SetAttribute(attribute, (mode + 1) % 3)
 	end
