@@ -35,6 +35,7 @@ local Poses = require(Shared:WaitForChild("Poses"))
 
 local Fx = require(script:WaitForChild("Fx"))
 local Hud = require(script:WaitForChild("Hud"))
+local ShiftlockIcon = require(script.Parent:WaitForChild("ShiftlockIcon"))
 local Tendrils = require(script:WaitForChild("Tendrils"))
 local Myriad = require(script:WaitForChild("Myriad"))
 local MyriadAudio = require(script:WaitForChild("MyriadAudio"))
@@ -60,6 +61,7 @@ local readyAt: { [string]: number } = {} -- by move id
 local buffered: { kind: string, at: number }? = nil
 local lashHeld = false
 local rotateToken = 0
+local movement: any = nil -- foundation CharacterController, if present
 -- hits already shown for a victim that the server has not confirmed yet
 local predictedHits: { [Model]: { n: number, at: number } } = {}
 local function notePredicted(victim: Model)
@@ -161,6 +163,10 @@ local function pushBody(root: BasePart, velocity: Vector3, duration: number, hor
 end
 
 local function faceAim(hum: Humanoid, root: BasePart, aim: Vector3, holdFor: number)
+	if movement then
+		movement.face(aim, holdFor) -- the body swings round during the wind-up
+		return
+	end
 	rotateToken += 1
 	local token = rotateToken
 	hum.AutoRotate = false
@@ -192,6 +198,7 @@ local function impactAt(attacker: Model, victim: Model, move: MarrowLash.Move, a
 		Poses.freeze(attacker, move.hitstop)
 		kagune(attacker).freeze(attacker, move.hitstop)
 		if mine then
+			ShiftlockIcon.hit("guard")
 			Fx.shake(move.shake * 0.8, 0.15)
 		end
 		return
@@ -205,6 +212,7 @@ local function impactAt(attacker: Model, victim: Model, move: MarrowLash.Move, a
 	Poses.freeze(attacker, move.hitstop)
 	kagune(attacker).freeze(attacker, move.hitstop)
 	if mine then
+		ShiftlockIcon.hit(if move.heavy then "heavy" else "light")
 		-- combo escalation: level 1 for the light lashes, 2 for the third lash
 		-- and the skewer, 3 for the finisher (bigger cut, double air ring)
 		local level = move.level or if move.heavy then 3 elseif move.id == "Lash3" or move.id == "Skewer" then 2 else 1
@@ -391,10 +399,14 @@ local function tryAttack(kind: string): boolean
 	if not char or not hum or not root then
 		return false
 	end
-	if Deps.isStunned(char) or char:GetAttribute("Dodging") == true then
+	local t = os.clock()
+	if Deps.isStunned(char) then
 		return false
 	end
-	local t = os.clock()
+	if char:GetAttribute("Dodging") == true then
+		buffered = { kind = kind, at = t } -- comes out of the roll
+		return false
+	end
 	if t < cancelAt then
 		if cancelAt - t <= MarrowLash.INPUT_BUFFER then
 			buffered = { kind = kind, at = t }
@@ -545,6 +557,9 @@ local function onHit(attacker: Model, victim: Model, moveId: string, damage: num
 	end
 
 	if mine then
+		if killed then
+			ShiftlockIcon.hit("kill")
+		end
 		local shown = predictedHits[victim]
 		if shown and shown.n > 0 and os.clock() - shown.at < 1 then
 			shown.n -= 1
@@ -646,6 +661,13 @@ function CombatController.init()
 		local ok, res = pcall(require, camModule)
 		if ok then
 			camera = res
+		end
+	end
+	local moveModule = controllers and controllers:FindFirstChild("CharacterController")
+	if moveModule and moveModule:IsA("ModuleScript") then
+		local ok, res = pcall(require, moveModule)
+		if ok then
+			movement = res
 		end
 	end
 	Fx.init(fxFolder, camera)
