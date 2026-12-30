@@ -284,6 +284,8 @@ local TUCK: { [string]: CFrame } = {
 	RightKnee = deg(-128, 0, 0), LeftKnee = deg(-112, 0, 0),
 	RightAnkle = deg(-18, 0, 0), LeftAnkle = deg(-18, 0, 0),
 }
+-- coming out of the roll with the chest a little forward and the eyes up
+local RISE: { [string]: CFrame } = { Waist = deg(-14, 0, 0), Neck = deg(10, 0, 0) }
 -- arms reach for the ground as the roll starts
 local REACH: { [string]: CFrame } = {
 	RightShoulder = deg(128, 0, 6), LeftShoulder = deg(112, 0, -6),
@@ -644,7 +646,7 @@ local function animate(rig: Rig, dt: number, now: number)
 
 		if air > 0.01 then
 			-- one knee drives the jump, then both legs reach for the ground
-			local rise = smooth((vy + 18) / 40)
+			local rise = smooth((vy + 45) / 95)
 			local lead = leg.side == 1
 			local jump = if lead then Vector3.new(x, rest.Y + 0.46 * L, -0.42 * L) else Vector3.new(x, rest.Y + 0.2 * L, 0.42 * L)
 			local fall = if lead then Vector3.new(x * 1.2, rest.Y + 0.13 * L, -0.2 * L) else Vector3.new(x * 1.2, rest.Y + 0.24 * L, 0.1 * L)
@@ -729,9 +731,9 @@ local function animate(rig: Rig, dt: number, now: number)
 		e = mix(e, if s == 1 then 52 else 62, g * 0.8)
 		pz = mix(pz, 14, g)
 		if air > 0.01 then
-			local rise = smooth((vy + 18) / 40)
+			local rise = smooth((vy + 45) / 95)
 			px = mix(px, mix(18, if s == 1 then -28 else 48, rise), air)
-			pz = mix(pz, mix(46, 20, rise), air)
+			pz = mix(pz, mix(33, 17, rise), air)
 			e = mix(e, mix(34, 46, rise), air)
 		end
 		px += stepW * 24
@@ -760,11 +762,15 @@ local function animate(rig: Rig, dt: number, now: number)
 		-- turn is 0 or 1 whenever rollW is partial, so blending the frames never spins backwards
 		pelvis = pelvis:Lerp(tuckY, rollW)
 		local reach = 1 - smooth((k - 0.1) / 0.16)
+		local uncurl = smooth((k - 0.4) / 0.24) -- the back opens as the turn ends, so the chest comes up once
 		for name, tuck in TUCK do
 			local goal = tuck
 			local r = REACH[name]
 			if r then
 				goal = tuck:Lerp(r, reach)
+			end
+			if name == "Waist" or name == "Neck" then
+				goal = goal:Lerp(RISE[name], uncurl)
 			end
 			out[name] = out[name]:Lerp(goal, rollW)
 		end

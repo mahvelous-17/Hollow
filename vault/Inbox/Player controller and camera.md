@@ -8,13 +8,20 @@ The runtime foundation every other system builds on. Full API: `docs/FOUNDATION.
 ## The run
 The base is the first Elden Ring version (23 December 2026) with a new run. The idle is the swaying one Aaron picked, which shifts weight from foot to foot (`CharacterController/Idle.luau`); leave it untouched. Motion capture, a Roblox-made run ("Beast"), human proportions and the stock Roblox run were all turned down.
 
-What changed in the run: Aaron asked for the feel of Project Slayers. We stepped through [gameplay footage](https://www.youtube.com/watch?v=qJeguw_ghow) frame by frame and keyed our own poses from what makes it read as anime; none of its animation files are used:
+Aaron asked for the feel of Project Slayers. We stepped through [gameplay footage](https://www.youtube.com/watch?v=qJeguw_ghow) frame by frame and keyed our own poses from what makes it read as anime; none of its animation files are used.
 
-- **Deep lean.** 31° at sprint and 14° at a jog (was 24° and 11°), head still up.
-- **Arms thrown back long, brought forward folded.** The back hand rises to about shoulder height, close behind the shoulder. The front fist comes in ahead of its own side of the chest.
-- **Hold, then whip.** Each arm hangs on at both ends of the swing for about a quarter of the stride and crosses the middle fast. This matters more than any single pose.
-- **Shoulders twist hard** (21° each way at sprint) while the hips stay square.
-- **Back foot kicks up** to about knee height, sole showing.
+**Second version, 30 December 2026.** Aaron said the first one reminded him of the Roblox robot animation pack. The causes were elbows folded to about 90°, a deliberate pause at both ends of every arm swing, a head held perfectly still, almost no bounce and two arms that mirrored each other exactly. Don't bring those back. What the jog and sprint do now:
+
+- **Long, loose arms.** Elbows bend 10 to 44°. At sprint the back arm goes up to shoulder height and the front one reaches forward.
+- **Never pausing.** Each arm is one continuous swing, with the elbow and hand trailing a little behind the shoulder (`pendulum` in `blender/run_anim.py`).
+- **Lean of 34° at sprint, 11° at a jog,** eyes up.
+- **Shoulders twist** 23° each way at sprint and 15° at a jog, while the hips stay square.
+- **More bounce,** and the head follows the chest a moment late.
+- **No two strides alike:** each arm's swing varies slightly on its own.
+
+![[102_natural_run.jpg]]
+
+The jump and roll were smoothed to match. In a jump the arms open gradually from take-off to landing instead of snapping out at the top, and they stay lower. The roll used to stand up and then duck again, because the back stayed curled after the hips had finished turning; it now uncurls as the turn ends.
 
 Keep from before: hips square and level, feet shoulder-wide, arms never crossing the chest. Aaron said the run looked girly when they did the opposite. Sprint is 21 studs/s, because at 24 the legs blur.
 
@@ -26,7 +33,7 @@ Keep from before: hips square and level, feet shoulder-wide, arms never crossing
 
 ![[100_strafe_whole_body.jpg]]
 
-**The everyday walk is relaxed.** On 28 December 2026 Aaron asked for a more relaxed, human walk with less bent arms. The arms now hang long and swing loosely (elbows 13 to 33°, they were 54 to 104°), the body stands more upright, the shoulders twist less and the feet lift lower. The backpedal's hands dropped from a fists-up guard too. Sprint is unchanged, and so is the speed, 13 studs a second, which is really an easy jog.
+**The everyday walk is relaxed.** On 28 December 2026 Aaron asked for a more relaxed, human walk with less bent arms. The arms now hang long and swing loosely (elbows 13 to 33°, they were 54 to 104°), the body stands more upright, the shoulders twist less and the feet lift lower. The backpedal's hands dropped from a fists-up guard too. The speed is unchanged, 13 studs a second, which is really an easy jog.
 
 ![[101_relaxed_walk.jpg]]
 
