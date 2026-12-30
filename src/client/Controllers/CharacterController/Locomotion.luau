@@ -504,7 +504,7 @@ local function animate(rig: Rig, dt: number, now: number)
 	-- backpedal. From the hips up we square up to the target as soon as we stop going forward.
 	local back = smooth((dir.Z - 0.05) / 0.35)
 	local brace = smooth((dir.Z + 0.75) / 0.6)
-	local cadence = mix((0.9 + 0.041 * speed) * mix(1, 1.2, back), 0.6 + 0.08 * speed, walking) * math.max(moving, turning * 0.9) -- strides per second
+	local cadence = mix((0.9 + 0.041 * speed) * mix(1, 1.2, back), 0.5 + 0.08 * speed, walking) * math.max(moving, turning * 0.9) -- strides per second
 	local last = rig.phase
 	rig.phase = (rig.phase + cadence * dt) % 1
 	local phase = rig.phase
@@ -538,7 +538,7 @@ local function animate(rig: Rig, dt: number, now: number)
 	y += moving * mix(0.022, -0.05, run) * (1 - gallop) * L * bob + stride(AT.HipY, phase, sprint, back) / 1000 * L * gallop
 	local forward = clamp(-acc.Z, -75, 75)
 	local kick = forward * (if forward > 0 then 0.17 else 0.24) + 4 * guard - dip / L * 40 -- reaction to forces
-	local leanF = mix(2.5 * run + 9 * sprint, mix(mix(11 + 23 * sprint, 9, brace), 3, walking), gallop) + kick
+	local leanF = mix(2.5 * run + 9 * sprint, mix(mix(11 + 23 * sprint, 9, brace), 1.5, walking), gallop) + kick
 	local leanS = clamp(rig.yawRate * speed * 0.16, -15, 15) - clamp(acc.X, -60, 60) * 0.09
 		- dir.X * 6 * brace * gallop * (1 - 0.6 * walking) -- into a sidestep
 	leanF *= 1 - air * 0.6

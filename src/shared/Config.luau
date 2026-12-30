@@ -4,7 +4,7 @@
 local Config = {}
 
 Config.Movement = {
-	StrollSpeed = 8.75, -- ~3 m/s: walking, whenever the kagune is away
+	StrollSpeed = 7.5, -- ~2.6 m/s: walking, whenever the kagune is away
 	WalkSpeed = 13, -- ~4.5 m/s: the jog with the kagune out
 	SprintSpeed = 21, -- ~7.4 m/s: as fast as the legs can cover without a blur
 	BackpedalMult = 0.78, -- moving away from where the character faces

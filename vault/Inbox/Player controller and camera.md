@@ -10,15 +10,15 @@ Aaron asked on 30 December 2026 for normal movement to be a walk, not a jog, and
 
 | Pace | Speed | When |
 | --- | --- | --- |
-| Walk | 8.75 studs/s | Always, while the kagune is away |
+| Walk | 7.5 studs/s | Always, while the kagune is away |
 | Jog | 13 studs/s | While the kagune is out, so fights keep their speed |
 | Sprint | 21 studs/s | Holding Left Shift |
 
-The walk is its own Blender animation: the heel lands first and the feet stay low. In all three the feet now land under the body and swing out around the standing leg, the hips tilt, the trunk leans over the standing leg and the front elbow opens outward. **The feet must match the ground.** The walk was first 7 studs/s, and Aaron saw the animation going faster than the body. Measured in game, the feet held the ground at 7 but skidded back at about 10.5 as they pushed off, because each foot turned about the ankle. The speed is now in between, and a walking foot turns about its heel or ball, so the sole stays put. After any change to walking speed, check that a planted foot moves back at the speed the body moves forward.
+The walk is its own Blender animation: the heel lands first and the feet stay low. In all three the feet now land under the body and swing out around the standing leg, the hips tilt, the trunk leans over the standing leg and the front elbow opens outward. **The feet must match the ground.** The walk was first 7 studs/s, and Aaron saw the animation going faster than the body. Measured in game, the feet held the ground at 7 but skidded back at about 10.5 as they pushed off, because each foot turned about the ankle. A walking foot now turns about its heel or ball, so the sole stays put. After any change to walking speed, check that a planted foot moves back at the speed the body moves forward.
 
-**Calm steps.** Aaron still found the walk too quick at 1.7 strides a second, so it now takes 1.3 longer strides at the same speed. To reach that far, both feet leave the ground for a moment between steps, too low to notice. Slowing the steps further needs a lower walking speed.
+**Calm steps.** Aaron found the walk rushed at 1.7 strides a second and again at 1.3. It now takes 1.1 long strides a second at 7.5 studs/s, with a smaller arm swing, less shoulder turn and bounce, and an almost upright body. To reach that far, both feet leave the ground for a moment between steps, too low to notice. Slowing the steps further needs a lower walking speed.
 
-![[105_slow_walk.jpg]]
+![[106_calm_walk.jpg]]
 
 The reasons and measurements are in [[Walking and running from the front]].
 
@@ -92,5 +92,5 @@ To change the art, edit and run the script, upload `assets/ui/shiftlock_atlas.pn
 | Committed starts, stops and rolls | Our own observation, not sourced | Slower acceleration and braking, a lean that overshoots and settles |
 
 ## Design choices
-- Walk is 8.75 studs/s, jog 13 (about 4.5 m/s) and sprint 21. Running dry stops the sprint until you recover and press again.
+- Walk is 7.5 studs/s, jog 13 (about 4.5 m/s) and sprint 21. Running dry stops the sprint until you recover and press again.
 - The server owns stamina, cooldowns and i-frames so PvP can't be cheated by editing the client.
