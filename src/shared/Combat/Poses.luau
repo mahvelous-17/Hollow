@@ -52,6 +52,8 @@ local Poses = {}
 -- Set by the movement animation (CharacterController.Locomotion). Runs first in the same step, so
 -- attack poses always stack on top of the walk, run or roll it wrote this frame.
 Poses.before = nil :: ((number) -> ())?
+-- Set by DownController. Runs last, for bodies that nothing else may pose (lying on the ground).
+Poses.after = nil :: ((number) -> ())?
 
 local R = math.rad
 
@@ -1350,6 +1352,12 @@ local function heldStance(rig: Rig, dt: number, posing: boolean): { [string]: CF
 	return held
 end
 
+--- The joints of an R15 character by name.
+function Poses.joints(model: Model): { [string]: any }?
+	local rig = getRig(model)
+	return if rig then rig.motors else nil
+end
+
 function Poses.has(name: string): boolean
 	return COMPILED[name] ~= nil
 end
@@ -1426,6 +1434,9 @@ RunService.PreSimulation:Connect(function()
 				end
 			end
 		end
+	end
+	if Poses.after then
+		Poses.after(dt)
 	end
 end)
 

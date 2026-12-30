@@ -48,8 +48,14 @@ local PvP = {
 	SCREEN_DELAY = 0.1, -- other players are drawn about this much late, on top of the ping
 }
 
---- False if `attacker` may not hurt `victim`, because one of the two players is in a story part.
+--- False if `attacker` may not hurt `victim`: one of the two players is in a story part, or the
+--- victim is already down. Only devouring finishes someone who is down (Combat/Downed).
 function PvP.canHurt(attacker: Model, victim: Model): boolean
+	return victim:GetAttribute("Downed") ~= true and PvP.mayFight(attacker, victim)
+end
+
+--- False if one of the two is a player in a story part.
+function PvP.mayFight(attacker: Model, victim: Model): boolean
 	local a, v = Players:GetPlayerFromCharacter(attacker), Players:GetPlayerFromCharacter(victim)
 	return not a or not v or (a:GetAttribute("PvPSafe") ~= true and v:GetAttribute("PvPSafe") ~= true)
 end

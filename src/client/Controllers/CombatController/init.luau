@@ -145,7 +145,7 @@ local function myChar(): (Model?, Humanoid?, BasePart?)
 	end
 	local hum = c:FindFirstChildOfClass("Humanoid")
 	local root = c:FindFirstChild("HumanoidRootPart") :: BasePart?
-	if not hum or hum.Health <= 0 or not root then
+	if not hum or hum.Health <= 0 or not root or c:GetAttribute("Downed") == true or c:GetAttribute("Devouring") == true then
 		return nil, nil, nil
 	end
 	return c, hum, root
@@ -670,6 +670,27 @@ local function playMove(attacker: Model, moveId: string, aim: Vector3, predicted
 			end
 		end
 	end)
+end
+
+--- Devouring: the kagune comes down on what lies in front, and stays in it for `hold` seconds.
+--- Looks only. Returns the seconds until it lands.
+function CombatController.devour(attacker: Model, aim: Vector3, hold: number): number
+	local id = Kits.of(attacker).Drop
+	local move = Kits.find(id) :: MarrowLash.Move
+	playMove(attacker, id, aim, false)
+	local started = os.clock()
+	task.delay(move.hitAt + 0.03, function()
+		if attacker.Parent and (stoppedAt[attacker] or -math.huge) < started then
+			kagune(attacker).freeze(attacker, hold)
+			Poses.freeze(attacker, hold)
+		end
+	end)
+	return move.hitAt
+end
+
+--- It was interrupted: the kagune springs back.
+function CombatController.stopDevour(attacker: Model)
+	stopMove(attacker)
 end
 
 -- --------------------------------------------------------------- input

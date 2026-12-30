@@ -273,6 +273,7 @@ local CONTROLS = {
 	{ "Parry (tap just before a hit)", "F", "L1" },
 	{ "Punish (dash through a hit)", "Q", "B" },
 	{ "Break out of a combo (after enough hits)", "Q", "B" },
+	{ "Devour someone who is down", "B", "X" },
 	{ "Shiftlock", "Left Ctrl", "R3" },
 	{ "Move" },
 	{ "Dash", "Q", "B" },

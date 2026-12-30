@@ -153,9 +153,10 @@ local function flatUnit(v: Vector3, fallback: Vector3): Vector3
 	return f.Unit
 end
 
+-- Someone who is down counts as out of the fight: they cannot act, and hits pass them by.
 local function aliveHumanoid(model: Model): Humanoid?
 	local hum = model:FindFirstChildOfClass("Humanoid")
-	if hum and hum.Health > 0 then
+	if hum and hum.Health > 0 and model:GetAttribute("Downed") ~= true then
 		return hum
 	end
 	return nil
@@ -274,6 +275,26 @@ local function setDrawn(char: Model, hum: Humanoid, out: boolean)
 		setBlocking(char, Players:GetPlayerFromCharacter(char), false)
 	end
 	char:SetAttribute("MarrowOut", out)
+end
+
+--- Set by DownService: answers true if it took over a killing hit.
+CombatService.onLethal = nil :: ((victim: Model, attacker: Model) -> boolean)?
+
+--- Pull a player's kagune out, as the 1 key does. Returns the seconds until it is ready.
+function CombatService.draw(char: Model): number
+	local hum = aliveHumanoid(char)
+	if hum then
+		setBlocking(char, Players:GetPlayerFromCharacter(char), false)
+		setDrawn(char, hum, true)
+	end
+	return Kits.readyIn(char, Deps.now()) or 0
+end
+
+--- Take someone out of the fight: ends their attack and block, and puts a kagune away.
+function CombatService.disarm(model: Model)
+	CombatService.stun(model, 0.1)
+	stateOf(model).marrowToken += 1
+	model:SetAttribute("MarrowOut", false)
 end
 
 --- Stun any humanoid model (player character or NPC). Stacks by taking the later end.
@@ -549,7 +570,10 @@ local function resolve(attacker: Model, player: Player?, move: MarrowLash.Move, 
 				theirs.chainCarry = exact - damage
 			end
 		end
-		hum:TakeDamage(damage)
+		-- a hit that would kill may put them down instead (DownService)
+		if damage < hum.Health or not CombatService.onLethal or not CombatService.onLethal(victim, attacker) then
+			hum:TakeDamage(damage)
+		end
 		local killed = hum.Health <= 0
 		local broke = blocked and spendGuard(victim, blow.damage * (if move.heavy then Block.HEAVY_COST else 1)) and not killed
 
@@ -694,6 +718,9 @@ function CombatService.performMove(attacker: Model, kind: string, aimDir: Vector
 	end
 	if attacker:GetAttribute("Blocking") == true then
 		return nil, "blocking"
+	end
+	if attacker:GetAttribute("Devouring") == true then
+		return nil, "devouring"
 	end
 	local s = stateOf(attacker)
 	local now = Deps.now()
@@ -922,7 +949,7 @@ function CombatService.start()
 		local reason = if not Deps.allow(player, "Combat.Draw", 5)
 			then "rate"
 			elseif Deps.isStunned(char) then "stunned"
-			elseif char:GetAttribute("Attacking") == true then "busy"
+			elseif char:GetAttribute("Attacking") == true or char:GetAttribute("Devouring") == true then "busy"
 			else nil
 		if reason then
 			RejectRemote:FireClient(player, "Draw", reason)
@@ -956,7 +983,7 @@ function CombatService.start()
 			then "rate"
 			elseif not aliveHumanoid(char) then "dead"
 			elseif Deps.isStunned(char) then "stunned"
-			elseif midAttack(char, now) then "busy"
+			elseif midAttack(char, now) or char:GetAttribute("Devouring") == true then "busy"
 			elseif evading(char) then "dodging"
 			elseif not wait then "sheathed"
 			elseif wait > MarrowLash.SERVER_LEEWAY then "drawing"
@@ -1007,7 +1034,7 @@ function CombatService.start()
 			return
 		end
 		local char = player.Character
-		if not char or char:GetAttribute("Attacking") == true or not aliveHumanoid(char) then
+		if not char or char:GetAttribute("Attacking") == true or char:GetAttribute("Devouring") == true or not aliveHumanoid(char) then
 			return
 		end
 		stateOf(char).combo = 0

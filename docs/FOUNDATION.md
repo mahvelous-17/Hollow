@@ -67,6 +67,10 @@ Adding a key = one line in `src/shared/StateKeys.luau`. Not persisted yet (DataS
 | Breakout | Combat | number 0..1, players only: fills with attacks taken. Full: the dash key while stunned by hits breaks out (`Combat.Breakout` remote) |
 | StunnedUntil | Combat | number, server time. Blocks move, sprint, dodge |
 | SafeUntil | PvPService | number, server time. Just spawned, or broke out of a long stun string: nothing hurts it. Counts as i-frames in `CharacterState.hasIFrames`. Ends at its first attack |
+| Downed | DownService | bool. Beaten and lying on the ground: cannot act, cannot be hit. `CharacterState.isHelpless` is true for this and Devouring |
+| DownUntil | DownService | number, server time: on their feet again by then |
+| BeingDevoured / Devouring | DownService | bool, on the one who is down / on the one who devours them |
+| CanBeDowned | NPC services | bool. Set it on an NPC so that a killing hit puts it down too |
 
 Air combo: `performMove(model, "Rise", dir)` counts only as the fourth of a chain; if it lands, the next `"Lash"` is the form's Drop. A move with `launch` carries both up, one with `slam` throws the target down (`Combat/Push.hover`, `slam`, `fall`).
 
@@ -78,12 +82,18 @@ Player attributes from PvPService: `PvPSafe` (bool, in a story part: no PvP eith
 Time base everywhere: `workspace:GetServerTimeNow()`, never os.clock.
 Helpers: `ReplicatedStorage.Hollow.CharacterState` -> `hasIFrames(char)`, `isStunned(char)`, `canAct(char)`.
 
+### Going down and devouring
+A hit from CombatService that would kill a player puts them down instead (`CombatService.onLethal`, set by DownService). They get up by themselves (15 s after a player, 7 s after an NPC) with 30% health, unless another player devours them: B, 1.4 s once the kagune is out, stopped by any hit on the devourer. That kills, heals the devourer and gives them the win. Falls, trains, hunger, resetting and story parts (`PvPSafe`) still kill. Numbers and rules: shared `Combat/Downed`. Listen with `DownService.devoured:Connect(function(eater, victimModel, victimPlayer) end)`.
+Remotes: `Down.Devour` (server to all: "start", "stop" or "done", eater, victim, seconds until the kagune is out) and `Down.Cancel` (the eater presses B again).
+DownController poses the body through `Poses.after`, which runs after every other animation. The devouring itself is the Drop move of the form that is worn, held on the body (`CombatController.devour`). A new form needs a distance in `STANDS` there if its Drop does not reach 7 studs. Keep it free of blood and biting.
+
 ## Input (ContextActionService, names prefixed "Hollow_")
 Taken by the controller: LeftShift / ButtonB (hold = sprint, tap = roll), L3 sprint, LeftControl / R3 shiftlock (press on, press off), LeftAlt lets the cursor out during shiftlock. The mouse is locked only while shiftlock is on; otherwise the cursor is free and holding the right button turns the camera. Mouse wheel = zoom.
 Taken by combat: 1 / D-pad down pulls the kagune out and puts it away; attacks do nothing while it is away. Hold F / L1 / touch: block, only while it is out. F pressed just before a hit lands is a parry.
 
 Taken by flight, only with the Lantern Moth: T / D-pad left / touch, and C (hold) to sink.
 Taken by movement: Q / B / touch is the dash. Shift is sprint (hold) and roll (tap); on a gamepad sprint is L3 and there is no roll.
+Taken by devouring: B (gamepad X), only while next to someone who is down. The tendril preview toggle is on K.
 
 ## Camera (client) : StarterPlayerScripts.Hollow.Controllers.CameraController
 - `shake(intensity, duration)`, `punchFov(deltaDegrees, duration)`
