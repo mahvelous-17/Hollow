@@ -3,8 +3,9 @@
 	Myriad's own effects (client only). Its light is a liquid that hardens: what the tails throw off is
 	wet, sets into dark crystal with rose light inside, and shatters.
 
-	- trail   the ghost of a centipede that runs after a spear, segment by segment, and breaks up
-	- cut     a sweep: a burning edge, a torn sheet of liquid behind it, a hundred legs along the rim
+	- streak  a thin line of light after a spear, with crystal splinters setting along it
+	- trail   the ghost of a centipede that runs after a spear. Loud, so only Burrow has it
+	- cut     a sweep: a burning edge, a torn sheet of liquid behind it, crystal teeth along the rim
 	- thorns  crystal that bursts out of the road over roots of light, stands, and shatters
 	- drill   three blades wound round a line
 	- splash  heavy liquid thrown up: eight solid shapes, one for each moment
@@ -416,11 +417,39 @@ end
 
 local links = 0
 
+--- Calls `segment` for each `long` studs that `getTip` moves.
+local function follow(getTip: () -> Vector3?, duration: number, long: number, segment: (Vector3, Vector3) -> ())
+	local last: Vector3? = nil
+	live(duration, function()
+		local tip = getTip()
+		if not tip then
+			return true
+		end
+		if not last then
+			if near(tip) then
+				last = tip
+			end
+			return false
+		end
+		local from = last :: Vector3
+		local gap = (tip - from).Magnitude
+		if gap > long * 14 then
+			last = tip -- it jumped: no line across the street
+		elseif gap >= long * 0.85 then
+			local n = math.max(1, math.round(gap / long))
+			for k = 1, n do
+				segment(from:Lerp(tip, (k - 1) / n), from:Lerp(tip, k / n))
+			end
+			last = tip
+		end
+		return false
+	end, function() end)
+end
+
 --- The ghost of a centipede runs after `getTip` for `duration` seconds. Each segment springs open as
 --- the spear leaves it, holds, then folds and breaks. `size`: how far its legs reach to each side.
 function MyriadFX.trail(getTip: () -> Vector3?, duration: number, size: number, hold: number?)
 	local long = size * 0.78
-	local last: Vector3? = nil
 	local face = Vector3.yAxis
 	local stay = hold or 0.2
 	local count = 0
@@ -451,7 +480,7 @@ function MyriadFX.trail(getTip: () -> Vector3?, duration: number, size: number, 
 			-- a ripple of steps runs down the body
 			local walk = 1 + 0.10 * math.sin(age * 42 - count * 1.1)
 			put(blades, cf * CFrame.new(0, 0, shut * size * 0.4), Vector3.new(w * walk, size * (1 - 0.6 * shut), long * (1 + 0.9 * shut)))
-			local c = size * 0.62 * (1.15 - shut) * (1 - 0.35 * math.clamp(age / stay, 0, 1))
+			local c = size * 0.42 * (1 - shut) * (1 - 0.35 * math.clamp(age / stay, 0, 1))
 			put(core, cf, Vector3.new(c, c, len * 1.02))
 			core.Color = HOT:Lerp(LIT, math.clamp(age / stay * 1.4, 0, 1)):Lerp(DEEP, shut)
 			core.Transparency = shut
@@ -465,30 +494,55 @@ function MyriadFX.trail(getTip: () -> Vector3?, duration: number, size: number, 
 			give(blades)
 		end)
 	end
-	live(duration, function()
-		local tip = getTip()
-		if not tip then
-			return true
+	follow(getTip, duration, long, segment)
+end
+
+--- A thin line of light after `getTip`. Crystal splinters set along it, stand a moment and fall.
+--- `size`: about how long a splinter is.
+function MyriadFX.streak(getTip: () -> Vector3?, duration: number, size: number)
+	local count = math.random(6)
+	follow(getTip, duration, size * 0.9, function(a: Vector3, b: Vector3)
+		if links >= MAX_LINKS then
+			return
 		end
-		if not last then
-			if near(tip) then
-				last = tip
+		links += 1
+		count += 1
+		local core = take("LinkCore", HOT)
+		local splinter = take("Shard" .. math.random(3))
+		local d = (b - a).Unit
+		local cf = CFrame.lookAlong((a + b) / 2, d, if math.abs(d.Y) > 0.9 then Vector3.xAxis else Vector3.yAxis)
+		-- each leans back from the way the spear went, a new side every time
+		local set = cf * CFrame.Angles(0, 0, count * 1.25) * CFrame.Angles(math.rad(rand(28, 52)), 0, 0)
+		local long = size * rand(0.7, 1.25)
+		local len = (b - a).Magnitude
+		local fell = false
+		local falls = rand(0.24, 0.36)
+		live(0.4, function(age)
+			local line = math.clamp(age / 0.13, 0, 1)
+			local c = size * 0.42 * (1 - line)
+			put(core, cf, Vector3.new(c, c, len * 1.02))
+			if core then
+				core.Color = HOT:Lerp(LIT, line)
+				core.Transparency = line ^ 2
 			end
-			return false
-		end
-		local from = last :: Vector3
-		local gap = (tip - from).Magnitude
-		if gap > long * 14 then
-			last = tip -- it jumped: no line across the street
-		elseif gap >= long * 0.85 then
-			local n = math.max(1, math.round(gap / long))
-			for k = 1, n do
-				segment(from:Lerp(tip, (k - 1) / n), from:Lerp(tip, k / n))
+			if splinter and not fell then
+				local grown = long * spring(age / 0.08)
+				put(splinter, set * CFrame.new(0, 0, grown * 0.5), Vector3.new(grown * 0.8, grown * 0.8, grown))
+				if age > falls then
+					fell = true
+					give(splinter)
+					splinter = nil
+					if count % 3 == 0 then
+						MyriadFX.shards(cf.Position, d, 1, 7, long * 0.55)
+					end
+				end
 			end
-			last = tip
-		end
-		return false
-	end, function() end)
+		end, function()
+			links -= 1
+			give(core)
+			give(splinter)
+		end)
+	end)
 end
 
 export type Cut = {
@@ -507,7 +561,13 @@ function MyriadFX.cut(plane: () -> CFrame?, def: Cut)
 		return
 	end
 	local at: CFrame = first
-	local edge, sheet, under, comb = take("CutEdge", HOT), take("CutSheet"), take("CutSheet"), take("CutComb")
+	local edge, sheet, under = take("CutEdge", HOT), take("CutSheet"), take("CutSheet")
+	local teeth: { BasePart? } = {}
+	local long: { number } = {}
+	for k = 1, 6 do
+		teeth[k] = take("Shard" .. math.random(3))
+		long[k] = def.radius * rand(0.16, 0.28)
+	end
 	local way = math.sign(def.to - def.from)
 	-- the head of the mesh turned to `deg`; the other way round it is laid on its back
 	local function turned(deg: number): CFrame
@@ -534,8 +594,14 @@ function MyriadFX.cut(plane: () -> CFrame?, def: Cut)
 		local tall = r * thin * (0.75 + 0.5 * go) * (1 - left ^ 3)
 		put(sheet, sink * turned(head - way * (4 * go + 15 * left)), Vector3.new(r, tall, r))
 		put(under, sink * turned(head - way * (16 * go + 30 * left)) * CFrame.Angles(0, 0, 0.09), Vector3.new(r * 0.9, tall * 1.2, r * 0.9))
-		put(comb, turned(head - way * 3 * left), Vector3.new(r * (1 + 0.07 * left), r * thin * 2 * (1 - left ^ 2), r * (1 + 0.07 * left)))
-		for _, p in { sheet, under, comb } do
+		-- crystal sets along the rim as the head goes by, leaning after it, and is gone before the liquid
+		for k, tooth in teeth do
+			local behind = 8 + 15 * k
+			local deg = head - way * behind
+			local grown = long[k] * spring((go * 1.5 - k * 0.12) / 0.4) * (1 - math.clamp(left * 1.8, 0, 1) ^ 2)
+			put(tooth, at * CFrame.Angles(0, -math.rad(deg), 0) * CFrame.new(0, 0, -r) * CFrame.Angles(0.25 * math.sin(k * 2.3), -way * 0.95, 0) * CFrame.new(0, 0, -grown * 0.45), Vector3.new(grown, grown, grown))
+		end
+		for _, p in { sheet, under } do
 			if p then
 				p.Transparency = math.clamp((left - 0.45) / 0.55, 0, 1)
 			end
@@ -553,7 +619,9 @@ function MyriadFX.cut(plane: () -> CFrame?, def: Cut)
 		give(edge)
 		give(sheet)
 		give(under)
-		give(comb)
+		for _, tooth in teeth do
+			give(tooth)
+		end
 	end)
 end
 
@@ -682,9 +750,18 @@ end
 
 -- ------------------------------------------------------------------ running it
 local before = os.clock()
+local kept: { BasePart } = {}
+local keptAt: { CFrame } = {}
 
-function MyriadFX.step(now: number, camera: Vector3)
-	eye = camera
+function MyriadFX.step(now: number, camera: CFrame)
+	eye = camera.Position
+	if #kept > 0 then -- they ride behind the camera, where nobody sees them
+		local behind = camera * CFrame.new(0, 0, 25)
+		for k = 1, #kept do
+			keptAt[k] = behind
+		end
+		Workspace:BulkMoveTo(kept, keptAt, Enum.BulkMoveMode.FireCFrameChanged)
+	end
 	local dt = math.clamp(now - before, 0, 1 / 20)
 	before = now
 	if #bits > 0 then
@@ -723,20 +800,14 @@ function MyriadFX.init(parent: Folder)
 			ContentProvider:PreloadAsync(list)
 		end)
 		kit = found
-		-- each shape is drawn once, all but clear, or its surface would be missing from the first blow of a fight
-		local warm: { BasePart } = {}
+		-- one of each shape stays in the world. Without that the engine lets go of the mesh, and the
+		-- next blow comes without it: loading it again takes longer than the blow does.
 		for name in KIT do
 			local p = take(name)
 			if p then
-				local cam = Workspace.CurrentCamera
-				put(p, if cam then cam.CFrame * CFrame.new(0, 0, -40) else CFrame.identity, Vector3.one)
-				p.Transparency = 0.98
-				table.insert(warm, p)
+				p.CFrame = CFrame.new(0, -200, 0)
+				table.insert(kept, p)
 			end
-		end
-		task.wait(2)
-		for _, p in warm do
-			give(p)
 		end
 	end)
 end

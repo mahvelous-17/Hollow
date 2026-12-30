@@ -5,7 +5,7 @@ The three-tailed centipede. How it was built, and its moves: [[Combat - Marrow L
 Aaron found it dull next to the other kagune once they had their own effects (Dec 27). This pass changes how it looks. Moves, damage, timing and hitboxes are as they were.
 
 ![[myriad_light_night.jpg]]
-*Shear and Drumbeat from the player's view, then Auger and Burrow.*
+*Shear and Drumbeat from the player's view, then Auger and Burrow (the first version, with a ghost centipede on every swing).*
 
 ![[myriad_light_day.jpg]]
 *The M1 chain by day.*
@@ -15,6 +15,23 @@ Aaron found it dull next to the other kagune once they had their own effects (De
 
 ![[myriad_light_idle.jpg]]
 *At rest.*
+
+## Less centipede, more spikes (Dec 30)
+
+Aaron liked the spikes that come up on a hit, but the ghost centipede was a bit too much.
+
+- Normal swings leave a slim streak of light with crystal splinters along it instead of the ghost.
+- The ghost is left on Burrow only, at half its size and gone sooner.
+- The hundred legs on the rim of a cut are now six crystal teeth, and Carapace winds streaks round the body.
+- Every hit also brings spikes up under the target.
+
+![[myriad_streaks_day.jpg]]
+*Shear, Drumbeat, Breach and Collapse now.*
+
+![[myriad_streaks_night.jpg]]
+*Burrow, Shear and Drumbeat by night.*
+
+**A bug found on the way:** the first use of an effect came out with parts missing, because the engine lets go of a mesh that is nowhere in the world and needs about a quarter of a second to load it again. `MyriadFX` now keeps one of each shape behind the camera. Bellwether's and Stormline's effect meshes may have the same problem; that has not been checked.
 
 ## The idea
 
@@ -30,9 +47,10 @@ Every kagune has its own element: Stormline is lightning, Bellwether is fire. My
 
 | Piece | What it is | Where |
 |---|---|---|
-| Ghost trail | a centipede of light that runs after each spear, then folds and breaks | every move with a trail, Carapace |
-| Cut | a burning edge, a torn sheet of liquid, a hundred legs along the rim | Shear, Undertow, Breach, Collapse, Bristle |
-| Thorns | crystal out of the road over roots of light; it stands, then shatters | Undertow, Auger, Breach, Collapse, Burrow, Bristle |
+| Streak | a thin line of light after the spear, with crystal splinters that stand a moment and fall | every move with a trail, Carapace |
+| Ghost trail | a centipede of light that runs after each spear, then folds and breaks | Burrow only |
+| Cut | a burning edge, a torn sheet of liquid, crystal teeth along the rim | Shear, Undertow, Breach, Collapse, Bristle |
+| Thorns | crystal out of the road over roots of light; it stands, then shatters | every hit; Undertow, Auger, Breach, Collapse, Burrow, Bristle |
 | Drill | three blades wound round a line | Drumbeat, Auger |
 | Splash | heavy liquid, eight solid shapes one after another | hits, slams, the tails tearing out |
 | Burst | a star of crystal, a splash, shards that bounce, drops that dry on the road | every hit |
@@ -44,7 +62,7 @@ Every kagune has its own element: Stormline is lightning, Bellwether is fire. My
 - `ServerStorage.Combat_before_MyriadLight`: the kit and scripts from before this pass.
 - Build: `blender/myriad_fx_kit.py` (effects), `blender/myriad_kit.py` (body), `tools/ui_art/myriad_mist.py` (mist). Results are in `blender/out/`; the effect textures have `Myriad` put in front of their names there.
 
-Settings made in Studio, not in a script: the kit meshes have no `TextureID` (a leftover one turns neon grey). `EmissiveStrength` is 4 on crystal, 0.8 on `CutSheet` and 0.35 on `Splash1` to `Splash8`, whose surface colour is (0.58, 0.48, 0.56). An `EmissiveMaskContent` can only be set in Edit.
+Settings made in Studio, not in a script: the kit meshes have no `TextureID` (a leftover one turns neon grey). `EmissiveStrength` is 4 on crystal, 0.8 on `CutSheet` and 0.35 on `Splash1` to `Splash8`, whose surface colour is (0.58, 0.48, 0.56). An `EmissiveMaskContent` can only be set in Edit. `CutComb` is in the kit but no longer used.
 
 | Asset | Id |
 |---|---|

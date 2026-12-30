@@ -54,7 +54,7 @@
 
 	API mirrors Tendrils: init, setOut, hide, strike, freeze, tip; plus erupt.
 	The moves themselves are data in shared Combat/MyriadMoves; what they do to the
-	air and the road (ghost trails, cuts, thorns, splashes) is MyriadFX.
+	air and the road (streaks, cuts, thorns, splashes) is MyriadFX.
 ]]
 
 local CollectionService = game:GetService("CollectionService")
@@ -1549,7 +1549,7 @@ local function step()
 	lastClock = clock
 	local camera = Workspace.CurrentCamera
 	if camera then
-		Venom.step(clock, camera.CFrame.Position)
+		Venom.step(clock, camera.CFrame)
 	end
 	table.clear(bulkParts)
 	table.clear(bulkCFrames)
@@ -1725,12 +1725,17 @@ local function perform(model: Model, rig: Rig, strike: Strike)
 			end
 		end)
 	end
-	-- the ghost that runs after a spear
+	-- light and splinters after each spear; only Burrow lets the ghost of the centipede out
 	for _, smear in move.smears or {} do
 		at(smear.from, function()
-			Venom.trail(function()
+			local function tip(): Vector3?
 				return if going() then Myriad.tip(model, smear.side) else nil
-			end, smear.to - smear.from, if move.heavy then 1.7 else 1.35)
+			end
+			if id == "Burrow" then
+				Venom.trail(tip, smear.to - smear.from, 0.85, 0.12)
+			else
+				Venom.streak(tip, smear.to - smear.from, if move.heavy then 2.1 else 1.7)
+			end
 		end)
 	end
 	-- a sweep round the body. tilt: degrees it rolls (90 stands it up)
@@ -1823,13 +1828,13 @@ local function perform(model: Model, rig: Rig, strike: Strike)
 		end)
 	elseif id == "Carapace" then
 		at(0.06, function(root)
-			for k = 0, 1 do -- two ghosts wind round the body the other way
+			for k = 0, 1 do -- two streaks wind round the body the other way
 				local began = os.clock()
-				Venom.trail(function()
+				Venom.streak(function()
 					local t = os.clock() - began
 					local a = (if k == 0 then 1 else -1) * t * 11 + k * math.pi
 					return if going() and root.Parent then root.CFrame * Vector3.new(math.sin(a) * 4.2, -2.4 + 5.2 * t / 0.7, math.cos(a) * 4.2) else nil
-				end, 0.7, 0.95, 0.24)
+				end, 0.7, 1.5)
 			end
 			Venom.flare(root.Position, 2.4, 14, 0.7)
 		end)
@@ -1858,6 +1863,8 @@ function Myriad.hit(model: Model, pos: Vector3, aim: Vector3, heavy: boolean)
 		rig.heat = 1.9
 	end
 	Venom.burst(pos, aim + Vector3.new(0, 0.35, 0), if heavy then 7.5 else 4.6)
+	-- and spikes come up under whoever it hit
+	Venom.thorns(pos, if heavy then 3 else 2.4, 0.34, aim * 0.5, not heavy)
 end
 
 --- Burrow: the road breaks open over the tails as they dig toward `spot`.
