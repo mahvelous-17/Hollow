@@ -1475,7 +1475,7 @@ local function updateArm(rig: Rig, arm: Arm, root: BasePart, torso: BasePart, cl
 	local tipLocal: Vector3
 	local windup = false
 	local strike = rig.strike
-	local path = strike and strike.move.tendrils[def.hand]
+	local path = strike and not (def.low and strike.move.single) and strike.move.tendrils[def.hand]
 	local restPose = restTip(arm.side, rig.phase, clock)
 	if strike and path then
 		local lt = clock - strike.start - strike.frozenFor

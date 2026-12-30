@@ -1,6 +1,6 @@
 --!strict
 --[[
-	Puts beaten players on the ground instead of killing them, and lets others devour them.
+	Puts beaten players and NPCs on the ground instead of killing them, and lets players devour them.
 	Rules and numbers: shared Combat/Downed. Only hits from CombatService put someone down: falls,
 	trains, starving and resetting still kill. In a story part (PvPSafe) hits kill too, because the
 	story has its own answer to dying.
@@ -13,6 +13,7 @@
 	DownService.devoured:Connect(function(eater: Player, victim: Model, victimPlayer: Player?) end)
 ]]
 
+local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -41,6 +42,7 @@ type Down = {
 	eaterChar: Model?,
 	doneAt: number,
 	takes: number, -- how long this meal is, with pulling the kagune out
+	held: boolean, -- an NPC anchored where it lies, so that whatever moves it can't
 }
 
 local downs: { [Model]: Down } = {}
@@ -77,6 +79,9 @@ end
 
 local function rise(d: Down)
 	forget(d)
+	if d.held then
+		d.root.Anchored = false
+	end
 	d.hum.BreakJointsOnDeath = d.breaks
 	d.hum.Health = d.hum.MaxHealth * Downed.RISE_HEALTH
 	d.model:SetAttribute("SafeUntil", now() + Downed.RISE_SAFE)
@@ -130,7 +135,7 @@ local function onLethal(victim: Model, attacker: Model): boolean
 	local player = Players:GetPlayerFromCharacter(victim)
 	local hum = victim:FindFirstChildOfClass("Humanoid")
 	local root = victim:FindFirstChild("HumanoidRootPart") :: BasePart?
-	if not hum or not root or downs[victim] or not (player or victim:GetAttribute("CanBeDowned") == true) then
+	if not hum or not root or downs[victim] or victim:GetAttribute("CanBeDowned") == false then
 		return false
 	end
 	if player and player:GetAttribute("PvPSafe") == true then
@@ -149,12 +154,14 @@ local function onLethal(victim: Model, attacker: Model): boolean
 	if player then
 		Movement.lock(player, "Downed")
 		PvPService.downed(player)
+	else
+		CollectionService:AddTag(victim, "HollowDowned") -- how clients find it (DownController)
 	end
 
 	local prompt = Instance.new("ProximityPrompt")
 	prompt.Name = "Devour"
 	prompt.ActionText = "Devour"
-	prompt.ObjectText = if player then player.DisplayName else hum.DisplayName
+	prompt.ObjectText = if player then player.DisplayName elseif hum.DisplayName ~= "" then hum.DisplayName else victim.Name
 	prompt.KeyboardKeyCode = Enum.KeyCode.B
 	prompt.GamepadKeyCode = Enum.KeyCode.ButtonX
 	prompt.MaxActivationDistance = Downed.REACH
@@ -162,7 +169,7 @@ local function onLethal(victim: Model, attacker: Model): boolean
 	prompt.Style = Enum.ProximityPromptStyle.Custom -- PromptController draws it
 	local d: Down = {
 		model = victim, hum = hum, root = root, player = player, prompt = prompt,
-		breaks = hum.BreakJointsOnDeath, eater = nil, eaterChar = nil, doneAt = 0, takes = 0,
+		breaks = hum.BreakJointsOnDeath, eater = nil, eaterChar = nil, doneAt = 0, takes = 0, held = false,
 	}
 	hum.BreakJointsOnDeath = false
 	downs[victim] = d
@@ -182,6 +189,10 @@ local function step()
 		end
 		if d.hum.Health ~= 1 then
 			d.hum.Health = 1 -- no healing on the ground
+		end
+		if not d.player and not d.held and not d.root.Anchored and d.hum.FloorMaterial ~= Enum.Material.Air then
+			d.held = true
+			d.root.Anchored = true
 		end
 		local char = d.eaterChar
 		if char then

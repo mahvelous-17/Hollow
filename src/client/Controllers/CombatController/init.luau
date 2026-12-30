@@ -41,6 +41,7 @@ local Shared = ReplicatedStorage:WaitForChild("Hollow"):WaitForChild("Combat")
 local Block = require(Shared:WaitForChild("Block"))
 local Deps = require(Shared:WaitForChild("Deps"))
 local Hitbox = require(Shared:WaitForChild("Hitbox"))
+local Devours = require(Shared:WaitForChild("Devours"))
 local Kits = require(Shared:WaitForChild("Kits"))
 local MarrowLash = require(Shared:WaitForChild("MarrowLash"))
 local Poses = require(Shared:WaitForChild("Poses"))
@@ -672,20 +673,37 @@ local function playMove(attacker: Model, moveId: string, aim: Vector3, predicted
 	end)
 end
 
---- Devouring: the kagune comes down on what lies in front, and stays in it for `hold` seconds.
---- Looks only. Returns the seconds until it lands.
-function CombatController.devour(attacker: Model, aim: Vector3, hold: number): number
-	local id = Kits.of(attacker).Drop
-	local move = Kits.find(id) :: MarrowLash.Move
-	playMove(attacker, id, aim, false)
+--- Devouring, looks only: the form's own way of doing it (Kits: Feast). Its beats are in Devours.
+function CombatController.devour(attacker: Model)
+	local id = Kits.of(attacker).Feast
+	Poses.play(attacker, id)
+	kagune(attacker).strike(attacker, id)
+	local feast = Devours.Feasts[id]
+	if not feast or not isMarrow(attacker) then
+		return -- the other forms draw their own trails
+	end
 	local started = os.clock()
-	task.delay(move.hitAt + 0.03, function()
-		if attacker.Parent and (stoppedAt[attacker] or -math.huge) < started then
-			kagune(attacker).freeze(attacker, hold)
-			Poses.freeze(attacker, hold)
+	for _, beat in feast.beats do
+		if beat.side then
+			task.delay(beat.at - 0.16, function()
+				if attacker.Parent and (stoppedAt[attacker] or -math.huge) < started then
+					marrowSwoosh(attacker, beat.side :: string, RENDERERS.Marrow.tip, 0.22, true)
+				end
+			end)
 		end
-	end)
-	return move.hitAt
+	end
+end
+
+--- One beat of it landed on `victim`: what this kagune leaves where it hits.
+function CombatController.devourHit(attacker: Model, victim: Model, pos: Vector3, aim: Vector3, heavy: boolean)
+	local form = formOf(attacker)
+	if form == "Stormline" then
+		Stormline.hit(attacker, victim, pos, aim, heavy)
+	elseif form == "Bellwether" then
+		Bellwether.hit(attacker, pos, aim, heavy)
+	elseif form == "Myriad" then
+		Myriad.hit(attacker, pos, aim, heavy)
+	end
 end
 
 --- It was interrupted: the kagune springs back.

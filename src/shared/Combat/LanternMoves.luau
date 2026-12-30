@@ -43,6 +43,7 @@ end
 M.CHAIN = { "Wingcut", "Pirouette", "Scalestorm", "LastLight" }
 
 M.Moves = {
+	FeastLantern = MarrowLash.feast("FeastLantern", {}),
 	Wingcut = {
 		id = "Wingcut",
 		hitAt = 0.2,
@@ -215,7 +216,37 @@ local function track(keys: { { number } }): Track
 	return out
 end
 
+-- FeastLantern: up on its own beat, then folded down over the body and kept there, burning.
+local function feast(from: number, fore: boolean): Track
+	if fore then
+		return track({
+			{ from - 0.14, 0.62, 0.92, 0.40, 0.80, -0.50, 0.30, 1.15, 1.05, 0.00, 0.3 },
+			{ from - 0.07, 0.62, 0.80, -0.40, 0.65, -0.70, 0.00, 1.30, 1.05, 0.02, 1 },
+			{ from, 0.34, 0.30, -0.95, 0.75, -0.65, 0.00, 1.32, 1.00, 0.08, 1 },
+			{ from + 0.1, 0.22, 0.20, -1.00, 0.78, -0.65, 0.05, 1.30, 1.00, 0.12, 0.45 },
+			{ 1.3, 0.14, 0.16, -1.00, 0.72, -0.72, 0.05, 1.26, 0.95, 0.14, 1 },
+			{ 1.42, 0.14, 0.16, -1.00, 0.72, -0.72, 0.05, 1.26, 0.95, 0.14, 1 },
+			{ 1.54, 0.90, 0.50, -0.30, 0.50, -0.85, 0.10, 1.30, 1.08, 0.00, 1 },
+		})
+	end
+	return track({
+		{ from - 0.12, 0.85, 0.15, 0.40, 0.20, -1.00, 0.10, 1.05, 1.05, 0.00, 0.1 },
+		{ from + 0.02, 0.60, -0.02, -0.80, 0.40, -0.90, 0.10, 1.15, 1.00, 0.03, 0.8 },
+		{ from + 0.12, 0.46, -0.08, -0.90, 0.45, -0.90, 0.10, 1.14, 0.95, 0.06, 0.3 },
+		{ 1.42, 0.38, -0.12, -0.92, 0.42, -0.92, 0.10, 1.12, 0.92, 0.08, 0.8 },
+		{ 1.56, 0.92, -0.10, 0.10, 0.10, -1.00, 0.10, 1.12, 1.05, 0.00, 0.4 },
+	})
+end
+
 M.Flight = {
+	FeastLantern = {
+		fore = feast(0.32, true),
+		hind = feast(0.32, false),
+		foreL = feast(0.68, true),
+		hindL = feast(0.68, false),
+		backAt = 1.56,
+		beats = { { at = 0.31, kind = "clap" }, { at = 0.67, kind = "clap" } },
+	},
 	Wingcut = {
 		fore = track({
 			{ 0.09, 0.55, 0.62, 0.75, 0.60, -0.60, 0.50, 1.00, 0.95, 0.03, 0.2 },

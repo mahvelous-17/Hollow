@@ -89,7 +89,6 @@ local function build(): Model
 	hum.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
 	model:SetAttribute("BaseWalkSpeed", WALK)
 	model:SetAttribute("KaguneStays", true) -- drawn for a whole fight, see CombatService
-	model:SetAttribute("CanBeDowned", true) -- goes down like a player, to practise devouring (DownService)
 	return model
 end
 

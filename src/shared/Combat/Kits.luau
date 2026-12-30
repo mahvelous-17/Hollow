@@ -13,21 +13,21 @@ local MarrowLash = require(script.Parent:WaitForChild("MarrowLash"))
 local MyriadMoves = require(script.Parent:WaitForChild("MyriadMoves"))
 local StormlineMoves = require(script.Parent:WaitForChild("StormlineMoves"))
 
--- Rise and Drop: the air combo (MarrowLash.AIR_TIME)
-export type Kit = { name: string, chain: { string }, Rise: string, Drop: string, Skewer: string, Guard: string?, flies: boolean?, lash: string? }
+-- Rise and Drop: the air combo (MarrowLash.AIR_TIME). Feast: how it devours (Devours)
+export type Kit = { name: string, chain: { string }, Rise: string, Drop: string, Feast: string, Skewer: string, Guard: string?, flies: boolean?, lash: string? }
 
 local Kits = {}
 
-Kits.Marrow = { name = MarrowLash.ABILITY_NAME, chain = MarrowLash.LASH_CHAIN, Rise = "Uproot", Drop = "Hammerfall", Skewer = "Skewer" } :: Kit
-Kits.Myriad = { name = "Myriad", chain = MyriadMoves.CHAIN, Rise = "Breach", Drop = "Collapse", Skewer = "Burrow", Guard = "Carapace" } :: Kit
+Kits.Marrow = { name = MarrowLash.ABILITY_NAME, chain = MarrowLash.LASH_CHAIN, Rise = "Uproot", Drop = "Hammerfall", Feast = "FeastMarrow", Skewer = "Skewer" } :: Kit
+Kits.Myriad = { name = "Myriad", chain = MyriadMoves.CHAIN, Rise = "Breach", Drop = "Collapse", Feast = "FeastMyriad", Skewer = "Burrow", Guard = "Carapace" } :: Kit
 -- burning wings
-Kits.Lantern = { name = "Lantern Moth", chain = LanternMoves.CHAIN, Rise = "Updraft", Drop = "Cinderfall", Skewer = "Nightdive", flies = true } :: Kit
+Kits.Lantern = { name = "Lantern Moth", chain = LanternMoves.CHAIN, Rise = "Updraft", Drop = "Cinderfall", Feast = "FeastLantern", Skewer = "Nightdive", flies = true } :: Kit
 
 -- the chimera: two ram-headed arms and a biting serpent. Slow to start, heavy to take
-Kits.Bellwether = { name = "Bellwether", chain = BellwetherMoves.CHAIN, Rise = "Upheave", Drop = "Felling", Skewer = "Stampede", Guard = "Devour", lash = "Toll" } :: Kit
+Kits.Bellwether = { name = "Bellwether", chain = BellwetherMoves.CHAIN, Rise = "Upheave", Drop = "Felling", Feast = "FeastBellwether", Skewer = "Stampede", Guard = "Devour", lash = "Toll" } :: Kit
 
 -- blades on the arms and legs, and lightning in them. The fastest, up close
-Kits.Stormline = { name = "Stormline", chain = StormlineMoves.CHAIN, Rise = "Skyhook", Drop = "Groundstrike", Skewer = "Surge", Guard = "Tempest", lash = "Jolt" } :: Kit
+Kits.Stormline = { name = "Stormline", chain = StormlineMoves.CHAIN, Rise = "Skyhook", Drop = "Groundstrike", Feast = "FeastStormline", Skewer = "Surge", Guard = "Tempest", lash = "Jolt" } :: Kit
 
 function Kits.find(moveId: string): MarrowLash.Move?
 	return MarrowLash.Moves[moveId] or MyriadMoves.Moves[moveId] or LanternMoves.Moves[moveId] or BellwetherMoves.Moves[moveId] or StormlineMoves.Moves[moveId]

@@ -1,6 +1,6 @@
 --!strict
 --[[
-	Going down and being devoured. A hit that would kill a player puts them on the ground instead.
+	Going down and being devoured. A hit that would kill a player or an NPC puts them on the ground instead.
 	They lie there, cannot act and cannot be hurt, and get up again after a while, unless another
 	player devours them with the kagune (B): that is what kills. Every number is here. DownService applies the
 	rules; DownController draws them.
@@ -10,7 +10,7 @@
 	  DownUntil     number  server time: on their feet again by then. They start to rise RISE_TIME earlier
 	  BeingDevoured bool    on the one who is down
 	  Devouring     bool    on the one who eats
-	  CanBeDowned   bool    set this on an NPC to give it the same rules
+	  CanBeDowned   bool    set this to false on an NPC that must not go down (it has its own way to die)
 ]]
 
 local Players = game:GetService("Players")
@@ -27,7 +27,7 @@ local Downed = {
 	RISE_HEALTH = 0.3, -- share of full health
 	RISE_SAFE = 3, -- seconds of safety after it (SafeUntil, ends at their first attack)
 
-	DEVOUR_TIME = 1.4, -- once the kagune is out
+	DEVOUR_TIME = 1.6, -- once the kagune is out. The beats in Devours are timed to it
 	REACH = 8, -- studs
 	LEASH = 12, -- further apart than this it stops
 	SAVED = 4, -- interrupted: at least this long until they are up

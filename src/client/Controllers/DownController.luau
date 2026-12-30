@@ -2,8 +2,9 @@
 --[[
 	What going down and devouring look like (rules: shared Combat/Downed, server DownService).
 	Every client poses everyone who is down, over all other animation, from the character
-	attributes. Devouring is done by the kagune: it comes down on the body with the form's own Drop
-	move, stays there, and drains it as red light. No blood and no biting: keep it that way.
+	attributes. Devouring is done by the kagune, each in its own way (shared Combat/Devours): one arm
+	goes in, then a second one, and the body is drained as light. No blood and no biting: keep it that
+	way. What it sounds like is DevourAudio.
 	The local player also gets a line and a bar near the top (the body is lower down), a grey
 	screen while down, and B to let go of a meal. Nothing here decides anything.
 ]]
@@ -22,6 +23,7 @@ local Workspace = game:GetService("Workspace")
 
 local Hollow = ReplicatedStorage:WaitForChild("Hollow")
 local Combat = Hollow:WaitForChild("Combat")
+local Devours = require(Combat:WaitForChild("Devours"))
 local Downed = require(Combat:WaitForChild("Downed"))
 local Kits = require(Combat:WaitForChild("Kits"))
 local Net = require(Hollow:WaitForChild("Net"))
@@ -29,6 +31,7 @@ local Poses = require(Combat:WaitForChild("Poses"))
 local Controllers = script.Parent
 local CameraController = require(Controllers:WaitForChild("CameraController"))
 local CombatController = require(Controllers:WaitForChild("CombatController")) :: any
+local DevourAudio = require(Controllers:WaitForChild("DevourAudio"))
 local Fx = require(Controllers:WaitForChild("CombatController"):WaitForChild("Fx"))
 local Ui = Controllers.Parent:WaitForChild("Ui")
 local Kit = require(Ui:WaitForChild("Kit"))
@@ -68,12 +71,20 @@ local LYING: Pose = {
 	RightHip = { 46, 0, 6 }, RightKnee = { -82 }, RightAnkle = { 6 },
 	LeftHip = { 2, 0, -9 }, LeftKnee = { -6 }, LeftAnkle = { -28 },
 }
-local GLOW = Color3.fromRGB(255, 46, 62)
+-- hanging from the kagune that lifts it: added to LYING
+local LIMP: Pose = {
+	Waist = { 26, 0, 0 }, Neck = { 34, 0, 0 },
+	RightShoulder = { -52, 0, 0 }, LeftShoulder = { -78, 0, 0 }, LeftElbow = { -60 },
+	RightHip = { -50, 0, 0 }, RightKnee = { 40 }, LeftHip = { -22, 0, 0 }, LeftKnee = { -20 },
+}
+-- what a hit does to someone lying down: thrown up at the middle, limbs flung. Added too
+local JOLT: Pose = {
+	Root = { 0, 0, 0, 0, 0.35, 0 }, Waist = { -26, 0, 0 }, Neck = { -30, 0, 0 },
+	RightShoulder = { 34, 0, 30 }, LeftShoulder = { 30, 0, -34 },
+	RightHip = { 26, 0, 8 }, RightKnee = { -22 }, LeftHip = { 34, 0, -8 }, LeftKnee = { -34 },
+}
+local SHOCK: { [string]: number } = { stab = 0.8, deep = 1.3, pulse = 0.28, pull = 1 } -- how much of it, by beat
 local STEP_IN = 0.16 -- seconds to turn to the body and get the distance right
--- studs from its chest at which a Drop lands on it, by the move. Some kagune are shorter
-local STAND = 7
-local STANDS: { [string]: number } = { Felling = 4.8, Groundstrike = 5.6, Headfall = 6.2 }
-local LET_GO = 0.3 -- the kagune leaves the body this long before the end
 local MOTE_TIME = 0.42
 
 local ID = CFrame.identity
@@ -92,10 +103,10 @@ local function jointOf(pose: Pose, name: string, scale: number): CFrame
 	return CFrame.new((j[4] or 0) * scale, (j[5] or 0) * scale, (j[6] or 0) * scale) * CFrame.Angles(rad(j[1] or 0), rad(j[2] or 0), rad(j[3] or 0))
 end
 
-type Body = { model: Model, hum: Humanoid, since: number, share: number, over: boolean }
+type Body = { model: Model, hum: Humanoid, since: number, share: number, over: boolean, jolt: number, height: number }
 local bodies: { [Model]: Body } = {}
--- by eater. `glow` is the light on the body while it is drained
-type Meal = { victim: Model, since: number, takes: number, glow: Highlight? }
+-- by eater. `glow` is the light on the body while it is drained; `began` when the kagune set to work
+type Meal = { victim: Model, since: number, takes: number, glow: Highlight?, began: number?, feast: Devours.Feast?, sound: DevourAudio.Meal?, pulled: boolean? }
 local meals: { [Model]: Meal } = {}
 type Mote = { part: BasePart, from: Vector3, bend: Vector3, to: BasePart, start: number }
 local motes: { Mote } = {}
@@ -130,14 +141,16 @@ local function chestOf(victim: Model): (Vector3?, Vector3)
 end
 
 --- Specks of light leave the body and sink into the back of the one who eats.
-local function drain(victim: Model, eater: Model, count: number, over: number)
+local function drain(victim: Model, eater: Model, count: number, over: number, color: Color3)
 	local to = eater:FindFirstChild("UpperTorso") :: BasePart?
 	if not to then
 		return
 	end
 	for i = 1, count do
 		task.delay(over * (i - 1) / count, function()
-			local chest, head = chestOf(victim)
+			local _, head = chestOf(victim)
+			local torso = victim:FindFirstChild("UpperTorso") :: BasePart?
+			local chest = torso and torso.Position
 			if not chest or not to.Parent then
 				return
 			end
@@ -146,7 +159,7 @@ local function drain(victim: Model, eater: Model, count: number, over: number)
 			p.Name = "DevourLight"
 			p.Shape = Enum.PartType.Ball
 			p.Material = Enum.Material.Neon
-			p.Color = GLOW
+			p.Color = color
 			p.Size = Vector3.one * size
 			p.Anchored, p.CanCollide, p.CanQuery, p.CanTouch, p.CastShadow = true, false, false, false, false
 			local a, b = Instance.new("Attachment"), Instance.new("Attachment")
@@ -154,7 +167,7 @@ local function drain(victim: Model, eater: Model, count: number, over: number)
 			a.Parent, b.Parent = p, p
 			local trail = Instance.new("Trail")
 			trail.Attachment0, trail.Attachment1 = a, b
-			trail.Color = ColorSequence.new(GLOW)
+			trail.Color = ColorSequence.new(color)
 			trail.Transparency = NumberSequence.new(0.35, 1)
 			trail.WidthScale = NumberSequence.new(1, 0)
 			trail.LightEmission = 1
@@ -185,6 +198,21 @@ local function stepMotes()
 	end
 end
 
+--- How high the kagune holds this body up now.
+local function liftOf(model: Model): number
+	for _, meal in meals do
+		local lift = meal.victim == model and meal.feast and meal.feast.lift
+		if lift and meal.began and not meal.pulled then
+			return lift.height * smooth((os.clock() - meal.began - lift.from) / (lift.to - lift.from))
+		end
+	end
+	return 0
+end
+
+local function part(pose: Pose, name: string, scale: number, share: number): CFrame
+	return ID:Lerp(jointOf(pose, name, scale), share)
+end
+
 local function animate(b: Body, dt: number)
 	local joints = Poses.joints(b.model)
 	if not joints then
@@ -201,10 +229,23 @@ local function animate(b: Body, dt: number)
 	b.share = if b.over then b.share - dt / 0.3 else math.min(b.share + dt / 0.16, 1)
 	local sway = if b.hum.Health > 0 then math.sin(t * 2.6) * 2 * k else 0 -- breathing
 	local share = smooth(b.share)
+	b.jolt *= math.exp(-dt * 8)
+	local up = liftOf(b.model)
+	b.height = if up > b.height then up else b.height + (up - b.height) * (1 - math.exp(-dt * 14))
+	local limp = math.min(b.height / 2, 1)
 	for name, motor in joints do
 		local cf = jointOf(KNEES, name, scale):Lerp(jointOf(LYING, name, scale), k)
 		if sway ~= 0 and (name == "Waist" or name == "Neck") then
 			cf *= CFrame.Angles(rad(sway), 0, 0)
+		end
+		if limp > 0.01 then
+			cf *= part(LIMP, name, scale, limp)
+		end
+		if b.jolt > 0.01 then
+			cf *= if name == "Root" then ID else part(JOLT, name, scale, b.jolt)
+		end
+		if name == "Root" then
+			cf = CFrame.new(0, (b.height + (JOLT.Root[5] * b.jolt)) * scale, 0) * cf
 		end
 		motor.Transform = if share >= 1 then cf else motor.Transform:Lerp(cf, share)
 	end
@@ -233,7 +274,7 @@ local function setDown(model: Model, on: boolean)
 	if not hum then
 		return
 	end
-	bodies[model] = { model = model, hum = hum, since = os.clock(), share = if b then b.share else 0, over = false }
+	bodies[model] = { model = model, hum = hum, since = os.clock(), share = if b then b.share else 0, over = false, jolt = 0, height = 0 }
 	local root = model:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if root then
 		task.delay(0.42, function()
@@ -259,7 +300,8 @@ local function squareUp(victim: Model)
 	local flat = Vector3.new(chest.X, root.Position.Y, chest.Z)
 	local out = root.Position - flat
 	local dir = if out.Magnitude > 0.2 then out.Unit else -(root.CFrame.LookVector * Vector3.new(1, 0, 1)).Unit
-	local spot = flat + dir * (STANDS[Kits.of(char).Drop] or STAND)
+	local feast = Devours.Feasts[Kits.of(char).Feast]
+	local spot = flat + dir * (if feast then feast.stand else 6)
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	params.FilterDescendantsInstances = { char, victim }
@@ -284,47 +326,86 @@ local function squareUp(victim: Model)
 	end)
 end
 
---- The kagune is out: bring it down on the body and drain it.
-local function feed(eater: Model, meal: Meal)
+--- One beat of a meal, on the moment.
+local function land(eater: Model, meal: Meal, feast: Devours.Feast, beat: Devours.Beat, left: number)
 	local victim = meal.victim
+	local torso = victim:FindFirstChild("UpperTorso") :: BasePart?
 	local root = eater:FindFirstChild("HumanoidRootPart") :: BasePart?
-	local chest = chestOf(victim)
-	if not root or not chest then
+	if not torso or not root then
 		return
 	end
-	local out = (chest - root.Position) * Vector3.new(1, 0, 1)
+	local at = torso.Position
+	local kind = beat.kind
+	local ours = eater == player.Character or victim == player.Character
+	local b = bodies[victim]
+	if b then
+		b.jolt = math.max(b.jolt, SHOCK[kind])
+	end
+	if kind == "pulse" then
+		if meal.glow then
+			meal.glow.FillTransparency = math.max(meal.glow.FillTransparency - 0.13, 0.35)
+		end
+		drain(victim, eater, 5, 0.1, feast.color)
+		if ours then
+			CameraController.shake(0.22, 0.12)
+		end
+		return
+	end
+	if kind == "pull" then
+		meal.pulled = true
+		Fx.shockRing(at, Vector3.yAxis, 2, 17, 0.35)
+		Fx.ringBurst(at, 1, 6, 0.3, 0.3, feast.color)
+		drain(victim, eater, 20, 0.16, feast.color)
+		if ours then
+			CameraController.shake(0.9, 0.3)
+		end
+		return
+	end
+	local deep = kind == "deep"
+	local out = (at - root.Position) * Vector3.new(1, 0, 1)
 	local aim = if out.Magnitude > 0.1 then out.Unit else root.CFrame.LookVector
-	-- the forms land at different moments; they all let go at the same one
-	local move = Kits.find(Kits.of(eater).Drop) :: any
-	local hold = math.max(Downed.DEVOUR_TIME - LET_GO - move.hitAt, 0.2)
-	local lands = CombatController.devour(eater, aim, hold)
-	task.delay(lands, function()
-		if meals[eater] ~= meal or not victim.Parent then
-			return
+	Fx.slam(at - Vector3.new(0, 0.6, 0), not deep)
+	Fx.shockRing(at, Vector3.yAxis, 1, if deep then 13 else 8, if deep then 0.3 else 0.22)
+	CombatController.devourHit(eater, victim, at, aim, deep)
+	drain(victim, eater, if deep then 8 else 4, 0.1, feast.color)
+	if ours then
+		CameraController.shake(if deep then 1 else 0.65, if deep then 0.32 else 0.2)
+		if deep then
+			CameraController.punchFov(-6, 0.3)
 		end
-		local ground = chestOf(victim)
-		if ground then
-			Fx.slam(ground - Vector3.new(0, 0.8, 0), true)
-			Fx.shockRing(ground, Vector3.yAxis, 1, 8, 0.25)
-		end
-		local torso = victim:FindFirstChild("UpperTorso") :: BasePart?
-		if torso then
-			Fx.sound("slam", torso, 0.8)
-		end
-		if eater == player.Character or victim == player.Character then
-			CameraController.shake(0.7, 0.25)
-		end
+	end
+	if deep then
 		local glow = Instance.new("Highlight")
 		glow.Name = "Devoured"
-		glow.FillColor, glow.OutlineColor = GLOW, GLOW
-		glow.FillTransparency, glow.OutlineTransparency = 1, 1
+		glow.FillColor, glow.OutlineColor = feast.color, feast.color
+		glow.FillTransparency, glow.OutlineTransparency = 0.9, 0.6
 		glow.DepthMode = Enum.HighlightDepthMode.Occluded
 		glow.Adornee = victim
 		glow.Parent = victim
 		meal.glow = glow
-		TweenService:Create(glow, TweenInfo.new(hold, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { FillTransparency = 0.15, OutlineTransparency = 0.2 }):Play()
-		drain(victim, eater, 18, hold)
-	end)
+		TweenService:Create(glow, TweenInfo.new(left, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { OutlineTransparency = 0 }):Play()
+	end
+end
+
+--- The kagune is out: let it have the body.
+local function feed(eater: Model, meal: Meal)
+	local victim = meal.victim
+	local feast = Devours.Feasts[Kits.of(eater).Feast]
+	local torso = victim:FindFirstChild("UpperTorso") :: BasePart?
+	if not feast or not torso then
+		return
+	end
+	meal.feast, meal.began = feast, os.clock()
+	CombatController.devour(eater)
+	meal.sound = DevourAudio.play(feast, torso)
+	local last = feast.beats[#feast.beats].at
+	for _, beat in feast.beats do
+		task.delay(beat.at, function()
+			if meals[eater] == meal and victim.Parent then
+				land(eater, meal, feast, beat, last - beat.at)
+			end
+		end)
+	end
 end
 
 local CANCEL = "Hollow_DevourStop"
@@ -362,10 +443,16 @@ local function onDevour(how: string, eater: Model, victim: Model, wait: number?)
 		if meal and meal.glow then
 			meal.glow:Destroy()
 		end
+		if meal and meal.sound then
+			DevourAudio.stop(meal.sound)
+		end
 		return
 	end
-	-- what is left turns to light and is gone
-	drain(victim, eater, 14, 0.2)
+	-- what is left turns to light and is gone. The last beat may still be on its way
+	if meal and meal.feast and not meal.pulled then
+		local beats = meal.feast.beats
+		land(eater, meal, meal.feast, beats[#beats], 0)
+	end
 	if eater == player.Character then
 		CameraController.punchFov(-5, 0.4)
 	end
@@ -465,7 +552,12 @@ local function refresh()
 end
 
 -- ------------------------------------------------------------------ setup
+local watched: { [Model]: boolean } = setmetatable({}, { __mode = "k" }) :: any
 local function watch(model: Model)
+	if watched[model] then
+		return
+	end
+	watched[model] = true
 	local function down()
 		setDown(model, Downed.isDown(model))
 	end
@@ -496,8 +588,8 @@ function DownController.start()
 			watch(m)
 		end
 	end
-	CollectionService:GetInstanceAddedSignal("HollowCombatant"):Connect(npc)
-	for _, m in CollectionService:GetTagged("HollowCombatant") do
+	CollectionService:GetInstanceAddedSignal("HollowDowned"):Connect(npc) -- by DownService, as they go down
+	for _, m in CollectionService:GetTagged("HollowDowned") do
 		npc(m)
 	end
 	Poses.after = step
