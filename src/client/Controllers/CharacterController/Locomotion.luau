@@ -497,14 +497,14 @@ local function animate(rig: Rig, dt: number, now: number)
 	-- ---- stride: cadence rises with speed, and a foot is down only as long as the leg can reach
 	local turning = smooth((math.abs(rig.yawRate) - 1.2) / 3) * (1 - moving) -- small steps while turning on the spot
 	-- Up to walking speed it is the walk; the jog is the pace with the kagune out.
-	rig.walk = mix(rig.walk, 1 - smooth((speed - 8) / 2), 1 - exp(-12 * dt))
+	rig.walk = mix(rig.walk, 1 - smooth((speed - 9) / 1.1), 1 - exp(-12 * dt))
 	walking = rig.walk
 	local gallop = math.max(run, smooth((speed - 0.5) / 3) * walking) -- how much of the Blender clips shows
 	-- Facing a target, the legs run whichever way we go: forward and sideways on the jog, backward on the
 	-- backpedal. From the hips up we square up to the target as soon as we stop going forward.
 	local back = smooth((dir.Z - 0.05) / 0.35)
 	local brace = smooth((dir.Z + 0.75) / 0.6)
-	local cadence = mix((0.9 + 0.041 * speed) * mix(1, 1.2, back), 0.78 + 0.12 * speed, walking) * math.max(moving, turning * 0.9) -- strides per second
+	local cadence = mix((0.9 + 0.041 * speed) * mix(1, 1.2, back), 0.85 + 0.0975 * speed, walking) * math.max(moving, turning * 0.9) -- strides per second
 	local last = rig.phase
 	rig.phase = (rig.phase + cadence * dt) % 1
 	local phase = rig.phase
@@ -528,7 +528,7 @@ local function animate(rig: Rig, dt: number, now: number)
 	local touch, leave = clip(AT.Along, 0, sprint, back, 0) / 1000 * L, clip(AT.Along, Strides.Down, sprint, back, 0) / 1000 * L
 	local fit = clamp(speed * Strides.Down / beat / (touch - leave), 0.3, 1.2)
 	local heelOn, toeOff = clip(AT.Along, 0, 0, 0, 1) / 1000 * L, clip(AT.Along, Strides.WalkDown, 0, 0, 1) / 1000 * L
-	local walkFit = clamp(speed * Strides.WalkDown / beat / (heelOn - toeOff), 0.2, 1.15)
+	local walkFit = clamp(speed * Strides.WalkDown / beat / (heelOn - toeOff), 0.2, 1.4)
 	local vigour = 1 + 0.12 * math.noise(now * 0.7, rig.seed) -- no two strides swing quite the same
 
 	-- ---- pelvis
@@ -635,6 +635,16 @@ local function animate(rig: Rig, dt: number, now: number)
 		pitch *= moving
 
 		local rest = leg.rest
+		-- A walking foot turns about whatever touches the ground, the heel as it lands and the ball as it
+		-- pushes off. Turned about the ankle, the sole skids backward and the feet outrun the body.
+		local pivot = 0
+		local grip = walking * gallop * math.max(if p < Strides.WalkDown then 1 else 1 - smooth((p - Strides.WalkDown) / 0.12), smooth((p - 0.9) / 0.1))
+		if grip > 0.001 then
+			local r, h = 0.286 * L, rest.Y + rig.stand -- ankle to the end of the sole, along and down
+			local c, s = cos(rad(pitch)), sin(rad(math.abs(pitch)))
+			pivot = (r - r * c + h * s) * (if pitch < 0 then 1 else -1) * grip
+			raise = mix(raise, r * s + h * c - h, grip)
+		end
 		local stance = (1 - moving) * (1 - 0.35 * turning)
 		-- idle: feet a little apart, one slightly ahead; ready stance: wider and staggered
 		local x = rest.X * mix(1.12, mix(mix(0.9, 1.15, brace), mix(1, 1.2, brace), run), moving) + leg.side * 0.1 * guard * stance * L
@@ -644,7 +654,7 @@ local function animate(rig: Rig, dt: number, now: number)
 		local z = rest.Z - leg.side * stance * L * mix(0.04, -0.2, guard)
 		-- the feet stay either side of the hips, so they never cross when the hips turn into a sidestep
 		local base = CFrame.Angles(0, rad(hipYaw * brace), 0) * Vector3.new(x, 0, z)
-		local target = base + Vector3.new(0, rest.Y + raise, 0) + dir * along * moving
+		local target = base + Vector3.new(0, rest.Y + raise, 0) + dir * along * moving - Vector3.new(0, 0, pivot)
 
 		-- ground under this foot: stairs, kerbs, slopes
 		if planted > 0.05 then
