@@ -334,6 +334,8 @@ local function impactAt(attacker: Model, victim: Model, move: MarrowLash.Move, a
 		Stormline.hit(attacker, victim, pos, aim, move.heavy)
 	elseif formOf(attacker) == "Bellwether" then
 		Bellwether.hit(attacker, pos, aim, move.heavy)
+	elseif isMyriad(attacker) then
+		Myriad.hit(attacker, pos, aim, move.heavy)
 	end
 	Poses.freeze(attacker, move.hitstop)
 	kagune(attacker).freeze(attacker, move.hitstop)
@@ -512,7 +514,8 @@ end
 
 --- The extra beats of a Myriad or Bellwether move: a trail per tail, and the later hits.
 local function playMyriadExtras(attacker: Model, root: BasePart?, move: MarrowLash.Move, aim: Vector3, predicted: boolean, live: () -> boolean)
-	for _, smear in move.smears or {} do
+	local own = isMyriad(attacker) -- Myriad draws its own trails, thorns and bursts (MyriadFX)
+	for _, smear in if own then {} else move.smears or {} do
 		task.delay(smear.from, function()
 			if live() then
 				Fx.swoosh(attacker, smear.side, kagune(attacker).tip, smear.to - smear.from, move.heavy)
@@ -528,8 +531,6 @@ local function playMyriadExtras(attacker: Model, root: BasePart?, move: MarrowLa
 		task.delay(move.hitAt - 0.04, function()
 			if root and root.Parent then
 				Fx.wake(root.Position, aim) -- the road splits along its path
-				Fx.shockRing(root.Position + aim * 8, aim, 1.5, 7, 0.18)
-				Fx.shockRing(root.Position + aim * 13, aim, 1, 5, 0.22)
 			end
 		end)
 	end
@@ -537,7 +538,6 @@ local function playMyriadExtras(attacker: Model, root: BasePart?, move: MarrowLa
 		task.delay(move.hitAt, function()
 			if root and root.Parent then
 				Fx.slam(root.Position - Vector3.new(0, 2.5, 0), true) -- dust off the road
-				Fx.burst(root.Position) -- shows its reach
 			end
 		end)
 	end
@@ -626,7 +626,7 @@ local function playMove(attacker: Model, moveId: string, aim: Vector3, predicted
 		for k = 0, 2 do
 			task.delay(math.max(move.hitAt - 0.16, 0) + k * 0.06, function()
 				if attacker.Parent then
-					Fx.afterimage(attacker, 0.22 + 0.04 * k, if form == "Stormline" then Stormline.GLOW elseif form == "Bellwether" then Bellwether.GLOW else nil)
+					Fx.afterimage(attacker, 0.22 + 0.04 * k, if form == "Stormline" then Stormline.GLOW elseif form == "Bellwether" then Bellwether.GLOW elseif form == "Myriad" then Myriad.GLOW else nil)
 				end
 			end)
 		end
@@ -933,6 +933,7 @@ local function onErupt(attacker: Model, spot: Vector3, delay: number)
 	end
 	local aim = flat(spot - root.Position)
 	Fx.furrow(root.Position + aim * 6.5 - Vector3.new(0, 3, 0), spot, delay)
+	Myriad.tunnel(root.Position + aim * 6.5, spot, delay)
 	MyriadAudio.tunnel(root.Position, spot)
 	task.delay(delay - 0.07, function()
 		-- a stunned digger never brings it up (the server drops the hit as well)

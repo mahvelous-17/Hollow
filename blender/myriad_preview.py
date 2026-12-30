@@ -37,7 +37,7 @@ def material(name):
     L.new(tex("normal"), nm.inputs["Color"])
     L.new(nm.outputs["Normal"], b.inputs["Normal"])
     if glow:
-        b.inputs["Emission Color"].default_value = (1, 0.05, 0.03, 1)
+        L.new(tex("color", True), b.inputs["Emission Color"])  # as in Roblox: glow x colour map
         mu = N.new("ShaderNodeMath"); mu.operation = "MULTIPLY"
         mu.inputs[1].default_value = 5.0 if NIGHT else 1.2
         L.new(glow, mu.inputs[0])
