@@ -52,7 +52,7 @@ type Rig = {
 	pelvis0: CFrame,
 	params: RaycastParams,
 	phase: number, vel: Vector3, acc: Vector3, yaw: number, yawRate: number,
-	air: number, fallSpeed: number, grounded: boolean,
+	air: number, fallSpeed: number, grounded: boolean, walk: number,
 	dip: number, dipVel: number, drop: number,
 	guard: number, weight: number, hipYaw: number, seed: number,
 	turn: number, square: number, -- the whole body turned toward a strafe, and how much it may
@@ -147,7 +147,7 @@ local function build(model: Model): Rig?
 		legLen = legs[1].l1 + legs[1].l2,
 		pelvis0 = pelvis0, params = params,
 		phase = 0, vel = Vector3.zero, acc = Vector3.zero, yaw = yaw, yawRate = 0,
-		air = 0, fallSpeed = 0, grounded = true,
+		air = 0, fallSpeed = 0, grounded = true, walk = 1,
 		dip = 0, dipVel = 0, drop = 0, guard = 0, weight = 0, hipYaw = 0, seed = math.random() * 100,
 		turn = 0, square = 0,
 		bend = 0, bendVel = 0, bendS = 0, bendSVel = 0,
@@ -361,21 +361,26 @@ local function footfall(rig: Rig, leg: Leg, speed: number, sprint: number)
 	end
 end
 
--- The Blender run, read at any moment of the stride: a smooth curve through the baked frames, with the
--- jog and sprint mixed by `sprint`, and the backpedal by `back`.
+-- The Blender clips, read at any moment of the stride: a smooth curve through the baked frames, with the
+-- jog and sprint mixed by `sprint`, the backpedal by `back`, and the walk by `walk`.
 local AT = Strides.Channels
 local FRAMES = #Strides.Jog
-local function stride(channel: number, phase: number, sprint: number, back: number): number
+local function clip(channel: number, phase: number, sprint: number, back: number, walk: number): number
 	local x = (phase % 1) * FRAMES
 	local i = math.floor(x)
 	local t = x - i
-	local jog, dash, retreat = Strides.Jog, Strides.Sprint, Strides.Back
+	local pace, jog, dash, retreat = Strides.Walk, Strides.Jog, Strides.Sprint, Strides.Back
 	local function at(k: number): number
 		local n = (i + k) % FRAMES + 1
-		return mix(mix(jog[n][channel], dash[n][channel], sprint), retreat[n][channel], back)
+		return mix(mix(mix(jog[n][channel], dash[n][channel], sprint), retreat[n][channel], back), pace[n][channel], walk)
 	end
 	local a, b, c, d = at(-1), at(0), at(1), at(2)
 	return b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)))
+end
+
+local walking = 0 -- how much of the walk shows on the body being posed; set at the top of its stride
+local function stride(channel: number, phase: number, sprint: number, back: number): number
+	return clip(channel, phase, sprint, back, walking)
 end
 
 local LUNGE_HOLD = 0.2 -- seconds of a dash during which the body keeps its angle
@@ -491,12 +496,15 @@ local function animate(rig: Rig, dt: number, now: number)
 
 	-- ---- stride: cadence rises with speed, and a foot is down only as long as the leg can reach
 	local turning = smooth((math.abs(rig.yawRate) - 1.2) / 3) * (1 - moving) -- small steps while turning on the spot
-	local gallop = run -- how much of the Blender run shows
+	-- Up to walking speed it is the walk; the jog is the pace with the kagune out.
+	rig.walk = mix(rig.walk, 1 - smooth((speed - 8) / 2), 1 - exp(-12 * dt))
+	walking = rig.walk
+	local gallop = math.max(run, smooth((speed - 0.5) / 3) * walking) -- how much of the Blender clips shows
 	-- Facing a target, the legs run whichever way we go: forward and sideways on the jog, backward on the
 	-- backpedal. From the hips up we square up to the target as soon as we stop going forward.
 	local back = smooth((dir.Z - 0.05) / 0.35)
 	local brace = smooth((dir.Z + 0.75) / 0.6)
-	local cadence = mix(0.85 + 0.052 * speed, (0.9 + 0.041 * speed) * mix(1, 1.2, back), gallop) * math.max(moving, turning * 0.9) -- strides per second
+	local cadence = mix((0.9 + 0.041 * speed) * mix(1, 1.2, back), 0.78 + 0.12 * speed, walking) * math.max(moving, turning * 0.9) -- strides per second
 	local last = rig.phase
 	rig.phase = (rig.phase + cadence * dt) % 1
 	local phase = rig.phase
@@ -516,9 +524,11 @@ local function animate(rig: Rig, dt: number, now: number)
 	local toePitch = -38 * (0.5 + 0.5 * run)
 	-- The baked foot is on the ground for a fixed share of the stride; stretch its path so that it slides
 	-- back by exactly the ground covered in that time.
-	local touch = stride(AT.Along, 0, sprint, back) / 1000 * L
-	local leave = stride(AT.Along, Strides.Down, sprint, back) / 1000 * L
-	local fit = if gallop > 0 then clamp(speed * Strides.Down / math.max(cadence, 0.1) / (touch - leave), 0.3, 1.2) else 1
+	local beat = math.max(cadence, 0.1)
+	local touch, leave = clip(AT.Along, 0, sprint, back, 0) / 1000 * L, clip(AT.Along, Strides.Down, sprint, back, 0) / 1000 * L
+	local fit = clamp(speed * Strides.Down / beat / (touch - leave), 0.3, 1.2)
+	local heelOn, toeOff = clip(AT.Along, 0, 0, 0, 1) / 1000 * L, clip(AT.Along, Strides.WalkDown, 0, 0, 1) / 1000 * L
+	local walkFit = clamp(speed * Strides.WalkDown / beat / (heelOn - toeOff), 0.2, 1.15)
 	local vigour = 1 + 0.12 * math.noise(now * 0.7, rig.seed) -- no two strides swing quite the same
 
 	-- ---- pelvis
@@ -528,9 +538,9 @@ local function animate(rig: Rig, dt: number, now: number)
 	y += moving * mix(0.022, -0.05, run) * (1 - gallop) * L * bob + stride(AT.HipY, phase, sprint, back) / 1000 * L * gallop
 	local forward = clamp(-acc.Z, -75, 75)
 	local kick = forward * (if forward > 0 then 0.17 else 0.24) + 4 * guard - dip / L * 40 -- reaction to forces
-	local leanF = mix(2.5 * run + 9 * sprint, mix(11 + 23 * sprint, 9, brace), gallop) + kick
+	local leanF = mix(2.5 * run + 9 * sprint, mix(mix(11 + 23 * sprint, 9, brace), 3, walking), gallop) + kick
 	local leanS = clamp(rig.yawRate * speed * 0.16, -15, 15) - clamp(acc.X, -60, 60) * 0.09
-		- dir.X * 6 * brace * gallop -- into a sidestep
+		- dir.X * 6 * brace * gallop * (1 - 0.6 * walking) -- into a sidestep
 	leanF *= 1 - air * 0.6
 	leanS *= 1 - air
 	-- The chest hangs on a soft spring behind the hips, so starts, stops and turns ripple up the body
@@ -552,7 +562,7 @@ local function animate(rig: Rig, dt: number, now: number)
 
 	local breath = sin(now * 1.75)
 	local sway = sin(now * 0.62) * (1 - moving) * (1 - guard * 0.5)
-	-- running, the hips stay square and level: swaying or rolling them reads as a skip from behind
+	-- the hips tilt a few degrees with each step and no more: big hip rolls read as a skip from behind
 	local pelvisSwing = mix(swing * (4 + 5 * run), stride(AT.HipYaw, phase, sprint, back) / 10, gallop) * moving
 	local stepRoll = sin(TAU * phase) * 2.2 * (1 - gallop) * moving
 	local shift = stride(AT.HipX, phase, sprint, back) / 1000 * L * gallop -- the trunk rocks over the standing foot
@@ -562,7 +572,7 @@ local function animate(rig: Rig, dt: number, now: number)
 		+ Vector3.new(sway * 0.05 * L, y + dip + rig.drop * (1 - air) + breath * 0.008, 0)
 	pelvis += Vector3.new(shift, 0, 0)
 	pelvis *= CFrame.Angles(0, rad(hipYaw + pelvisSwing), 0)
-		* deg(-leanF * 0.45 - stride(AT.HipPitch, phase, sprint, back) / 10 * gallop, 0, leanS * 0.6 + sway * 1.6 + stepRoll)
+		* deg(-leanF * 0.45 - stride(AT.HipPitch, phase, sprint, back) / 10 * gallop, 0, leanS * 0.6 + sway * 1.6 + stepRoll - stride(AT.HipRoll, phase, sprint, back) / 10 * gallop)
 
 	-- ---- standing still: the swaying idle, still pushed around by stops and landings
 	local still = (1 - moving) * (1 - air) * (1 - 0.8 * guard)
@@ -610,12 +620,15 @@ local function animate(rig: Rig, dt: number, now: number)
 		-- walking backwards or sideways the foot stays flatter
 		pitch *= clamp(-dir.Z, 0.15, 1)
 		if gallop > 0 then
-			local keyed = if p < Strides.Down
+			local ran = if p < Strides.Down
 				then mix(touch, leave, p / Strides.Down)
-				else stride(AT.Along, p, sprint, back) / 1000 * L
-			along = mix(along, keyed * fit, gallop)
+				else clip(AT.Along, p, sprint, back, 0) / 1000 * L
+			local walked = if p < Strides.WalkDown
+				then mix(heelOn, toeOff, p / Strides.WalkDown)
+				else clip(AT.Along, p, 0, 0, 1) / 1000 * L
+			along = mix(along, mix(ran * fit, walked * walkFit, walking), gallop)
 			raise = mix(raise, math.max(stride(AT.Raise, p, sprint, back), 0) / 1000 * L, gallop)
-			pitch = mix(pitch, stride(AT.FootPitch, p, sprint, back) / 10 * (1 - 0.5 * math.abs(dir.X) * brace), gallop)
+			pitch = mix(pitch, stride(AT.FootPitch, p, sprint, back) / 10 * (1 - 0.5 * math.abs(dir.X) * brace) * mix(1, -0.4, back * walking), gallop)
 		end
 		local gait = math.max(moving, turning)
 		raise *= if moving > 0.01 then gait else turning * 0.8
@@ -624,7 +637,10 @@ local function animate(rig: Rig, dt: number, now: number)
 		local rest = leg.rest
 		local stance = (1 - moving) * (1 - 0.35 * turning)
 		-- idle: feet a little apart, one slightly ahead; ready stance: wider and staggered
-		local x = rest.X * mix(1.12, mix(mix(0.9, 1.15, brace), mix(1.12, 1.2, brace), run), moving) + leg.side * 0.1 * guard * stance * L
+		local x = rest.X * mix(1.12, mix(mix(0.9, 1.15, brace), mix(1, 1.2, brace), run), moving) + leg.side * 0.1 * guard * stance * L
+		-- Each foot lands under the body and swings out around the standing leg. Kept straight ahead of its
+		-- hip, it moves only toward or away from someone in front, and the legs read as pistons.
+		x += leg.side * stride(AT.FootOut, p, sprint, back) / 1000 * L * gallop * (1 - brace) * moving
 		local z = rest.Z - leg.side * stance * L * mix(0.04, -0.2, guard)
 		-- the feet stay either side of the hips, so they never cross when the hips turn into a sidestep
 		local base = CFrame.Angles(0, rad(hipYaw * brace), 0) * Vector3.new(x, 0, z)
@@ -717,7 +733,7 @@ local function animate(rig: Rig, dt: number, now: number)
 		local e = elbow + a * (8 + 10 * run) * moving
 		local wrist = 0
 		if gallop > 0 then
-			local q = if s == 1 then phase else phase + 0.5
+			local q = if s == 1 then phase else phase + 0.485 -- the left hand a moment behind
 			local loose = 1 + 0.16 * math.noise(now * 0.9, rig.seed, s * 7) -- nor are the two arms ever twins
 			px = mix(px, stride(AT.Swing, q, sprint, brace) / 10 * vigour * loose + rig.bendVel * 0.05, gallop)
 			pz = mix(pz, stride(AT.Out, q, sprint, brace) / 10, gallop)

@@ -288,7 +288,9 @@ local function step(dt: number)
 		local lockYaw = CameraController.getShiftLockYaw()
 		local target = 0
 		if moving then
-			target = (if sprinting then M.SprintSpeed else M.WalkSpeed * math.clamp(input.Magnitude, 0.3, 1)) * mult
+			-- a walk in the city, a jog with the kagune out
+			local pace = if hum.Parent and hum.Parent:GetAttribute("MarrowOut") == true then M.WalkSpeed else M.StrollSpeed
+			target = (if sprinting then M.SprintSpeed else pace * math.clamp(input.Magnitude, 0.3, 1)) * mult
 			if now < recoverUntil then
 				target *= recoverMult
 			end

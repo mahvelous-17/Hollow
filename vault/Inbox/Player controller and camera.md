@@ -5,6 +5,19 @@ The runtime foundation every other system builds on. Full API: `docs/FOUNDATION.
 ![[81_sprint_ingame.jpg]]
 *Sprinting down the main street, camera centred behind the character.*
 
+## Walk, jog and sprint
+Aaron asked on 30 December 2026 for normal movement to be a walk, not a jog, and for both to look less robotic from the front.
+
+| Pace | Speed | When |
+| --- | --- | --- |
+| Walk | 7 studs/s | Always, while the kagune is away |
+| Jog | 13 studs/s | While the kagune is out, so fights keep their speed |
+| Sprint | 21 studs/s | Holding Left Shift |
+
+The walk is its own Blender animation: the heel lands first and one foot is always down. In all three the feet now land under the body and swing out around the standing leg, the hips tilt, the trunk leans over the standing leg and the front elbow opens outward. The reasons and measurements are in [[Walking and running from the front]].
+
+![[103_walk_and_sprint_front.jpg]]
+
 ## The run
 The base is the first Elden Ring version (23 December 2026) with a new run. The idle is the swaying one Aaron picked, which shifts weight from foot to foot (`CharacterController/Idle.luau`); leave it untouched. Motion capture, a Roblox-made run ("Beast"), human proportions and the stock Roblox run were all turned down.
 
@@ -12,10 +25,10 @@ Aaron asked for the feel of Project Slayers. We stepped through [gameplay footag
 
 **Second version, 30 December 2026.** Aaron said the first one reminded him of the Roblox robot animation pack. The causes were elbows folded to about 90°, a deliberate pause at both ends of every arm swing, a head held perfectly still, almost no bounce and two arms that mirrored each other exactly. Don't bring those back. What the jog and sprint do now:
 
-- **Long, loose arms.** Elbows bend 10 to 44°. At sprint the back arm goes up to shoulder height and the front one reaches forward.
+- **Long, loose arms.** Elbows bend 12 to 56°, most when the arm is in front. At sprint the back arm goes up to shoulder height and the front one reaches forward.
 - **Never pausing.** Each arm is one continuous swing, with the elbow and hand trailing a little behind the shoulder (`pendulum` in `blender/run_anim.py`).
 - **Lean of 34° at sprint, 11° at a jog,** eyes up.
-- **Shoulders twist** 23° each way at sprint and 15° at a jog, while the hips stay square.
+- **Shoulders twist** 23° each way at sprint and 15° at a jog.
 - **More bounce,** and the head follows the chest a moment late.
 - **No two strides alike:** each arm's swing varies slightly on its own.
 
@@ -23,7 +36,7 @@ Aaron asked for the feel of Project Slayers. We stepped through [gameplay footag
 
 The jump and roll were smoothed to match. In a jump the arms open gradually from take-off to landing instead of snapping out at the top, and they stay lower. The roll used to stand up and then duck again, because the back stayed curled after the hips had finished turning; it now uncurls as the turn ends.
 
-Keep from before: hips square and level, feet shoulder-wide, arms never crossing the chest. Aaron said the run looked girly when they did the opposite. Sprint is 21 studs/s, because at 24 the legs blur.
+Keep hip tilt small, the feet off the midline and the arms from crossing the chest. Aaron said the run looked girly when it did the opposite. Sprint is 21 studs/s, because at 24 the legs blur.
 
 **Always check the front too.** The first pass was only looked at from the side and behind, and from the front it looked odd: both arms stuck out sideways, the body rocked left and right because the lean turned with the shoulders, and the legs were straight posts. Now the arms stay close, the lean always points straight ahead, the knees lift higher and turn out 7°.
 
@@ -33,14 +46,14 @@ Keep from before: hips square and level, feet shoulder-wide, arms never crossing
 
 ![[100_strafe_whole_body.jpg]]
 
-**The everyday walk is relaxed.** On 28 December 2026 Aaron asked for a more relaxed, human walk with less bent arms. The arms now hang long and swing loosely (elbows 13 to 33°, they were 54 to 104°), the body stands more upright, the shoulders twist less and the feet lift lower. The backpedal's hands dropped from a fists-up guard too. The speed is unchanged, 13 studs a second, which is really an easy jog.
+**The relaxed jog.** On 28 December 2026 Aaron asked for a more relaxed, human walk with less bent arms. The arms now hang long and swing loosely (elbows 13 to 33°, they were 54 to 104°), the body stands more upright, the shoulders twist less and the feet lift lower. The backpedal's hands dropped from a fists-up guard too. This is now the pace with the kagune out.
 
 ![[101_relaxed_walk.jpg]]
 
-Aaron wants animations made in Blender. The jog, sprint and backpedal now are: 11 foot poses and 10 arm poses a stride, 40 baked frames, on a rig of the classic avatar body (`blender/run_anim.py`, `blender/out/hollow_run.blend`).
+Aaron wants animations made in Blender. The walk, jog, sprint and backpedal now are: 11 foot poses and 10 arm poses a stride, 40 baked frames, on a rig of the classic avatar body (`blender/run_anim.py`, `blender/out/hollow_run.blend`).
 
 ## Shiftlock
-Aaron had the automatic target lock-on removed on 23 December 2026 and asked for a normal shiftlock with our own icon. The character faces wherever the camera looks and the view sits over the right shoulder. Sprint only works forward; sideways and backward stay at a jog. It survives a respawn. It is on Left Ctrl because Shift is sprint and roll. The mouse is locked only while shiftlock is on: Aaron didn't like it being locked all the time.
+Aaron had the automatic target lock-on removed on 23 December 2026 and asked for a normal shiftlock with our own icon. The character faces wherever the camera looks and the view sits over the right shoulder. Sprint only works forward; sideways and backward stay at a walk, or a jog with the kagune out. It survives a respawn. It is on Left Ctrl because Shift is sprint and roll. The mouse is locked only while shiftlock is on: Aaron didn't like it being locked all the time.
 
 The icon is a wet, slit-pupilled eye with bone lids, ringed by four braided kagune tendrils that end in bone hooks, so it matches the Marrow Lash and the HUD. It is about 27 pixels wide, sculpted and rendered in Blender (`blender/shiftlock_icon.py`), uploaded as one picture sheet and moved by `ShiftlockIcon`. Aaron turned down two line drawings as too basic and wanted it realistic, and found a first render with plain bone talons better but not there yet. The iris leads the camera as you turn, wanders a little when you stand still, and snaps dead ahead on a hit. It blinks every few seconds, and hides while a menu is open or Left Alt frees the cursor.
 
@@ -55,7 +68,7 @@ To change the art, edit and run the script, upload `assets/ui/shiftlock_atlas.pn
 ## Controls
 | Key | Action |
 | --- | --- |
-| WASD | Run |
+| WASD | Walk, or jog with the kagune out |
 | Left Shift (hold) | Sprint, uses stamina |
 | Left Shift (tap) or Q | Roll in the direction you move, backstep when standing still |
 | Left Ctrl | Shiftlock on or off |
@@ -73,5 +86,5 @@ To change the art, edit and run the script, upload `assets/ui/shiftlock_atlas.pn
 | Committed starts, stops and rolls | Our own observation, not sourced | Slower acceleration and braking, a lean that overshoots and settles |
 
 ## Design choices
-- Jog is 13 studs/s (about 4.5 m/s) so the city reads at street pace; sprint is 21. Running dry stops the sprint until you recover and press again.
+- Walk is 7 studs/s, jog 13 (about 4.5 m/s) and sprint 21. Running dry stops the sprint until you recover and press again.
 - The server owns stamina, cooldowns and i-frames so PvP can't be cheated by editing the client.
