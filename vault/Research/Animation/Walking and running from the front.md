@@ -32,4 +32,4 @@ Other sources agree:
 - Judge every animation from the front first.
 
 ## Walk and jog are different animations
-A walk always has a foot on the ground; a run has a moment in the air. Real walkers cover about 1.4 leg lengths a stride, so at the old 13 studs a second our legs would have needed more than 5 strides a second. That is why normal movement is now 8.75 studs a second (`StrollSpeed` in `Config`). It is still quick for a walk, about 1.7 strides a second.
+A walk always has a foot on the ground; a run has a moment in the air. Real walkers cover about 1.4 leg lengths a stride, so at the old 13 studs a second our legs would have needed more than 5 strides a second. That is why normal movement is now 8.75 studs a second (`StrollSpeed` in `Config`). At that speed it takes long strides, 1.3 a second, with a very short, low moment in the air between steps.

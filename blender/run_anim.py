@@ -11,7 +11,7 @@ In Blender: 1 unit = 1 stud, +Y is forward, +X the character's right. Frame 0 is
 touching down, frame 40 the same moment one stride later. The left side is the right side half a stride
 later, so key the right side and the middle; hand edits to the left side are not baked.
 The feet are controls ("Foot.R"); thigh and shin follow them by IK. A foot stays down for frames 0 to
-6.4 (20 in the walk) and must slide back evenly over them, because the game moves the ground under it at that pace.
+6.4 (16 in the walk) and must slide back evenly over them, because the game moves the ground under it at that pace.
 """
 import math
 import os
@@ -25,7 +25,7 @@ BLEND = os.path.join(HERE, "out", "hollow_run.blend")
 LUAU = os.path.join(HERE, "..", "src", "client", "Controllers", "CharacterController", "Strides.luau")
 FRAMES = 40
 DOWN = 0.16  # share of the stride a foot is on the ground, running
-WALK_DOWN = 0.50  # and walking
+WALK_DOWN = 0.40  # and walking
 LEG = 1.748  # hip to ankle
 
 # ------------------------------------------------------------------ keys
@@ -45,20 +45,21 @@ def pendulum(back, front, straight, bent, out, turn, drag=0.10):
     return rows
 
 
-# The everyday pace: a walk. One foot is always down, heel first, and the body rides highest over the
+# The everyday pace: a slow, long-striding walk, heel first. Both feet leave the ground for a blink between
+# steps, too low to see: it lets the legs swing calmly at the speed the game needs. The body rides highest over the
 # standing leg and lowest between steps. Tilts and sways are those of 70 recorded walks, a little larger.
 WALK = {
     # right foot: forward, height, pitch (minus = heel up), side (plus = away from the middle, 0 = under the hip)
     "foot": [
-        (0.00, 0.430, 0.03, 15, -0.07), (0.06, 0.296, 0.00, 1, -0.09), (0.15, 0.094, 0.00, 0, -0.10),
-        (0.25, -0.130, 0.00, 0, -0.10), (0.34, -0.332, 0.01, -3, -0.10), (0.42, -0.511, 0.06, -17, -0.09),
-        (0.50, -0.690, 0.19, -44, -0.07), (0.57, -0.690, 0.27, -56, -0.03), (0.65, -0.440, 0.27, -46, 0.02),
-        (0.74, -0.030, 0.20, -23, 0.05), (0.83, 0.320, 0.13, 0, 0.02), (0.92, 0.485, 0.08, 15, -0.04),
+        (0.00, 0.450, 0.03, 15, -0.07), (0.05, 0.304, 0.00, 1, -0.09), (0.12, 0.099, 0.00, 0, -0.10),
+        (0.20, -0.135, 0.00, 0, -0.10), (0.27, -0.340, 0.01, -4, -0.10), (0.335, -0.530, 0.07, -22, -0.09),
+        (0.40, -0.720, 0.18, -50, -0.07), (0.47, -0.730, 0.24, -57, -0.03), (0.56, -0.500, 0.23, -45, 0.02),
+        (0.67, -0.060, 0.17, -23, 0.05), (0.79, 0.320, 0.11, 0, 0.02), (0.90, 0.490, 0.07, 14, -0.04),
     ],
     # hips: height, side (plus = right), pitch, yaw, tilt (plus = right side down)
     "hips": [
-        (0.00, -0.115, 0.004, 2, 8, 3), (0.12, -0.080, 0.032, 2, 6, 0), (0.25, -0.050, 0.042, 1, 0, -3.5),
-        (0.38, -0.075, 0.026, 1, -6, -4),
+        (0.00, -0.115, 0.006, 2, 8, 3), (0.10, -0.085, 0.034, 2, 6, 0), (0.22, -0.055, 0.042, 1, 0, -3.5),
+        (0.36, -0.085, 0.024, 1, -6, -4),
     ],
     "chest": [
         (0.00, 1, -10, 2), (0.12, 2, -9, 4), (0.25, 0, -1, 4), (0.38, 0, 7, 1.5),

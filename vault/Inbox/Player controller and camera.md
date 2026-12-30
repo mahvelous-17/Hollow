@@ -14,9 +14,11 @@ Aaron asked on 30 December 2026 for normal movement to be a walk, not a jog, and
 | Jog | 13 studs/s | While the kagune is out, so fights keep their speed |
 | Sprint | 21 studs/s | Holding Left Shift |
 
-The walk is its own Blender animation: the heel lands first and one foot is always down. In all three the feet now land under the body and swing out around the standing leg, the hips tilt, the trunk leans over the standing leg and the front elbow opens outward. **The feet must match the ground.** The walk was first 7 studs/s, and Aaron saw the animation going faster than the body. Measured in game, the feet held the ground at 7 but skidded back at about 10.5 as they pushed off, because each foot turned about the ankle. The speed is now in between, and a walking foot turns about its heel or ball, so the sole stays put. After any change to walking speed, check that a planted foot moves back at the speed the body moves forward.
+The walk is its own Blender animation: the heel lands first and the feet stay low. In all three the feet now land under the body and swing out around the standing leg, the hips tilt, the trunk leans over the standing leg and the front elbow opens outward. **The feet must match the ground.** The walk was first 7 studs/s, and Aaron saw the animation going faster than the body. Measured in game, the feet held the ground at 7 but skidded back at about 10.5 as they pushed off, because each foot turned about the ankle. The speed is now in between, and a walking foot turns about its heel or ball, so the sole stays put. After any change to walking speed, check that a planted foot moves back at the speed the body moves forward.
 
-![[104_walk_matched.jpg]]
+**Calm steps.** Aaron still found the walk too quick at 1.7 strides a second, so it now takes 1.3 longer strides at the same speed. To reach that far, both feet leave the ground for a moment between steps, too low to notice. Slowing the steps further needs a lower walking speed.
+
+![[105_slow_walk.jpg]]
 
 The reasons and measurements are in [[Walking and running from the front]].
 

@@ -504,7 +504,7 @@ local function animate(rig: Rig, dt: number, now: number)
 	-- backpedal. From the hips up we square up to the target as soon as we stop going forward.
 	local back = smooth((dir.Z - 0.05) / 0.35)
 	local brace = smooth((dir.Z + 0.75) / 0.6)
-	local cadence = mix((0.9 + 0.041 * speed) * mix(1, 1.2, back), 0.85 + 0.0975 * speed, walking) * math.max(moving, turning * 0.9) -- strides per second
+	local cadence = mix((0.9 + 0.041 * speed) * mix(1, 1.2, back), 0.6 + 0.08 * speed, walking) * math.max(moving, turning * 0.9) -- strides per second
 	local last = rig.phase
 	rig.phase = (rig.phase + cadence * dt) % 1
 	local phase = rig.phase
