@@ -290,6 +290,219 @@ local function smoke(s, at, width, gone)
 	end
 end
 
+-- ------------------------------------------------------------------ painted pieces
+local MOST = 110 -- live things at once, everybody's together
+local KEEP = 1.7 -- seconds a cut stays open on its target; longer than any gap inside a chain
+local PETAL_STAGE = { 0.06, 0.11, 0.17, 0.24 }
+
+local function crowded(pos)
+	return #live >= MOST or (pos - workspace.CurrentCamera.CFrame.Position).Magnitude > 170
+end
+--- Two directions on a plane: along the cut, and the side it bulges to.
+local function across(normal, angle)
+	local x = unit(normal:Cross(UP), V(1, 0, 0))
+	local y = x:Cross(normal)
+	local line = x * math.cos(angle) + y * math.sin(angle)
+	return line, normal:Cross(line)
+end
+--- One painted crescent that stands on its own. where(): its middle, asked every frame, so it stays with a target.
+--- o: line, bow, long (half its length), width, wait, slow (how long it lasts), mark (stays open on `on` until set off),
+--- through (flatter, and laid so that it runs through the middle instead of round it: 0 = straight, 1 = as bent as the rest).
+local function petal(model, where, o)
+	local p = where()
+	if not p or crowded(p) then
+		return
+	end
+	local s = begin({ kind = "Petal", src = { model = model }, where = where, o = o, on = o.on, stage = 1 })
+	s.ink, s.heat = beam(s, "Cut_1", 1.6, 0, 1), beam(s, TEX.Heat, 1.9, 1, GLOW * 1.3)
+	for _, k in { s.ink, s.heat } do
+		k.o.Segments = 14
+		clear(k, 1)
+	end
+end
+local function updatePetal(s)
+	local o, t = s.o, s.t - (s.o.wait or 0)
+	local mid = s.where()
+	if not mid then
+		return true
+	end
+	local thin, held = 1, false
+	if o.mark then
+		held = s.t < (s.fire or KEEP)
+		t = s.t - (s.fire or KEEP)
+		thin = if s.fire and not held then 1 else 0.42
+	end
+	if t < 0 and not held then
+		return false
+	end
+	local long, width, stage, glow
+	if held then
+		-- an open wound: it gapes as it is made, then breathes. It whitens just before it is set off
+		local fresh = 1 - sat(s.t / 0.12)
+		long = o.long * (0.5 + 0.5 * sat(s.t / 0.05))
+		width = o.width * (thin + 1.1 * fresh * fresh + 0.03 * math.sin(s.t * 14))
+		stage = if s.t < 0.1 then 1 else 2
+		glow = if s.fire then 0 else 0.12 + 0.3 * (0.5 + 0.5 * math.sin(s.t * 21)) * sat(s.t / 0.2)
+	else
+		local slow = o.slow or 1
+		local open = 1 - (1 - sat(t / (0.2 * slow))) ^ 3
+		long = o.long * (0.45 + 0.55 * sat(t / 0.045) + 0.22 * open)
+		width = o.width * thin * (0.55 + 0.45 * sat(t / 0.035))
+		mid += o.bow * (o.long * 0.16 * open)
+		stage = 1
+		while stage <= 4 and t > PETAL_STAGE[stage] * slow do
+			stage += 1
+		end
+		if stage > 4 then
+			return true
+		end
+		glow = sat(t / (0.13 * slow)) ^ 1.5
+	end
+	if stage ~= s.stage then
+		s.stage = stage
+		s.ink.o.Texture = art(TEX.Cut[stage])
+	end
+	local line, bow = o.line, o.bow
+	if o.through then
+		mid -= bow * (long * 0.72 * o.through)
+	end
+	local bend = o.through or 1
+	local x0, x1 = unit(bow * bend - line * 0.55, -line), unit(-bow * bend - line * 0.55, -line)
+	local y0, y1 = unit(bow - x0 * bow:Dot(x0), bow), unit(bow - x1 * bow:Dot(x1), bow)
+	local p, q = mid + line * long - y0 * width * RIM, mid - line * long - y1 * width * RIM
+	for _, k in { s.ink, s.heat } do
+		k.a.WorldCFrame = CFrame.fromMatrix(p, x0, y0, x0:Cross(y0))
+		k.b.WorldCFrame = CFrame.fromMatrix(q, x1, y1, x1:Cross(y1))
+		k.o.CurveSize0, k.o.CurveSize1 = long * 0.95, long * 0.95
+		k.o.Width0, k.o.Width1 = width, width
+	end
+	clear(s.ink, 0)
+	clear(s.heat, glow)
+	return false
+end
+
+--- A torn tongue of red thrown out from `pos`.
+local function tongue(model, pos, dir, long, width, wait)
+	if crowded(pos) then
+		return
+	end
+	local s = begin({ kind = "Tongue", src = { model = model }, pos = pos, dir = dir.Unit, long = long, width = width, wait = wait or 0, life = rng:NextNumber(0.17, 0.28) })
+	s.k = beam(s, TEX.Burst, 1.8, 0.25, 1.4)
+	s.k.o.FaceCamera, s.k.o.Enabled = true, false
+end
+local function updateTongue(s)
+	local x = (s.t - s.wait) / s.life
+	if x <= 0 then
+		return false
+	elseif x >= 1 then
+		return true
+	end
+	local head, tail = 1 - (1 - x) ^ 2.6, 0.75 * x ^ 1.6
+	local sag = UP * (s.long * 0.1 * x * x)
+	bolt(s.k, s.pos + s.dir * (s.long * tail), s.pos + s.dir * (s.long * head) - sag, s.width * 2 * math.min(x * 9, 1) * (1 - x) ^ 0.7) -- the painted shape fills under half of the width
+	return false
+end
+--- Tongues thrown round `dir`: a few long ones that lead, short ones that fill. spread 1 = about 45 degrees.
+local function spray(model, pos, dir, n, long, spread, width, wait)
+	for i = 1, n do
+		local lead = i <= n * 0.35
+		local s = spread * (if lead then 0.4 else 1)
+		local way = unit(dir, UP) + V(rng:NextNumber(-s, s), rng:NextNumber(-s, s), rng:NextNumber(-s, s))
+		tongue(model, pos + way * 0.5, way, long * (if lead then rng:NextNumber(0.85, 1.15) else rng:NextNumber(0.4, 0.75)), width * (if lead then 1 else rng:NextNumber(0.5, 0.85)), (wait or 0) + rng:NextNumber(0, 0.03))
+	end
+end
+--- Tongues all the way round `axis`, leaning along it.
+local function ring(model, pos, axis, n, long, width, wait)
+	local turn = rng:NextNumber(0, 1)
+	for i = 1, n do
+		local side = across(axis, (i + turn) / n * 2 * math.pi)
+		tongue(model, pos + side * 0.6, side + axis * 0.4, long * (if i % 2 == 0 then rng:NextNumber(0.5, 0.7) else rng:NextNumber(0.9, 1.1)), width, wait)
+	end
+end
+
+local embers = {}
+--- Sparks off the edge: thrown along `dir`, slowed by the air, then lifted by their own heat.
+local function ember(p, dir, n)
+	local now, spot = os.clock(), nil
+	for _, x in embers do
+		if x.free < now then
+			spot = x
+			break
+		end
+	end
+	if not spot then
+		if #embers >= 40 then
+			return
+		end
+		local at = Instance.new("Attachment")
+		at.Name = "ExecutionerEmber"
+		at.Parent = workspace.Terrain
+		local e = Instance.new("ParticleEmitter")
+		e.Enabled, e.Texture = false, "rbxasset://textures/particles/sparkles_main.dds"
+		e.Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 214, 196)), ColorSequenceKeypoint.new(0.25, Color3.fromRGB(255, 58, 44)), ColorSequenceKeypoint.new(1, Color3.fromRGB(120, 4, 18)) })
+		e.LightEmission, e.LightInfluence, e.Brightness = 1, 0, 2.4
+		e.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.34, 0.14), NumberSequenceKeypoint.new(0.5, 0.2, 0.08), NumberSequenceKeypoint.new(1, 0) })
+		e.Squash = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1.8), NumberSequenceKeypoint.new(0.4, 0.4), NumberSequenceKeypoint.new(1, 0) })
+		e.Orientation = Enum.ParticleOrientation.VelocityParallel
+		e.EmissionDirection = Enum.NormalId.Top
+		e.Lifetime, e.Speed, e.Drag = NumberRange.new(0.25, 0.85), NumberRange.new(8, 34), 5
+		e.SpreadAngle, e.Acceleration = Vector2.new(38, 38), V(0, 9, 0)
+		e.Parent = at
+		spot = { at = at, e = e, free = 0 }
+		table.insert(embers, spot)
+	end
+	spot.free = now + 0.9
+	local y = unit(dir, UP)
+	local x = unit(y:Cross(if math.abs(y.Y) > 0.9 then V(1, 0, 0) else UP), V(1, 0, 0))
+	spot.at.WorldCFrame = CFrame.fromMatrix(p, x, y, x:Cross(y))
+	spot.e:Emit(n)
+end
+
+--- Something that happens a moment later, on the same clock.
+local function later(model, wait, play)
+	begin({ kind = "Later", src = { model = model }, wait = wait, play = play })
+end
+
+--- The finisher. Every cut left open on the target tears wide, slashes close in on it from all sides, one great
+--- cut falls through the middle, and it bursts.
+local function sentence(model, on, aim)
+	local function where()
+		return if on.Parent then on.Position - aim * 0.8 + V(0, 0.4, 0) else nil
+	end
+	local n = 0
+	for _, s in live do
+		if s.kind == "Petal" and s.o.mark and s.on == on and s.src.model == model and not s.fire then
+			s.fire = s.t + 0.07 + 0.03 * n
+			n += 1
+		end
+	end
+	local first = 0.09 + 0.03 * n
+	for i = 1, 8 do
+		local normal = unit(-aim + V(rng:NextNumber(-0.55, 0.55), rng:NextNumber(-0.35, 0.55), rng:NextNumber(-0.55, 0.55)), -aim)
+		local line, bow = across(normal, i * 2.4 + rng:NextNumber(-0.25, 0.25)) -- the golden angle: no two lie alike
+		petal(model, where, { line = line, bow = bow, long = rng:NextNumber(4.6, 7.4), width = rng:NextNumber(3.6, 5.6), wait = first + 0.022 * i, through = if i % 2 == 1 then 0.35 else nil })
+	end
+	local last = first + 0.022 * 8 + 0.05
+	local _, side = across(-aim, math.pi / 2)
+	petal(model, where, { line = UP, bow = side, long = 12, width = 11, wait = last, slow = 1.35 })
+	petal(model, where, { line = -UP, bow = -side, long = 10, width = 7, wait = last + 0.03, slow = 1.2 })
+	later(model, last, function()
+		local p = where()
+		if not p then
+			return
+		end
+		ring(model, p, -aim, 13, 11, 2.7)
+		spray(model, p, aim + UP * 0.5, 7, 13, 0.5, 3)
+		for i = 1, 7 do
+			local a = i / 7 * 2 * math.pi
+			local way = aim:Cross(UP).Unit * math.cos(a) + UP * math.sin(a)
+			wisp(p + way * 1.5, way, aim, 3)
+			ember(p + way, way - aim * 0.3, 9)
+		end
+		Ruin.flare(p - aim * 2 + UP, 5.5, 34, 0.45)
+	end)
+end
+
 -- ------------------------------------------------------------------ ruin
 local plan
 --- Where the point is meant to pass between two moments, for a tear that follows the sweep.
@@ -311,33 +524,42 @@ local RUIN = {
 		local hit = s.move.hitAt
 		local line = swept(s, root, hit - 0.045, hit + 0.07, 8, 0.86)
 		local go = unit(line[#line] - line[1], root.LookVector)
-		Ruin.fan(tip, go + root.LookVector * 0.35, 12, 9, 0.35, 0.32)
+		spray(s.src.model, tip, go + root.LookVector * 0.35, 5, 7, 0.35, 2)
+		for i = 2, #line do
+			ember(line[i] + UP * 0.6, line[i] - line[i - 1] + UP, 4)
+		end
 		Ruin.flare(root.Position + root.LookVector * 6 + UP * 1.5, 2.6, 20, 0.22)
 	end,
 	Impale = function(s, root, tip)
-		Ruin.crown(CFrame.lookAlong(tip - s.go * 1.5, s.go), 10, 5.5)
-		Ruin.fan(tip, s.go, 9, 11, 0.22, 0.38)
+		ring(s.src.model, tip - s.go * 1.5, s.go, 9, 6, 1.9)
+		spray(s.src.model, tip, s.go, 5, 10, 0.2, 2.2)
+		ember(tip, s.go, 16)
 		Ruin.flare(tip + UP * 0.5, 3, 20, 0.24)
 	end,
 	Puncture = function(s, root, tip)
 		Ruin.gash(ahead(root, 4, 26), { wide = 1.35, time = 0.09, hold = 0.85, slab = 1.6 }, 5)
 		for k = 0, 2 do -- the line bursts open three times along its length
-			Ruin.crown(CFrame.lookAlong(tip - s.go * (11 - 5 * k), s.go), 9 + k * 2, 4.5 + 1.5 * k, 0.022 * k)
+			ring(s.src.model, tip - s.go * (11 - 5 * k), s.go, 7 + k * 2, 5 + 1.5 * k, 1.8, 0.022 * k)
 		end
-		Ruin.fan(tip, s.go, 10, 15, 0.2, 0.44)
+		spray(s.src.model, tip, s.go, 6, 14, 0.2, 2.6)
+		ember(tip, s.go, 24)
 		Ruin.scatter(tip - UP, s.go + UP * 0.5, 9, 8, 46, 0.8)
 		Ruin.flare(tip - s.go * 3 + UP, 4, 28, 0.34)
 	end,
 	cleave = function(s, root)
 		local foot = root.Position + root.LookVector * 8.5
-		Ruin.fan(foot - UP * 2, UP + root.LookVector * 0.5, 18, 13, 0.6, 0.46)
+		spray(s.src.model, foot - UP * 2, UP + root.LookVector * 0.5, 9, 12, 0.6, 2.8)
+		for i = -2, 2 do
+			ember(foot + root.RightVector * i - UP * 2, UP + root.RightVector * (i * 0.3), 9)
+		end
 		Ruin.flare(foot + UP, 5, 34, 0.5)
 		for k = 0, 4 do
 			wisp(foot + root.LookVector * (k * 3 - 2) - UP * 2, unit(UP + root.LookVector * 0.4, UP), root.RightVector, 2)
 		end
 	end,
 	Hookrise = function(s, root, tip)
-		Ruin.fan(tip, UP + root.LookVector * 0.25, 13, 12, 0.35, 0.38)
+		spray(s.src.model, tip, UP + root.LookVector * 0.25, 7, 11, 0.35, 2.4)
+		ember(tip - UP * 3, UP, 18)
 		Ruin.flare(tip, 3, 22, 0.28)
 	end,
 }
@@ -653,19 +875,21 @@ function Pressure.contact(src, victim, pos, aim, move)
 	-- the flash stays dark on a thrust: with the wound it would cross into a star
 	s.flash, s.burst = beam(s, TEX.Flash, 2.4, 1, 2), beam(s, TEX.Burst, 2.2, 0.3, 1.3)
 	s.flash.o.FaceCamera, s.burst.o.FaceCamera = true, true
-	-- it goes out through the back: needles of light and hot iron, thrown the way the blow went
+	-- it goes out through the back: torn red and embers, thrown the way the blow went
 	local out = if style.thrust then aim + UP * 0.12 elseif style.cleave then aim + UP * 0.5 elseif style.rise then UP + aim * 0.3 else cut + aim * 0.35 + UP * 0.12
-	Ruin.fan(s.pos, out, math.floor(11 * style.power), 9 * style.power, if style.thrust then 0.35 else 0.55, 0.36 * style.power)
-	Ruin.fan(s.pos, -out, 5, 4.5 * style.power, 0.9, 0.3)
+	spray(src.model, s.pos, out, math.floor(7 * style.power), 8.5 * style.power, if style.thrust then 0.3 else 0.5, 2.3 * style.power)
+	spray(src.model, s.pos, -out, 3, 4.5 * style.power, 0.8, 1.6)
+	ember(s.pos, out, 14)
+	ember(s.pos, UP - aim * 0.5, 8)
 	-- each blow of a chain leaves its cut open on the target; the finisher sets them all off
-	local side = aim:Cross(UP).Unit
-	local lean = style.lean and math.rad(style.lean + rng:NextNumber(-7, 7))
 	if style.cleave then
-		local n = Ruin.sentence(src.model, body, 0.1)
-		Ruin.mark(src.model, body, UP + side * 0.12, -aim, 15, 0.5, 0.1 + 0.035 * n)
-		Ruin.flare(s.pos + UP, 5, 32, 0.45)
-	elseif lean then
-		Ruin.mark(src.model, body, side * math.cos(lean) + UP * math.sin(lean), -aim, 13, 0.13)
+		sentence(src.model, body, aim)
+	elseif style.lean then
+		local line, bow = across(-aim, math.rad(style.lean + rng:NextNumber(-7, 7)))
+		local lift = rng:NextNumber(-0.3, 0.8)
+		petal(src.model, function()
+			return if body.Parent then body.Position - aim * 1.4 + UP * lift else nil
+		end, { line = line, bow = if move.id == "Reave" then -bow else bow, long = 6.4, width = 5, mark = true, on = body, through = 0.35 })
 	end
 	Ruin.flare(s.pos - aim * 1.5 + UP, 3 * style.power, 18 * style.power, 0.24)
 	s.sparks = {}
@@ -779,6 +1003,17 @@ function Pressure.step(dt)
 			s.t = if at then math.max(at, s.t) else s.t + dt
 			if not s.src.model.Parent or s.t > 4 then
 				return true
+			end
+			if s.kind == "Petal" then
+				return updatePetal(s)
+			elseif s.kind == "Tongue" then
+				return updateTongue(s)
+			elseif s.kind == "Later" then
+				if s.t >= s.wait then
+					s.play()
+					return true
+				end
+				return false
 			end
 			return if s.kind == "Cut" then updateCut(s) elseif s.kind == "Thrust" then updateThrust(s) else updateContact(s)
 		end)

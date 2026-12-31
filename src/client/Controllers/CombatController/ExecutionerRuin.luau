@@ -5,11 +5,9 @@
 	ExecutionerFX draws the cut in the air and calls these as the stinger lands.
 
 	Its light is iron out of the forge: white at the edge, red a moment later, black when it is spent.
-	  ray      a needle of that light, flung out and burnt up from behind
 	  gash     the road torn open: a molten tear, burnt lips, and slabs of the road itself heaved up along it
 	  scatter  hot iron and broken road. It bounces, lies there and goes dark
 	  flare    red light on the street and on whoever stands in it
-	  mark     a cut that stays open on whoever took it. The finisher sets off all of them at once (sentence)
 
 	The road is only for Puncture: rocks and burnt lines on every M1 were too much (Aaron, Dec 31).
 
@@ -21,8 +19,7 @@ local Workspace = game:GetService("Workspace")
 local Ruin = {}
 
 local FAR = 170 -- studs from the camera at which nothing is drawn
-local MAX_RAYS = 110 -- on screen at once, everybody's together
-local MAX_BITS = 70
+local MAX_BITS = 70 -- on screen at once, everybody's together
 local MAX_SLABS = 64
 local MAX_LAMPS = 4
 local GRAVITY = 88
@@ -45,9 +42,6 @@ local function rand(a: number, b: number): number
 end
 local function sat(x: number): number
 	return math.clamp(x, 0, 1)
-end
-local function out3(x: number): number
-	return 1 - (1 - sat(x)) ^ 3
 end
 --- Rises past 1 and settles back.
 local function spring(x: number): number
@@ -133,66 +127,6 @@ local function paved(p: BasePart, top: RaycastResult)
 		p.Color, p.MaterialVariant = on.Color:Lerp(Color3.new(), 0.12), on.MaterialVariant
 	else
 		p.Color, p.MaterialVariant = Color3.fromRGB(58, 56, 60), ""
-	end
-end
-
--- ------------------------------------------------------------------ rays
-type Ray = { p: BasePart, at: Vector3, dir: Vector3, long: number, wide: number, age: number, life: number }
-local rays: { Ray } = {}
-
-local function ray(at: Vector3, dir: Vector3, long: number, wide: number, life: number, wait: number?)
-	if #rays >= MAX_RAYS then
-		return
-	end
-	local p = take("Needle")
-	p.Transparency = 1
-	table.insert(rays, { p = p, at = at, dir = dir.Unit, long = long * 1.25, wide = wide * 0.62, age = -(wait or 0), life = life })
-end
-
-local function stepRays(dt: number)
-	for i = #rays, 1, -1 do
-		local r = rays[i]
-		r.age += dt
-		if r.age >= r.life then
-			give("Needle", r.p)
-			rays[i] = rays[#rays]
-			rays[#rays] = nil
-		elseif r.age > 0 then
-			local x = r.age / r.life
-			-- the point is out in the first instants; then the back burns up toward it
-			local front, back = r.long * out3(x * 2.2 + 0.25), r.long * x ^ 1.7
-			local w = r.wide * (1 - x) ^ 0.7
-			r.p.Transparency = 0
-			r.p.Color = cooling(0.07 + x * 0.65)
-			r.p.Size = Vector3.new(w, w, math.max(front - back, 0.05))
-			r.p.CFrame = CFrame.lookAlong(r.at + r.dir * ((front + back) / 2), r.dir, if math.abs(r.dir.Y) > 0.98 then Vector3.xAxis else Vector3.yAxis)
-		end
-	end
-end
-
---- Needles thrown out round `dir`. spread: 0 = all one way, 1 = about 45 degrees.
-function Ruin.fan(pos: Vector3, dir: Vector3, count: number, long: number, spread: number, wide: number?)
-	if not near(pos) or dir.Magnitude < 1e-3 then
-		return
-	end
-	local way = dir.Unit
-	for k = 1, count do
-		local lead = k <= math.ceil(count * 0.3) -- a few long ones carry the direction, the rest fill it
-		local go = way + anyWay() * spread * (if lead then 0.35 else 1)
-		ray(pos + go * 0.4, go, long * (if lead then rand(0.85, 1.15) else rand(0.35, 0.75)), (wide or 0.34) * (if lead then 1.25 else rand(0.5, 1)), rand(0.16, 0.3), rand(0, 0.02))
-	end
-end
-
---- Needles standing out all round a line, raked back like barbs. `cf`: -Z the way the blow went.
-function Ruin.crown(cf: CFrame, count: number, long: number, wait: number?)
-	if not near(cf.Position) then
-		return
-	end
-	local turn = rand(0, 1)
-	for k = 1, count do
-		local a = (k + turn) / count * 2 * math.pi
-		local side = cf:VectorToWorldSpace(Vector3.new(math.cos(a), math.sin(a), 0))
-		ray(cf.Position + side * 0.7, side + cf.LookVector * 0.55, long * (if k % 2 == 0 then rand(0.55, 0.7) else rand(0.9, 1.1)), 0.32, rand(0.2, 0.28), wait)
 	end
 end
 
@@ -412,97 +346,8 @@ local function drawGash(g: Gash): boolean
 	return close >= 1
 end
 
--- ------------------------------------------------------------------ cuts that stay on the target
-type Mark = {
-	core: BasePart, rim: BasePart, owner: Model, body: BasePart, off: Vector3, dir: Vector3, back: Vector3,
-	long: number, wide: number, age: number, keep: number,
-	fire: number?, -- age at which it goes off
-	fired: boolean,
-}
-local marks: { Mark } = {}
-local MAX_MARKS = 28
-local MARK_KEEP = 1.7 -- seconds; longer than any gap inside a chain
-local MARK_OUT = 0.24 -- it takes to go off
-
---- A cut left open on `body`. dir: along it. back: toward whoever made it, so the target does not hide it.
-function Ruin.mark(owner: Model, body: BasePart, dir: Vector3, back: Vector3, long: number, wide: number, fire: number?)
-	if not near(body.Position) or #marks >= MAX_MARKS then
-		return
-	end
-	local core, rim = take("Needle"), take("Needle")
-	core.Transparency, rim.Transparency = 1, 1
-	table.insert(marks, {
-		core = core, rim = rim, owner = owner, body = body, dir = dir.Unit, back = back.Unit,
-		off = back.Unit * 1.5 + Vector3.new(0, rand(-0.5, 0.7), 0), long = long, wide = wide, age = 0, keep = MARK_KEEP, fire = fire, fired = false,
-	})
-end
-
---- Every cut `owner` left on `body` goes off, one close behind the other, after `wait` seconds.
-function Ruin.sentence(owner: Model, body: BasePart, wait: number): number
-	local n = 0
-	for _, m in marks do
-		if m.owner == owner and m.body == body and not m.fire then
-			m.fire = m.age + wait + 0.035 * n
-			n += 1
-		end
-	end
-	return n
-end
-
---- Returns true when nothing is left of it.
-local function drawMark(m: Mark): boolean
-	if not m.body.Parent then
-		return true
-	end
-	local at = m.body.Position + m.off
-	local long, wide, color = m.long * spring(m.age / 0.08), m.wide, HOT
-	local fire = m.fire
-	if fire and m.age >= fire then
-		local x = (m.age - fire) / MARK_OUT
-		if not m.fired then
-			m.fired = true
-			for s = -1, 1, 2 do -- it tears out past both of its ends
-				for _ = 1, 3 do
-					ray(at + m.dir * s * m.long * 0.3, m.dir * s + anyWay() * 0.16, m.long * rand(0.6, 1.1), 0.5, rand(0.18, 0.3))
-				end
-			end
-			for _ = 1, 3 do
-				ray(at, anyWay() - m.back * 0.6, m.long * rand(0.4, 0.8), 0.36, rand(0.16, 0.26))
-			end
-		end
-		if x >= 1 then
-			return true
-		end
-		long *= 1 + 0.7 * out3(x * 2)
-		wide *= 3.4 * (1 - x) ^ 1.4
-		color = cooling(x * 0.5)
-	elseif fire then
-		-- held breath: it whitens just before it goes
-		color = HOT:Lerp(WHITE, sat(1 - (fire - m.age) / 0.1))
-		wide *= 1.25
-	else
-		local shut = sat((m.age - m.keep) / 0.3)
-		if shut >= 1 then
-			return true
-		end
-		color = WHITE:Lerp(HOT, 0.45 * sat(m.age / 0.12) * (1 + 0.6 * math.sin(m.age * 18)))
-		wide *= (1 + 1.8 * (1 - sat(m.age / 0.12))) * (1 - shut)
-		long *= 1 - 0.6 * shut
-	end
-	local cf = CFrame.lookAlong(at, m.dir, m.back)
-	m.core.Transparency, m.rim.Transparency = 0, 0.6
-	m.core.Color = color
-	m.core.Size = Vector3.new(wide, wide * 0.6, long)
-	m.core.CFrame = cf
-	-- a thin white line in a red one: a cut, not a stick
-	m.rim.Color = RED
-	m.rim.Size = Vector3.new(wide * 2.6 + 0.1, wide * 1.2, long * 1.06)
-	m.rim.CFrame = cf
-	return false
-end
-
 -- ------------------------------------------------------------------ running it
-Ruin.stats = { rays = 0, bits = 0, gashes = 0, slabs = 0 }
+Ruin.stats = { bits = 0, gashes = 0, slabs = 0 }
 
 function Ruin.step(dt: number)
 	local cam = Workspace.CurrentCamera
@@ -510,20 +355,8 @@ function Ruin.step(dt: number)
 		eye = cam.CFrame.Position
 	end
 	local now = math.min(dt, 1 / 20)
-	if #rays > 0 then
-		stepRays(now)
-	end
 	if #bits > 0 then
 		stepBits(now)
-	end
-	for i = #marks, 1, -1 do
-		local m = marks[i]
-		m.age += now
-		if drawMark(m) then
-			give("Needle", m.core)
-			give("Needle", m.rim)
-			table.remove(marks, i)
-		end
 	end
 	for i = #gashes, 1, -1 do
 		local g = gashes[i]
@@ -548,7 +381,7 @@ function Ruin.step(dt: number)
 		end
 	end
 	local s = Ruin.stats
-	s.rays, s.bits, s.gashes, s.slabs = #rays, #bits, #gashes, slabsNow
+	s.bits, s.gashes, s.slabs = #bits, #gashes, slabsNow
 end
 
 function Ruin.init(parent: Folder)
@@ -559,7 +392,7 @@ function Ruin.init(parent: Folder)
 	host.Transparency, host.Size, host.CFrame = 1, Vector3.one * 0.05, CFrame.identity
 	host.Parent = parent
 	-- made ahead of time: the first blow of a fight should not be the slow one
-	for kind, count in { Needle = 60, Lip = 24, Slab = 40, Chip = 30 } :: { [string]: number } do
+	for kind, count in { Needle = 16, Lip = 16, Slab = 40, Chip = 30 } :: { [string]: number } do
 		for _ = 1, count do
 			table.insert(spare[kind], make(kind :: Kind))
 		end

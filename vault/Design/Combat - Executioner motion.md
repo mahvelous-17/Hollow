@@ -42,22 +42,26 @@ Aaron did not like the rocks and the burnt line the first version left with each
 
 ### Open cuts
 
-Every M1 that lands leaves a thin white-hot cut hanging on the target. They stack through the combo at different angles. The finisher (Guillotine, or Headfall in the air) sets all of them off at once, 0.035 s apart, with one tall cut through the middle. If the combo is dropped, a cut closes by itself after 1.7 s.
+Every M1 that lands leaves an open wound on the target: a slim curved red slash with a hot edge. They stack through the combo at different angles. The finisher (Guillotine, or Headfall in the air) sets all of them off 0.03 s apart, then eight slashes tear round the target in a fifth of a second, then one great vertical slash opens over it.
+
+The first version drew these as straight neon needles. Aaron found it "a bit basic": plain lines beside a painted slash. Now **every piece uses the painted slash art** and tears apart the way the main slash does.
 
 | Piece | What it is |
 |---|---|
-| Mark | an open cut on the target. `lean` in `STYLE` is its angle |
-| Ray | a needle of hot light, flung out and burnt up from behind |
+| Petal | one painted crescent that stands on its own. It swaps Cut_1 to Cut_4 as it tears. A mark is a petal that stays open; `lean` in `STYLE` is its angle |
+| Tongue | a torn red splash thrown out of the hit. `spray` throws them one way, `ring` all round |
+| Ember | sparks |
 | Flare | red light on the street |
 | Gash, scatter | torn road, hot iron and rubble. Puncture only |
 
-- `CombatController/ExecutionerRuin.luau` draws the pieces. `RUIN` in `ExecutionerFX.luau` says what each move plays as it lands, hit or miss; `Pressure.contact` leaves the cuts. Damage, timing, hitboxes and cooldowns did not change.
-- No uploaded assets. Caps for everybody together: 110 rays, 28 cuts, 70 loose pieces, 64 slabs, 8 tears, 4 lamps. Nothing past 170 studs.
+- The painted pieces are in `ExecutionerFX.luau`; `CombatController/ExecutionerRuin.luau` has the light and Puncture's road. `RUIN` in `ExecutionerFX.luau` says what each move plays as it lands, hit or miss; `Pressure.contact` leaves the cuts. Damage, timing, hitboxes and cooldowns did not change.
+- No uploaded assets. Caps for everybody together: 110 painted pieces, 40 ember emitters, 70 loose pieces, 64 slabs, 8 tears, 4 lamps. Nothing past 170 studs.
 - `CombatController.crash` takes `noRocks`, set for Executioner: the target of its air finisher used to throw rocks when it hit the road. That edit is in Studio only, because the file holds other threads' unpublished work.
 - Backup in Studio: `ServerStorage.Combat_before_ExecutionerRuin`.
 
-Checked in a Studio play test: the ground combo by night and by day, the air combo by day (60 fps, worst frame 19 ms), and one click alone, whose cut closed by itself. Not checked: two real players, a phone.
+Checked in a Studio play test (Dec 31): the ground combo by night and by day, a combo started with a jump, and Puncture. Average 60 fps, worst single frame 34 ms, nothing left on screen afterwards. Not checked: two real players, a phone.
 
 ![[executioner_marks_day.jpg]]
+![[executioner_storm_day.jpg]]
 ![[executioner_marks_finisher_day.jpg]]
 ![[executioner_ruin_puncture_day.jpg]]
