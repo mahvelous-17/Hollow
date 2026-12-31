@@ -9,6 +9,9 @@
 	  gash     the road torn open: a molten tear, burnt lips, and slabs of the road itself heaved up along it
 	  scatter  hot iron and broken road. It bounces, lies there and goes dark
 	  flare    red light on the street and on whoever stands in it
+	  mark     a cut that stays open on whoever took it. The finisher sets off all of them at once (sentence)
+
+	The road is only for Puncture: rocks and burnt lines on every M1 were too much (Aaron, Dec 31).
 
 	Nothing here needs an uploaded mesh. Everything is pooled, capped, and run by `step` once a frame.
 ]]
@@ -298,7 +301,6 @@ export type Tearing = {
 	time: number, -- it takes to run from one end to the other
 	hold: number, -- before it closes
 	slab: number, -- size of the slabs; 0 for none
-	tall: number?, -- light that stands up out of it
 }
 
 --- The road torn open along `line` (any height; it is dropped onto the road). Returns false over nothing.
@@ -365,11 +367,6 @@ function Ruin.gash(line: { Vector3 }, def: Tearing, far: number?): boolean
 				end
 			end
 		end
-		if def.tall then
-			for _ = 1, 2 do
-				ray(cf * Vector3.new(0, 0, rand(-0.8, 0.8)), Vector3.new(rand(-0.16, 0.16), 1, rand(-0.16, 0.16)) + go.Unit * 0.22, def.tall * (0.35 + 0.65 * body) * rand(0.5, 1.1), 0.3 + def.wide * 0.12, rand(0.24, 0.4), start)
-			end
-		end
 	end
 	for _, t in g.tears do
 		t.core.Transparency, t.lip.Transparency = 1, 1
@@ -415,6 +412,95 @@ local function drawGash(g: Gash): boolean
 	return close >= 1
 end
 
+-- ------------------------------------------------------------------ cuts that stay on the target
+type Mark = {
+	core: BasePart, rim: BasePart, owner: Model, body: BasePart, off: Vector3, dir: Vector3, back: Vector3,
+	long: number, wide: number, age: number, keep: number,
+	fire: number?, -- age at which it goes off
+	fired: boolean,
+}
+local marks: { Mark } = {}
+local MAX_MARKS = 28
+local MARK_KEEP = 1.7 -- seconds; longer than any gap inside a chain
+local MARK_OUT = 0.24 -- it takes to go off
+
+--- A cut left open on `body`. dir: along it. back: toward whoever made it, so the target does not hide it.
+function Ruin.mark(owner: Model, body: BasePart, dir: Vector3, back: Vector3, long: number, wide: number, fire: number?)
+	if not near(body.Position) or #marks >= MAX_MARKS then
+		return
+	end
+	local core, rim = take("Needle"), take("Needle")
+	core.Transparency, rim.Transparency = 1, 1
+	table.insert(marks, {
+		core = core, rim = rim, owner = owner, body = body, dir = dir.Unit, back = back.Unit,
+		off = back.Unit * 1.5 + Vector3.new(0, rand(-0.5, 0.7), 0), long = long, wide = wide, age = 0, keep = MARK_KEEP, fire = fire, fired = false,
+	})
+end
+
+--- Every cut `owner` left on `body` goes off, one close behind the other, after `wait` seconds.
+function Ruin.sentence(owner: Model, body: BasePart, wait: number): number
+	local n = 0
+	for _, m in marks do
+		if m.owner == owner and m.body == body and not m.fire then
+			m.fire = m.age + wait + 0.035 * n
+			n += 1
+		end
+	end
+	return n
+end
+
+--- Returns true when nothing is left of it.
+local function drawMark(m: Mark): boolean
+	if not m.body.Parent then
+		return true
+	end
+	local at = m.body.Position + m.off
+	local long, wide, color = m.long * spring(m.age / 0.08), m.wide, HOT
+	local fire = m.fire
+	if fire and m.age >= fire then
+		local x = (m.age - fire) / MARK_OUT
+		if not m.fired then
+			m.fired = true
+			for s = -1, 1, 2 do -- it tears out past both of its ends
+				for _ = 1, 3 do
+					ray(at + m.dir * s * m.long * 0.3, m.dir * s + anyWay() * 0.16, m.long * rand(0.6, 1.1), 0.5, rand(0.18, 0.3))
+				end
+			end
+			for _ = 1, 3 do
+				ray(at, anyWay() - m.back * 0.6, m.long * rand(0.4, 0.8), 0.36, rand(0.16, 0.26))
+			end
+		end
+		if x >= 1 then
+			return true
+		end
+		long *= 1 + 0.7 * out3(x * 2)
+		wide *= 3.4 * (1 - x) ^ 1.4
+		color = cooling(x * 0.5)
+	elseif fire then
+		-- held breath: it whitens just before it goes
+		color = HOT:Lerp(WHITE, sat(1 - (fire - m.age) / 0.1))
+		wide *= 1.25
+	else
+		local shut = sat((m.age - m.keep) / 0.3)
+		if shut >= 1 then
+			return true
+		end
+		color = WHITE:Lerp(HOT, 0.45 * sat(m.age / 0.12) * (1 + 0.6 * math.sin(m.age * 18)))
+		wide *= (1 + 1.8 * (1 - sat(m.age / 0.12))) * (1 - shut)
+		long *= 1 - 0.6 * shut
+	end
+	local cf = CFrame.lookAlong(at, m.dir, m.back)
+	m.core.Transparency, m.rim.Transparency = 0, 0.6
+	m.core.Color = color
+	m.core.Size = Vector3.new(wide, wide * 0.6, long)
+	m.core.CFrame = cf
+	-- a thin white line in a red one: a cut, not a stick
+	m.rim.Color = RED
+	m.rim.Size = Vector3.new(wide * 2.6 + 0.1, wide * 1.2, long * 1.06)
+	m.rim.CFrame = cf
+	return false
+end
+
 -- ------------------------------------------------------------------ running it
 Ruin.stats = { rays = 0, bits = 0, gashes = 0, slabs = 0 }
 
@@ -429,6 +515,15 @@ function Ruin.step(dt: number)
 	end
 	if #bits > 0 then
 		stepBits(now)
+	end
+	for i = #marks, 1, -1 do
+		local m = marks[i]
+		m.age += now
+		if drawMark(m) then
+			give("Needle", m.core)
+			give("Needle", m.rim)
+			table.remove(marks, i)
+		end
 	end
 	for i = #gashes, 1, -1 do
 		local g = gashes[i]

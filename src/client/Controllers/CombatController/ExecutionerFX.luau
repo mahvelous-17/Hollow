@@ -34,15 +34,16 @@ local ART = {
 }
 local TEX = { Cut = { "Cut_1", "Cut_2", "Cut_3", "Cut_4" }, Heat = "Heat", Ink = "Ink", Flash = "Flash", Burst = "Burst", Spark = "Spark", Pierce = "Pierce", Core = "Core" }
 -- power: size and weight. over: longest the cut may run on after the hit time. upright: the cut falls or rises.
+-- lean: how the cut it leaves on the target lies, in degrees from level.
 -- from: how long before the hit it starts to draw. rise: it ends at its highest point.
 -- cross: { turn of the second crescent about the way we face, its size }. heavy: lights the road on a hit.
 local STYLE = {
-	Flense = { power = 1, over = 0.1, from = 0.1, cross = { -0.36, 0.5 } },
-	Reave = { power = 1.06, over = 0.1, from = 0.1, cross = { 0.36, 0.5 } },
-	Impale = { power = 1.1, thrust = true, long = 11, round = 10, turn = 4.6 },
+	Flense = { lean = 26, power = 1, over = 0.1, from = 0.1, cross = { -0.36, 0.5 } },
+	Reave = { lean = -26, power = 1.06, over = 0.1, from = 0.1, cross = { 0.36, 0.5 } },
+	Impale = { lean = 2, power = 1.1, thrust = true, long = 11, round = 10, turn = 4.6 },
 	Guillotine = { power = 1.4, over = 0.12, upright = 2.5, cross = { 0.6, 0.5 }, cleave = true },
 	Puncture = { power = 1.25, thrust = true, long = 17, round = 11.5, turn = 5.2 },
-	Hookrise = { power = 1.25, over = 0.13, upright = 3.5, from = 0.09, rise = true, cross = { 0.6, 0.5 } },
+	Hookrise = { lean = 68, power = 1.25, over = 0.13, upright = 3.5, from = 0.09, rise = true, cross = { 0.6, 0.5 } },
 	Headfall = { power = 1.4, over = 0.12, upright = 3, from = 0.11, cross = { 0.6, 0.5 }, cleave = true },
 }
 local function art(name)
@@ -309,17 +310,13 @@ local RUIN = {
 	sweep = function(s, root, tip)
 		local hit = s.move.hitAt
 		local line = swept(s, root, hit - 0.045, hit + 0.07, 8, 0.86)
-		Ruin.gash(line, { wide = 1.15, time = 0.1, hold = 0.45, slab = 1.3 }, 5)
 		local go = unit(line[#line] - line[1], root.LookVector)
-		Ruin.fan(tip, go + root.LookVector * 0.35, 9, 8, 0.4, 0.3)
-		Ruin.scatter(line[5] - UP * 1.5, go + UP * 0.5, 5, 3, 34, 0.55)
+		Ruin.fan(tip, go + root.LookVector * 0.35, 12, 9, 0.35, 0.32)
 		Ruin.flare(root.Position + root.LookVector * 6 + UP * 1.5, 2.6, 20, 0.22)
 	end,
 	Impale = function(s, root, tip)
-		Ruin.gash(ahead(root, 4.5, 17), { wide = 0.9, time = 0.07, hold = 0.5, slab = 1.15 }, 5)
 		Ruin.crown(CFrame.lookAlong(tip - s.go * 1.5, s.go), 10, 5.5)
-		Ruin.fan(tip, s.go, 7, 10, 0.22, 0.36)
-		Ruin.scatter(tip - UP, s.go + UP * 0.4, 5, 4, 38, 0.6)
+		Ruin.fan(tip, s.go, 9, 11, 0.22, 0.38)
 		Ruin.flare(tip + UP * 0.5, 3, 20, 0.24)
 	end,
 	Puncture = function(s, root, tip)
@@ -333,23 +330,14 @@ local RUIN = {
 	end,
 	cleave = function(s, root)
 		local foot = root.Position + root.LookVector * 8.5
-		-- the main tear, with light standing out of it, and two that break away from it
-		if not Ruin.gash(ahead(root, 5, 27), { wide = 1.9, time = 0.13, hold = 1.25, slab = 2.1, tall = 11 }, 40) then
-			return
-		end
-		Ruin.gash(ahead(root, 7, 17, 1, 13), { wide = 1.2, time = 0.12, hold = 1.05, slab = 1.5, tall = 5 }, 40)
-		Ruin.gash(ahead(root, 8, 21, -1, -13), { wide = 1.2, time = 0.12, hold = 1.05, slab = 1.5, tall = 5 }, 40)
-		Ruin.fan(foot - UP * 2, UP + root.LookVector * 0.5, 14, 12, 0.6, 0.46)
-		Ruin.scatter(foot - UP * 2, UP + root.LookVector * 0.6, 12, 14, 52, 1)
+		Ruin.fan(foot - UP * 2, UP + root.LookVector * 0.5, 18, 13, 0.6, 0.46)
 		Ruin.flare(foot + UP, 5, 34, 0.5)
 		for k = 0, 4 do
 			wisp(foot + root.LookVector * (k * 3 - 2) - UP * 2, unit(UP + root.LookVector * 0.4, UP), root.RightVector, 2)
 		end
 	end,
 	Hookrise = function(s, root, tip)
-		Ruin.gash(ahead(root, 4, 11), { wide = 1, time = 0.07, hold = 0.6, slab = 1.3, tall = 7 }, 5)
-		Ruin.fan(tip, UP + root.LookVector * 0.25, 10, 11, 0.35, 0.36)
-		Ruin.scatter(root.Position + root.LookVector * 7 - UP * 2, UP, 6, 7, 44, 0.75)
+		Ruin.fan(tip, UP + root.LookVector * 0.25, 13, 12, 0.35, 0.38)
 		Ruin.flare(tip, 3, 22, 0.28)
 	end,
 }
@@ -669,7 +657,16 @@ function Pressure.contact(src, victim, pos, aim, move)
 	local out = if style.thrust then aim + UP * 0.12 elseif style.cleave then aim + UP * 0.5 elseif style.rise then UP + aim * 0.3 else cut + aim * 0.35 + UP * 0.12
 	Ruin.fan(s.pos, out, math.floor(11 * style.power), 9 * style.power, if style.thrust then 0.35 else 0.55, 0.36 * style.power)
 	Ruin.fan(s.pos, -out, 5, 4.5 * style.power, 0.9, 0.3)
-	Ruin.scatter(s.pos, out + UP * 0.2, math.floor(7 * style.power), 0, 42 * style.power, 0.6)
+	-- each blow of a chain leaves its cut open on the target; the finisher sets them all off
+	local side = aim:Cross(UP).Unit
+	local lean = style.lean and math.rad(style.lean + rng:NextNumber(-7, 7))
+	if style.cleave then
+		local n = Ruin.sentence(src.model, body, 0.1)
+		Ruin.mark(src.model, body, UP + side * 0.12, -aim, 15, 0.5, 0.1 + 0.035 * n)
+		Ruin.flare(s.pos + UP, 5, 32, 0.45)
+	elseif lean then
+		Ruin.mark(src.model, body, side * math.cos(lean) + UP * math.sin(lean), -aim, 13, 0.13)
+	end
 	Ruin.flare(s.pos - aim * 1.5 + UP, 3 * style.power, 18 * style.power, 0.24)
 	s.sparks = {}
 	local n = if style.thrust then 6 else math.floor(8 * style.power + 0.5)
