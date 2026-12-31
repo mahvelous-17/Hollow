@@ -31,3 +31,37 @@ The old scripts are in Studio under `ServerStorage.Combat_before_ExecutionerSmoo
 
 ![[executioner_smooth_flense.jpg]]
 Flense at 0.10, 0.17, 0.22 and 0.30 s, as stills side by side (taken before the slashes were shortened).
+
+## What its blows do to the world (Dec 31)
+
+Aaron: its effects did not feel as flashy as Myriad's. The difference was not the slash. Myriad breaks the road, throws solid pieces and lights the street; Executioner only had flat streaks that were gone in 0.3 s.
+
+Its own language is **iron out of the forge**: white at the edge, then orange, then red, then black. It is not crystal and not liquid; those stay Myriad's.
+
+| Piece | What it is |
+|---|---|
+| Ray | a needle of hot light, flung out and burnt up from behind |
+| Gash | the road torn open: a molten tear, burnt lips, slabs of that same road heaved up on both sides, which sink back |
+| Scatter | hot iron chips and rubble that bounce, lie on the road and cool |
+| Flare | red light on the street |
+
+| Move | As it lands, hit or miss |
+|---|---|
+| Flense, Reave | a tear along the arc of the sweep, needles thrown off the end of it |
+| Impale | a tear straight ahead, one ring of barbs round the stinger |
+| Puncture | a 22-stud tear, three rings bursting open one after another along the line |
+| Guillotine, Headfall | the road splits three ways, with light standing out of the tears; big rubble |
+| Hookrise | a short tear, everything goes up |
+
+Every hit also throws needles and hot iron out through the target, the way the blow went.
+
+- `CombatController/ExecutionerRuin.luau` draws the pieces. The table `RUIN` in `ExecutionerFX.luau` says which move plays what. Damage, timing, hitboxes and cooldowns did not change.
+- No uploaded assets: needles are stretched spheres, and slabs take the color and material of the road under them (under a painted line, of the asphalt below it).
+- Caps for everybody together: 110 rays, 70 loose pieces, 64 slabs, 8 tears, 4 lamps. Nothing past 170 studs.
+- Backup in Studio: `ServerStorage.Combat_before_ExecutionerRuin`.
+
+Checked in a Studio play test: the M1 combo by day and night, Puncture by day, the air combo by night, and 8 s of swinging at nothing by night (60 fps, worst frame 18 ms, everything put back afterwards). While test frames were being copied the worst frame was 35 ms. Not checked: two real players, a phone, block and parry.
+
+![[executioner_ruin_guillotine_day.jpg]]
+![[executioner_ruin_headfall_night.jpg]]
+![[executioner_ruin_puncture_day.jpg]]

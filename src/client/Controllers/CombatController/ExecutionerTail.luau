@@ -779,6 +779,7 @@ function Executioner.init(folder, growCallback)
 	fxFolder = folder
 	onGrow = growCallback
 	RunService:BindToRenderStep("HollowExecutioner", Enum.RenderPriority.Character.Value + 4, step)
+	ExecutionerFX.init(folder)
 	task.spawn(ExecutionerFX.prepare)
 	task.spawn(function()
 		local kit = Shared:WaitForChild("ExecutionerKit", 20)

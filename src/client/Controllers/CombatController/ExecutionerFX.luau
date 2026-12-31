@@ -1,6 +1,6 @@
 --!native
 --[[
-	ExecutionerPressure v6, "blood orbit": layered crescents after the reference Stary chose. Client only, visual only.
+	ExecutionerPressure v7, "blood orbit": layered crescents after the reference Stary chose. Client only, visual only.
 	Same calls as before: swing(src, move), contact(src, victim, pos, aim, move), prepare().
 
 	Every attack is built from the same bands, laid along the stinger's real path:
@@ -12,8 +12,10 @@
 	Cuts follow the recorded path of the point. Thrusts (Impale, Puncture) wind two bands round the stinger
 	and close them on its point, which is what makes a stab readable from behind.
 	contact   confirmed, unguarded hits only
+	ruin      what each move does to the road and the air as it lands (ExecutionerRuin draws it), hit or miss
 ]]
 local RunService = game:GetService("RunService")
+local Ruin = require(script.Parent:WaitForChild("ExecutionerRuin"))
 local V, rng, UP = Vector3.new, Random.new(), Vector3.yAxis
 
 local Pressure = {}
@@ -287,6 +289,80 @@ local function smoke(s, at, width, gone)
 	end
 end
 
+-- ------------------------------------------------------------------ ruin
+local plan
+--- Where the point is meant to pass between two moments, for a tear that follows the sweep.
+local function swept(s, root, from, to, n, inward)
+	local out = {}
+	for i = 0, n do
+		local p = root * plan(s, from + (to - from) * i / n)
+		out[i + 1] = root.Position + (p - root.Position) * V(inward, 0, inward)
+	end
+	return out
+end
+--- A line on the road straight ahead.
+local function ahead(root, from, to, side, veer)
+	local a = root.Position + root.LookVector * from + root.RightVector * (side or 0)
+	return { a, a + root.LookVector * (to - from) + root.RightVector * (veer or 0) }
+end
+local RUIN = {
+	sweep = function(s, root, tip)
+		local hit = s.move.hitAt
+		local line = swept(s, root, hit - 0.045, hit + 0.07, 8, 0.86)
+		Ruin.gash(line, { wide = 1.15, time = 0.1, hold = 0.45, slab = 1.3 }, 5)
+		local go = unit(line[#line] - line[1], root.LookVector)
+		Ruin.fan(tip, go + root.LookVector * 0.35, 9, 8, 0.4, 0.3)
+		Ruin.scatter(line[5] - UP * 1.5, go + UP * 0.5, 5, 3, 34, 0.55)
+		Ruin.flare(root.Position + root.LookVector * 6 + UP * 1.5, 2.6, 20, 0.22)
+	end,
+	Impale = function(s, root, tip)
+		Ruin.gash(ahead(root, 4.5, 17), { wide = 0.9, time = 0.07, hold = 0.5, slab = 1.15 }, 5)
+		Ruin.crown(CFrame.lookAlong(tip - s.go * 1.5, s.go), 10, 5.5)
+		Ruin.fan(tip, s.go, 7, 10, 0.22, 0.36)
+		Ruin.scatter(tip - UP, s.go + UP * 0.4, 5, 4, 38, 0.6)
+		Ruin.flare(tip + UP * 0.5, 3, 20, 0.24)
+	end,
+	Puncture = function(s, root, tip)
+		Ruin.gash(ahead(root, 4, 26), { wide = 1.35, time = 0.09, hold = 0.85, slab = 1.6 }, 5)
+		for k = 0, 2 do -- the line bursts open three times along its length
+			Ruin.crown(CFrame.lookAlong(tip - s.go * (11 - 5 * k), s.go), 9 + k * 2, 4.5 + 1.5 * k, 0.022 * k)
+		end
+		Ruin.fan(tip, s.go, 10, 15, 0.2, 0.44)
+		Ruin.scatter(tip - UP, s.go + UP * 0.5, 9, 8, 46, 0.8)
+		Ruin.flare(tip - s.go * 3 + UP, 4, 28, 0.34)
+	end,
+	cleave = function(s, root)
+		local foot = root.Position + root.LookVector * 8.5
+		-- the main tear, with light standing out of it, and two that break away from it
+		if not Ruin.gash(ahead(root, 5, 27), { wide = 1.9, time = 0.13, hold = 1.25, slab = 2.1, tall = 11 }, 40) then
+			return
+		end
+		Ruin.gash(ahead(root, 7, 17, 1, 13), { wide = 1.2, time = 0.12, hold = 1.05, slab = 1.5, tall = 5 }, 40)
+		Ruin.gash(ahead(root, 8, 21, -1, -13), { wide = 1.2, time = 0.12, hold = 1.05, slab = 1.5, tall = 5 }, 40)
+		Ruin.fan(foot - UP * 2, UP + root.LookVector * 0.5, 14, 12, 0.6, 0.46)
+		Ruin.scatter(foot - UP * 2, UP + root.LookVector * 0.6, 12, 14, 52, 1)
+		Ruin.flare(foot + UP, 5, 34, 0.5)
+		for k = 0, 4 do
+			wisp(foot + root.LookVector * (k * 3 - 2) - UP * 2, unit(UP + root.LookVector * 0.4, UP), root.RightVector, 2)
+		end
+	end,
+	Hookrise = function(s, root, tip)
+		Ruin.gash(ahead(root, 4, 11), { wide = 1, time = 0.07, hold = 0.6, slab = 1.3, tall = 7 }, 5)
+		Ruin.fan(tip, UP + root.LookVector * 0.25, 10, 11, 0.35, 0.36)
+		Ruin.scatter(root.Position + root.LookVector * 7 - UP * 2, UP, 6, 7, 44, 0.75)
+		Ruin.flare(tip, 3, 22, 0.28)
+	end,
+}
+--- Once for each strike, on the frame the blow lands. An interrupted strike never gets here.
+local function strike(s, root, tip)
+	if s.t < s.move.hitAt - 0.02 or s.struck or not s.src.live() then
+		return
+	end
+	s.struck = true
+	local play = RUIN[s.move.id] or (if s.style.cleave then RUIN.cleave else RUIN.sweep)
+	play(s, root, tip)
+end
+
 -- ------------------------------------------------------------------ cuts
 local last = {}
 function Pressure.swing(src, move)
@@ -345,7 +421,7 @@ local function planned(move, t)
 	return keys[1].pos
 end
 --- The same, from the tail itself when it says: it starts where the last strike ended, and it runs out.
-local function plan(s, t)
+function plan(s, t)
 	return if s.src.plan then s.src.plan(t) else planned(s.move, t)
 end
 --- Adds the point to the trail. A slow frame leaves a gap, or skips the whole swing: that part is drawn
@@ -384,6 +460,7 @@ local function updateCut(s)
 		local root = s.src.model:GetPivot()
 		local hub = root.Position + UP * (s.style.upright or 0)
 		follow(s, root, tip, t)
+		strike(s, root, tip)
 		local long = 0
 		for i = 2, #s.trail do
 			long += (s.trail[i] - s.trail[i - 1]).Magnitude
@@ -483,6 +560,9 @@ local function updateThrust(s)
 		if reach > s.far then
 			local line = unit(tip - (s.src.point(0.8) or root.Position), root.LookVector)
 			s.far, s.tip, s.go = reach, tip, unit(line + root.LookVector * 2, root.LookVector)
+		end
+		if s.tip then
+			strike(s, root, s.tip)
 		end
 		if s.tip and not s.cut then
 			s.turn = rng:NextNumber(-0.25, 0.25)
@@ -585,6 +665,12 @@ function Pressure.contact(src, victim, pos, aim, move)
 	-- the flash stays dark on a thrust: with the wound it would cross into a star
 	s.flash, s.burst = beam(s, TEX.Flash, 2.4, 1, 2), beam(s, TEX.Burst, 2.2, 0.3, 1.3)
 	s.flash.o.FaceCamera, s.burst.o.FaceCamera = true, true
+	-- it goes out through the back: needles of light and hot iron, thrown the way the blow went
+	local out = if style.thrust then aim + UP * 0.12 elseif style.cleave then aim + UP * 0.5 elseif style.rise then UP + aim * 0.3 else cut + aim * 0.35 + UP * 0.12
+	Ruin.fan(s.pos, out, math.floor(11 * style.power), 9 * style.power, if style.thrust then 0.35 else 0.55, 0.36 * style.power)
+	Ruin.fan(s.pos, -out, 5, 4.5 * style.power, 0.9, 0.3)
+	Ruin.scatter(s.pos, out + UP * 0.2, math.floor(7 * style.power), 0, 42 * style.power, 0.6)
+	Ruin.flare(s.pos - aim * 1.5 + UP, 3 * style.power, 18 * style.power, 0.24)
 	s.sparks = {}
 	local n = if style.thrust then 6 else math.floor(8 * style.power + 0.5)
 	for i = 1, n do
@@ -682,6 +768,7 @@ end
 -- ------------------------------------------------------------------ running
 Pressure.stats = { live = 0, ms = 0 }
 function Pressure.step(dt)
+	Ruin.step(dt)
 	if #live == 0 then
 		return
 	end
@@ -713,6 +800,10 @@ function Pressure.step(dt)
 	Pressure.stats.live, Pressure.stats.ms = #live, (os.clock() - c) * 1000
 end
 RunService:BindToRenderStep("ExecutionerPressure", Enum.RenderPriority.Last.Value - 10, Pressure.step)
+
+function Pressure.init(folder)
+	Ruin.init(folder)
+end
 
 --- Art is fetched ahead of time, on the kind of object that wears it: ids alone still left the first Beam a white slab.
 function Pressure.prepare()
