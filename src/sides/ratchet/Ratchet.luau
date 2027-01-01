@@ -1,10 +1,11 @@
 --!strict
 --[[
-	Ratchet: the Wardens' motor greatsword (client only, purely visual).
+	Ratchet: the Wardens' greatsword (client only, purely visual).
 
-	Five curved fangs on one spine, over an open saw wheel. It never folds: put away it hangs whole across the
-	back from a steel claw. Every tooth the wearer winds (Combat/Gears) drives one fang out, lights it, and bares
-	the light behind it. Four pipes down its back fire with each cut. Cold light, until Redline.
+	A white blade that runs through a great golden ring, hooked like a sun, which turns about a stone at the hilt. It
+	never folds: put away it hangs whole across the back. Every tooth the wearer winds (Combat/Gears) lights a stone
+	on the ring and drives one plate of the blade (a fang) out, so that the light inside shows. When the ring runs
+	fast, light is blown from the seams. Gold, until Redline turns it red.
 
 	The parts are templates in ReplicatedStorage.Hollow.Combat.RatchetKit, built by blender/warden/ratchet.py.
 	Weapon space (studs): the grip at the origin, +Y up the blade, +X the cutting edge. A template's
@@ -30,42 +31,45 @@ local Tendrils = require(script.Parent:WaitForChild("Tendrils"))
 local Ratchet = {}
 
 -- ------------------------------------------------------------------ tuning
-local COLD, HOT = Color3.fromRGB(120, 214, 255), Color3.fromRGB(255, 92, 38)
+local GOLD, HOT = Color3.fromRGB(255, 184, 72), Color3.fromRGB(255, 62, 30)
 -- the wake of a cut, from the middle of the blade out to its point: where, how broad, how clear
 local BANDS = {
-	{ from = Vector3.new(0.62, 5.1, 0), width = 4.6, clear = 0.84, bright = 0.7 },
-	{ from = Vector3.new(0.4, 6.4, 0), width = 2.4, clear = 0.74, bright = 0.9 },
-	{ from = Vector3.new(0.1, 7.55, 0), width = 0.22, clear = 0.2, bright = 1 },
+	{ from = Vector3.new(0.5, 5.6, 0), width = 5.2, clear = 0.82, bright = 0.8 },
+	{ from = Vector3.new(0.3, 7, 0), width = 2.6, clear = 0.7, bright = 1 },
+	{ from = Vector3.new(0, 8.35, 0), width = 0.26, clear = 0.15, bright = 1.2 },
 }
 local WAKE = 0.17 -- seconds it hangs in the air
 local EMBER = Color3.fromRGB(255, 40, 10) -- HOT, for what glows: bright light washes out to yellow
-local DULL = Color3.fromRGB(58, 64, 72) -- a tooth that is not wound
+local DULL = Color3.fromRGB(74, 64, 48) -- a tooth that is not wound
 local TOOTH = 4 -- how bright a wound one is
-local STEEL = Color3.fromRGB(228, 242, 255) -- the light that runs along a cutting edge
+local STEEL = Color3.fromRGB(255, 240, 214) -- the light that runs along a cutting edge
 local GLINT = 4.2 -- seconds between one run of light over the points and the next
 local SPARK = Color3.fromRGB(255, 196, 120)
-Ratchet.GLOW = COLD
+Ratchet.GLOW = GOLD
 
 -- seconds on the clock of Unsling and Sling (RatchetPoses)
 local DRAW = { length = 1.5, grab = 0.3, open = 0.76, each = 0.06 } -- each: between one fang and the next
 local STOW = { length = 0.9, shut = 0.06, each = 0.05, hang = 0.58 }
 
-local DRUM = Vector3.new(0, 1.5, 0)
-local TIP = Vector3.new(0.06, 7.7, 0)
-local LINKS, LINK_X, LINK_FROM, LINK_STEP = 14, -0.33, 2.62, 0.21
--- the five fangs: where each slides when it is wound, and its point
-local SLIDE = { Vector3.new(0.13, 0.05, 0), Vector3.new(0.13, 0.06, 0), Vector3.new(0.12, 0.07, 0), Vector3.new(0.11, 0.09, 0), Vector3.new(0.05, 0.16, 0) }
-local POINTS = { Vector3.new(1.5, 3.88, 0), Vector3.new(1.44, 4.64, 0), Vector3.new(1.34, 5.36, 0), Vector3.new(1.2, 6.06, 0), TIP }
+local DRUM = Vector3.new(0, 2.35, 0) -- the middle of the ring
+local TIP = Vector3.new(0, 8.5, 0)
+local LINKS, LINK_X, LINK_FROM, LINK_STEP = 10, 0, 3, 0.3 -- beads of light in the slot down the blade
+-- the five fangs, right and left in turn and then the point: where each slides when it is wound, and its barb
+local SLIDE = { Vector3.new(0.2, 0.1, 0), Vector3.new(-0.2, 0.1, 0), Vector3.new(0.22, 0.14, 0), Vector3.new(-0.22, 0.14, 0), Vector3.new(0, 0.34, 0) }
+local POINTS = { Vector3.new(1, 3.52, 0), Vector3.new(-1, 3.52, 0), Vector3.new(1.18, 4.6, 0), Vector3.new(-1.18, 4.6, 0), TIP }
 local AJAR = 0.3 -- how far one stands out that is not wound, while the blade is drawn
 local STIFF, DAMP = 1500, 44 -- the spring that throws them out
--- the four pipes, and which way they blow
-local PIPES = { Vector3.new(-1.25, 2.84, 0), Vector3.new(-1.1, 3.52, 0), Vector3.new(-1.02, 4.2, 0), Vector3.new(-0.96, 4.88, 0) }
-local BLOW = CFrame.fromMatrix(Vector3.zero, Vector3.new(0.34, -0.94, 0), Vector3.new(-0.94, -0.34, 0))
+-- where light is blown out between the plates, back and away from the point
+local VENTS = { Vector3.new(0.85, 3.66, 0), Vector3.new(-0.85, 3.66, 0), Vector3.new(1, 4.78, 0), Vector3.new(-1, 4.78, 0), Vector3.new(0.9, 5.84, 0), Vector3.new(-0.9, 5.84, 0) }
+local function blow(side: number): CFrame
+	local up = Vector3.new(side * 0.6, -0.8, 0)
+	return CFrame.fromMatrix(Vector3.zero, Vector3.new(0.8, side * 0.6, 0), up)
+end
 local CHAIN_SPEED = 15 -- studs a second, flat out
-local DRUM_SPEED = 26 -- radians
+local DRUM_SPEED = 20 -- radians
 
--- where it hangs on the back (UpperTorso space): hilt over the right shoulder, the fangs down and away from him
-local BACK = CFrame.fromMatrix(Vector3.new(1.9, 2.1, 0.97), Vector3.new(0.69, -0.724, 0), Vector3.new(-0.724, -0.69, 0))
+-- where it hangs on the back (UpperTorso space): hilt over the right shoulder, the ring behind his head
+local BACK = CFrame.fromMatrix(Vector3.new(2.2, 2.4, 1.01), Vector3.new(0.6258, -0.78, 0), Vector3.new(-0.78, -0.6258, 0))
 -- and how a hand holds it
 local DIAGONAL = math.sqrt(0.5)
 local HAND = CFrame.fromMatrix(Vector3.zero, Vector3.new(0, -DIAGONAL, DIAGONAL), Vector3.new(0, -DIAGONAL, -DIAGONAL))
@@ -89,6 +93,7 @@ type Rig = {
 	sweepAt: number,
 	swept: CFrame?, -- where the blade was when the last piece was drawn
 	jets: { ParticleEmitter },
+	aura: { ParticleEmitter }, -- a haze round the stone, and embers off the blade, while it is drawn
 	glints: { ParticleEmitter }, -- one on each point
 	glintAt: number,
 	sparks: ParticleEmitter,
@@ -183,7 +188,7 @@ local function buildRig(model: Model, kit: Instance): Rig
 			cells[index] = sa
 		elseif sa and fang then
 			fangs[fang] = sa
-		elseif sa and (tpl.Name == "Grip" or tpl.Name == "Spine") then
+		elseif sa and tpl.Name ~= "Clasp" then
 			table.insert(glows, sa)
 		end
 	end
@@ -257,18 +262,18 @@ local function buildRig(model: Model, kit: Instance): Rig
 
 	local light = Instance.new("PointLight")
 	light.Name = "Gear"
-	light.Color = COLD
-	light.Range = 7
+	light.Color = GOLD
+	light.Range = 10
 	light.Brightness = 0
 	light.Shadows = false
 	light.Parent = at(hub, DRUM)
 
 	local jets: { ParticleEmitter } = {}
-	for _, p in PIPES do
+	for _, p in VENTS do
 		local jet = Instance.new("ParticleEmitter")
 		jet.Name = "Jet"
 		jet.Texture = "rbxasset://textures/particles/smoke_main.dds"
-		jet.Color = ColorSequence.new(Color3.fromRGB(226, 246, 255), COLD)
+		jet.Color = ColorSequence.new(Color3.fromRGB(255, 244, 220), GOLD)
 		jet.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.22), NumberSequenceKeypoint.new(0.4, 0.42), NumberSequenceKeypoint.new(1, 0.1) })
 		jet.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.15), NumberSequenceKeypoint.new(0.5, 0.5), NumberSequenceKeypoint.new(1, 1) })
 		jet.Lifetime = NumberRange.new(0.06, 0.13)
@@ -279,9 +284,36 @@ local function buildRig(model: Model, kit: Instance): Rig
 		jet.Rate = 90
 		jet.LockedToPart = true
 		jet.Enabled = false
-		jet.Parent = at(spine, p, BLOW)
+		jet.Parent = at(spine, p, blow(math.sign(p.X)))
 		table.insert(jets, jet)
 	end
+
+	local haze = Instance.new("ParticleEmitter")
+	haze.Name = "Haze"
+	haze.Texture = "rbxasset://textures/particles/smoke_main.dds"
+	haze.Color = ColorSequence.new(GOLD)
+	haze.Size = NumberSequence.new(3.4, 4.6)
+	haze.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0.9), NumberSequenceKeypoint.new(1, 1) })
+	haze.Lifetime = NumberRange.new(0.9)
+	haze.Speed = NumberRange.new(0)
+	haze.Rotation = NumberRange.new(0, 360)
+	haze.RotSpeed = NumberRange.new(30)
+	haze.LightEmission, haze.LightInfluence = 1, 0
+	haze.LockedToPart = true
+	haze.Rate = 5
+	haze.Enabled = false
+	haze.Parent = at(hub, DRUM)
+	local motes = sparkler(spine)
+	motes.Name = "Embers"
+	motes.Color = ColorSequence.new(STEEL, GOLD)
+	motes.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.2, 0.13), NumberSequenceKeypoint.new(1, 0) })
+	motes.Squash = NumberSequence.new(0)
+	motes.Shape = Enum.ParticleEmitterShape.Box
+	motes.Lifetime = NumberRange.new(0.7, 1.5)
+	motes.Speed = NumberRange.new(0.3, 1.2)
+	motes.SpreadAngle = Vector2.new(180, 180)
+	motes.Acceleration = Vector3.new(0, 1.6, 0)
+	motes.Rate = 9
 
 	local steam = Instance.new("ParticleEmitter")
 	steam.Name = "Steam"
@@ -299,7 +331,7 @@ local function buildRig(model: Model, kit: Instance): Rig
 	steam.LightInfluence = 0.8
 	steam.Rate = 26
 	steam.Enabled = false
-	steam.Parent = at(spine, PIPES[2], BLOW)
+	steam.Parent = at(spine, VENTS[1], blow(1))
 
 	model.Destroying:Once(function()
 		folder:Destroy()
@@ -308,7 +340,7 @@ local function buildRig(model: Model, kit: Instance): Rig
 	return {
 		model = model, folder = folder, pieces = pieces, cells = cells, glows = glows, fangs = fangs,
 		out = { 0, 0, 0, 0, 0 }, speed = { 0, 0, 0, 0, 0 },
-		light = light, sweeps = sweeps, sweepNext = 1, sweepAt = 0, swept = nil, jets = jets, glints = glints, glintAt = 0, sparks = sparkler(at(hub, Vector3.new(0.95, 1.7, 0))), steam = steam,
+		light = light, sweeps = sweeps, sweepNext = 1, sweepAt = 0, swept = nil, jets = jets, aura = { haze, motes }, glints = glints, glintAt = 0, sparks = sparkler(at(hub, Vector3.new(1.4, 2.5, 0))), steam = steam,
 		phase = "back", t = 0, wantOut = false, predictedUntil = 0, held = 0, shut = 1,
 		rev = 0, chain = 0, spin = 0, kick = 0, heat = 0, shown = -1, hot = false,
 		strike = nil, posed = false, tip = nil, steamUntil = 0,
@@ -438,18 +470,18 @@ local function light(rig: Rig, clock: number, now: number, dt: number)
 		rig.shown, rig.hot = teeth, hot
 		for i, sa in rig.cells do
 			local lit = i <= teeth
-			sa.EmissiveTint = if hot then EMBER else COLD
+			sa.EmissiveTint = if hot then EMBER else GOLD
 			sa.Color = if lit then sa.EmissiveTint else DULL
 			sa.EmissiveStrength = if not lit then 0 elseif hot then TOOTH * 0.6 else TOOTH
 		end
-		rig.light.Color = if hot then HOT else COLD
+		rig.light.Color = if hot then HOT else GOLD
 		for _, sa in rig.glows do
-			sa.EmissiveTint = if hot then EMBER else COLD
+			sa.EmissiveTint = if hot then EMBER else GOLD
 		end
 		for i, sa in rig.fangs do
-			sa.EmissiveTint = if hot then EMBER elseif i <= teeth then COLD else STEEL
+			sa.EmissiveTint = if hot then EMBER elseif i <= teeth then GOLD else STEEL
 		end
-		local pale, full = if hot then Color3.fromRGB(255, 170, 120) else Color3.fromRGB(176, 228, 255), if hot then HOT else COLD
+		local pale, full = if hot then Color3.fromRGB(255, 150, 110) else Color3.fromRGB(255, 236, 190), if hot then HOT else GOLD
 		for _, sweep in rig.sweeps do
 			for i, beam in sweep.beams do
 				beam.Color = ColorSequence.new(if i == 3 then pale else full:Lerp(pale, 0.5))
@@ -458,6 +490,8 @@ local function light(rig: Rig, clock: number, now: number, dt: number)
 		for _, jet in rig.jets do
 			jet.Color = ColorSequence.new(pale, full)
 		end
+		rig.aura[1].Color, rig.aura[2].Color = ColorSequence.new(full), ColorSequence.new(pale, full)
+		rig.aura[2].Rate = if hot then 45 else 9 + 5 * teeth
 	end
 	-- the last seconds before the teeth slip
 	local left = Gears.left(rig.model, now)
@@ -630,6 +664,12 @@ local function step()
 		if rig.jets[1].Enabled ~= firing then
 			for _, jet in rig.jets do
 				jet.Enabled = firing
+			end
+		end
+		local alight = rig.phase == "out"
+		if rig.aura[1].Enabled ~= alight then
+			for _, e in rig.aura do
+				e.Enabled = alight
 			end
 		end
 		light(rig, clock, now, dt)

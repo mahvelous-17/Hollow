@@ -29,7 +29,7 @@ Nothing in the game is saved between visits yet, so the choice is asked again ea
 
 ### A in short: Ratchet
 
-A heavy blade of five steel fangs on one spine, driven by a saw wheel in the hilt. It hangs whole across the back and never folds.
+A white greatsword that runs through a great golden ring, hooked like a sun, with a glowing stone at the hilt. It hangs whole across the back and never folds.
 
 - The drum has five teeth. Each M1 that lands winds one.
 - **E, Drive:** the motor pulls you forward into a thrust.
@@ -43,21 +43,25 @@ Missions for Wardens, ranks and pay, a headquarters, uniforms, more weapons, sav
 
 ## Ratchet, as built (Jan 1)
 
-This is the fourth shape. The first was too thin, the second too dull, and the third folded on the back and looked like a default sword. Aaron asked for something more unique that does not fold.
+This is the fifth shape. Aaron found the fanged blade too basic and not flashy enough, and picked "white blade, golden ring" from three sketches.
 
-It is now about 9 studs long: five curved steel fangs on a spine that is open like a bridge, with the chain running inside it. A saw wheel sits at the hilt in a blue lacquer and brass crescent, four exhaust pipes run down the back, and the pommel is a claw. Each clean hit slides one fang out and lights it. A swing leaves five scratch lines, one for each fang. Every part has its own texture (five sets of 1024 maps).
+It is about 9 studs long: a white leaf blade with gold edging, split into five plates, running through a wide golden ring of hooks that turns about a stone at the hilt. A slot of light runs down the middle. Each clean hit lights a stone on the ring and slides one plate out, so the gold light inside shows. When the ring runs fast, light is blown from the seams, and a haze and a few embers hang about the drawn blade. Redline turns all of it red. Every part has its own texture (four sets of 1024 maps).
+
+**Not yet seen in play (Jan 1):** the blade is in the place with its textures and effects, but Studio was not drawing when it went in. Still to check: the ring against the head and shoulder, the tip against the road, the carry on the back, brightness by day and night. The pictures below marked as the older blade are still of the fanged sword.
 
 At night there is little for metal to reflect, so the metal maps stay at about 0.55 to 0.75. That lets street light show on the steel.
 
 Every sound is a real recording (Pro Sound Effects, free on the Creator Store), layered the way film sound is: cloth, chain and a few winch clicks as it is hauled back, one cough of air from the pipes, a low rush from a swung iron tube, then a giant axe and a machete for the hit. Deadfall and Overwind add an axe on concrete, broken stone and a quiet metal crash. Redline is a winch, a chainsaw and steam. Each has several takes, so no two swings sound the same. The first set was made by computer and sounded like it, and the five teeth played a little tune; both are gone.
 
-Aaron then found the blade still dull and the M1s too light. The fangs are now near-black folded steel with wide mirror-pale bevels, and a lit line runs along every cutting edge so they read as sharp on a dark street. A glint runs up the five points every few seconds and just before each cut. The M1s are new: both hands on the grip, a slow haul back, then the blade falls and drags him into a deep step. Down, a full spin, a heave up, then overhead into the road. The wake is a true curve drawn from where the blade went, not a straight-edged trail.
+The M1s are heavy: both hands on the grip, a slow haul back, then the blade falls and drags him into a deep step. Down, a full spin, a heave up, then overhead into the road. A glint runs up the points every few seconds and just before each cut. The wake is a true curve drawn from where the blade went, not a straight-edged trail.
+
+![[ratchet_blender.jpg]]
+
+The older, fanged blade:
 
 ![[ratchet_drawn.jpg]]
 
 ![[ratchet_close.jpg]]
-
-![[ratchet_blender.jpg]]
 
 ![[ratchet_back.jpg]]
 
@@ -77,7 +81,7 @@ Every number is in `Gears` and `RatchetMoves` and is Claude's first guess. Tune 
 | V | Redline | Full meter. For 8 s the drum stays full and Overwind is back every 3.5 s |
 | B | Finish | On someone who is down. Gives the health a devour gives a ghoul, and no hunger |
 
-Teeth slip 12 s after the last one was wound. They show on the drum itself and as five diamonds over the ability bar: blue, and orange in Redline.
+Teeth slip 12 s after the last one was wound. They show on the drum itself and as five diamonds over the ability bar: gold, and red in Redline.
 
 
 ![[ratchet_finish.jpg]]
@@ -88,8 +92,8 @@ Teeth slip 12 s after the last one was wound. They show on the drum itself and a
 
 - Scripts: `src/sides/ratchet/`. `Gears`, `RatchetMoves` and `RatchetPoses` go in `ReplicatedStorage.Hollow.Combat`, `Gear` under the server's CombatService, `Ratchet` and `GearBar` under the client's CombatController.
 - Model: `blender/warden/ratchet.py` builds the twelve parts and bakes their maps, `ratchet_icons.py` paints the icons from them. In Studio the parts are `ReplicatedStorage.Hollow.Combat.RatchetKit`. Which sound plays when is in `KaguneVoices` and `Devours`, in Studio only; Ratchet's part is copied in `src/sides/ratchet/RatchetSounds.luau`.
-- Uploaded: model 122589249980600. Maps as colour, normal, metal, rough, glow: fangs 1 to 3 133246563087023, 97710897202680, 74623016276074, 114946522015619, 127854662891440; fangs 4 and 5 109933854122682, 105601334852494, 123161236390154, 93449252539571, 111145651476297; spine 108115537644097, 73860967123961, 107019658490979, 124607149972390, 134498501030117; hub, grip and back plate 71007519397157, 98846375531834, 94943914896552, 84867606169777, 78092496145994; wheel, teeth and chain 74866068299300, 120037952264037, 123577178717140, 112562961808584, 80895949187426. Icons 110174407099631, menu picture 89448786345721.
-- The older versions are kept in `ServerStorage.Ratchet_v1`: the first thin blade, `RatchetKit_v2`, `RatchetKit_v3`, `RatchetKit_v4` with its moves and poses, and the older sounds as `KaguneVoices_v3` and `_v4` (the computer-made recording is 86396887363349). Nothing uses them.
+- Uploaded: model 72236300600681. Maps as colour, normal, metal, rough, glow: fangs 1 to 4 134658897708906, 75958966511231, 92536152277448, 98531584393496, 132042468543501; point, spine and links 106161040266651, 90037878140917, 112783766297090, 122705608084344, 71614645422037; hub, grip and back plate 84839504455174, 79591581723251, 107900475627966, 96905712674708, 138352967556506; ring and stones 110064125142864, 117315983280011, 120733343345743, 138908774881202, 117848051351257. Icons 137691360021910, menu picture 131635841648778.
+- The older versions are kept in `ServerStorage.Ratchet_v1`: the first thin blade, `RatchetKit_v2`, `RatchetKit_v3`, `RatchetKit_v4` with its moves and poses, `RatchetKit_v5` (the fanged sword) with `Ratchet_v5`, `GearBar_v5` and `RatchetPoses_v5`, and the older sounds as `KaguneVoices_v3` and `_v4` (the computer-made recording is 86396887363349). Nothing uses them.
 - Edited in Studio only, as the repo has no copy of them: AristocratPoses (now shared by any held blade; a key's `both` puts the left hand on the grip too), Poses, MarrowLash, Kits, Devours, Downed, CombatService, DownService, CombatController and its Hud, KaguneVoice, KaguneVoices, PromptController, DownController, PvPController, MenuController and its Pages, Ui.Theme, Ui.Art. Most are kept as they were in `ServerStorage.Combat_before_Ratchet`.
 
 ### Checked

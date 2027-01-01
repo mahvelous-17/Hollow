@@ -1,14 +1,15 @@
-"""Ratchet, the Wardens' first weapon: five blades on one spine, over an open saw wheel.
+"""Ratchet, the Wardens' first weapon: a white greatsword with a golden ring turning at its hilt.
 
-    python blender/warden/ratchet.py OUT_DIR FONT [--size 1024] [--preview] [--set=NAME]     (needs bpy, numpy, Pillow)
+    python blender/warden/ratchet.py OUT_DIR [--size 1024] [--preview] [--set=NAME]     (needs bpy, numpy)
 
 Writes ratchet.glb (one mesh for each moving part), parts.json and, for each set in SETS, five maps. --preview only
-draws pictures. --set bakes one set, so that four processes can share the work. FONT: Shippori Mincho B1 (OFL).
+draws pictures. --set bakes one set, so that several processes can share the work.
 
 Weapon space, 1 unit = 1 stud: the grip is at the origin, +Z runs up the blade, +X is the cutting edge, Y is
-thickness. Nothing folds. Moving parts: Wheel and Tooth turn about Y at DRUM; Fang1 to Fang5 slide out along SLIDE, one
-for each tooth wound, and bare the light behind them; Link is one link of the chain inside the spine. Clasp is what it
-hangs from on the back. Numbers here are repeated in CombatController.Ratchet.
+thickness. Nothing folds. Moving parts: Wheel (the ring) and Tooth turn about Y at DRUM; Fang1 to Fang5, four plates
+of the blade and its point, slide out along SLIDE, one for each tooth wound, and show the light under them; Link is one
+bead of light in the slot down the middle. Clasp is what it hangs from on the back.
+Numbers here are repeated in CombatController.Ratchet.
 """
 import json
 import math
@@ -21,16 +22,16 @@ import bmesh
 import numpy as np
 from mathutils import Matrix, Vector as V
 
-OUT, FONT = sys.argv[1:3]
+OUT = sys.argv[1]
 SIZE = int(sys.argv[sys.argv.index("--size") + 1]) if "--size" in sys.argv else 1024
 ONLY = next((a[6:] for a in sys.argv if a.startswith("--set=")), None)
 os.makedirs(OUT, exist_ok=True)
 
-DRUM = V((0.0, 0, 1.5))
-TIP = V((0.06, 0, 7.7))
-SLIDE = {1: (0.13, 0.05), 2: (0.13, 0.06), 3: (0.12, 0.07), 4: (0.11, 0.09), 5: (0.05, 0.16)}
-LINK_X, LINK_FROM, LINK_STEP, LINKS = -0.33, 2.62, 0.21, 14
-SETS = {"fangs": ["Fang1", "Fang2", "Fang3"], "point": ["Fang4", "Fang5"], "spine": ["Spine"], "hub": ["Hub", "Grip", "Clasp"], "gear": ["Wheel", "Tooth", "Link"]}
+DRUM = V((0.0, 0, 2.35))
+TIP = V((0.0, 0, 8.5))
+SLIDE = {1: (0.2, 0.1), 2: (-0.2, 0.1), 3: (0.22, 0.14), 4: (-0.22, 0.14), 5: (0.0, 0.34)}
+LINK_X, LINK_FROM, LINK_STEP, LINKS = 0.0, 3.0, 0.3, 10
+SETS = {"fangs": ["Fang1", "Fang2", "Fang3", "Fang4"], "point": ["Fang5", "Spine", "Link"], "hub": ["Hub", "Grip", "Clasp"], "gear": ["Wheel", "Tooth"]}
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
@@ -160,7 +161,7 @@ def material(name, base, rough, metal, wear, under=None, glow=0.0, dirt=0.5, ham
         wave.inputs["Detail"].default_value, wave.inputs["Detail Scale"].default_value = 4, 0.9
         l.new(place((1.3, 1.3, 0.34), (0, 0.16, 0)), wave.inputs["Vector"])
         fold = mul(ramp(wave.outputs["Fac"], 0.1, 0.95), add(0.45, mul(mid, 0.9)))
-        col = mix(col, (0.3, 0.33, 0.39), mul(math_("POWER", fold, 3), 0.5))
+        col = mix(col, (0.3, 0.33, 0.39), mul(math_("POWER", fold, 3), 0.3))
         r = add(r, mul(fold, -0.12))
         high = add(high, mul(fold, folds))
         # and a breath of blue from its temper, toward the edge
@@ -199,7 +200,7 @@ def material(name, base, rough, metal, wear, under=None, glow=0.0, dirt=0.5, ham
     l.new(r, pbr.inputs["Roughness"])
     l.new(k, pbr.inputs["Metallic"])
     if glow:
-        pbr.inputs["Emission Color"].default_value = (0.3, 0.62, 1, 1)
+        pbr.inputs["Emission Color"].default_value = (1, 0.56, 0.12, 1)
         pbr.inputs["Emission Strength"].default_value = glow * 3
     l.new(pbr.outputs[0], out.inputs[0])
     image = n.new("ShaderNodeTexImage")
@@ -208,11 +209,9 @@ def material(name, base, rough, metal, wear, under=None, glow=0.0, dirt=0.5, ham
 
 
 # at night there is little for metal to mirror, so the metals are held below 1 to take the street's light
-material("Steel", (0.085, 0.095, 0.118), 0.36, 0.75, (0.55, 0.58, 0.64), hammer=0.02, grain=0.0012, pits=0.004, rust=0.1, dirt=0.6)
-material("Folded", (0.03, 0.034, 0.045), 0.3, 0.75, (0.66, 0.7, 0.76), folds=0.0013, grain=0.0005, pits=0.002, dirt=0.3)
-material("Edge", (0.8, 0.84, 0.9), 0.15, 0.55, (0.95, 0.97, 1.0), brush=0.0005, pits=0.0006, glow=0.06, dirt=0.08)
+material("Pearl", (0.72, 0.73, 0.76), 0.2, 0.25, (0.95, 0.78, 0.45), under=(0.5, 0.32, 0.1), grain=0.0003, brush=0.0003, dirt=0.45, chip=0.86)
+material("Silver", (0.5, 0.53, 0.58), 0.22, 0.7, (0.95, 0.97, 1.0), brush=0.0006, pits=0.001, dirt=0.4)
 material("Keen", (0.9, 0.93, 0.98), 0.07, 0.4, (0.97, 0.98, 1.0), brush=0.0002, dirt=0.0, keen=0.8)
-material("Lacquer", (0.019, 0.042, 0.26), 0.2, 0.0, (0.82, 0.5, 0.15), under=(0.42, 0.2, 0.05), grain=0.0004, dirt=0.35, chip=0.9)
 material("Brass", (0.78, 0.44, 0.11), 0.26, 0.7, (1.0, 0.76, 0.36), brush=0.0006, pits=0.002, dirt=0.7)
 material("Dark", (0.026, 0.028, 0.033), 0.56, 0.7, (0.28, 0.3, 0.33), grain=0.0035, pits=0.004, rust=0.2)
 material("Leather", (0.062, 0.026, 0.014), 0.66, 0.0, (0.17, 0.085, 0.045), grain=0.006, pits=0.004, dirt=0.9, chip=0.97)
@@ -281,34 +280,6 @@ def rod(a, b, r, mat, sides=14, soft=0.0, r2=None):
     return obj(bm, mat, soft)
 
 
-def bolt(x, z, y, r=0.04):
-    s = 1 if y > 0 else -1
-    return [rod((x, y - s * 0.02, z), (x, y + s * 0.016, z), r, "Edge", 6, 0.006)]
-
-
-def ngon(cx, cz, r, k, turn=0.0):
-    return [(cx + r * math.cos(turn + math.tau * i / k), cz + r * math.sin(turn + math.tau * i / k)) for i in range(k)]
-
-
-def both(fn):
-    return fn(1) + fn(-1)
-
-
-def wedge(spine, edge, half, thin, mat):
-    """A blade's cross-section run along pairs of points: full thickness at the spine side, `thin` at the edge."""
-    bm = bmesh.new()
-    rows = []
-    for (sx, sz), (ex, ez) in zip(spine, edge):
-        rows.append([bm.verts.new(p) for p in ((sx, -half, sz), (sx, half, sz), (ex, thin, ez), (ex, -thin, ez))])
-    for p, q in zip(rows, rows[1:]):
-        for i in range(4):
-            j = (i + 1) % 4
-            bm.faces.new((p[i], p[j], q[j], q[i]))
-    bm.faces.new(rows[0][::-1])
-    bm.faces.new(rows[-1])
-    return obj(bm, mat, 0.006)
-
-
 PARTS = {}
 
 
@@ -331,70 +302,8 @@ def part(name, pieces):
     return o
 
 
-def line(points, step):
-    """The same way, with a point at least every `step`."""
-    out = [points[0]]
-    for a, b in zip(points, points[1:]):
-        k = max(1, round(math.dist(a, b) / step))
-        out += [tuple(x + (y - x) * i / k for x, y in zip(a, b)) for i in range(1, k + 1)]
-    return out
-
-
-def strip(a, b, ya, yb, mat, lift=(0, 1), nick=0.0, seed=1):
-    """A band of the blade's cross-section, both faces, from the line `a` (half thickness ya) to `b` (yb)."""
-    rnd = random.Random(seed)
-    bm = bmesh.new()
-    e = bm.verts.layers.float.new("e")
-    rows = []
-    for i, ((ax, az), (bx, bz)) in enumerate(zip(a, b)):
-        d = V((bx - ax, bz - az)).normalized()
-        cut = 0
-        if nick and 0 < i < len(a) - 1:
-            cut = nick * (rnd.random() ** 3) * 1.0 + (nick * 2.3 if rnd.random() < 0.1 else 0)
-        bx, bz = bx - d.x * cut, bz - d.y * cut
-        row = [bm.verts.new(p) for p in ((ax, -ya, az), (ax, ya, az), (bx, yb, bz), (bx, -yb, bz))]
-        for v, x in zip(row, (lift[0], lift[0], lift[1], lift[1])):
-            v[e] = x
-        rows.append(row)
-    for p, q in zip(rows, rows[1:]):
-        for i in range(4):
-            j = (i + 1) % 4
-            bm.faces.new((p[i], p[j], q[j], q[i]))
-    bm.faces.new(rows[0][::-1])
-    bm.faces.new(rows[-1])
-    return obj(bm, mat)
-
-
 def between(a, b, f):
     return [(x + (u - x) * f, z + (w - z) * f) for (x, z), (u, w) in zip(a, b)]
-
-
-def tube(points, r, mat, sides=10):
-    """A hose through points, smooth."""
-    pts = [V(p) for p in points]
-    p = [2 * pts[0] - pts[1]] + pts + [2 * pts[-1] - pts[-2]]
-    way = []
-    for i in range(1, len(p) - 2):
-        for k in range(6):
-            t = k / 6
-            way.append(0.5 * (2 * p[i] + (p[i + 1] - p[i - 1]) * t + (2 * p[i - 1] - 5 * p[i] + 4 * p[i + 1] - p[i + 2]) * t * t + (3 * p[i] - p[i - 1] - 3 * p[i + 1] + p[i + 2]) * t ** 3))
-    way.append(pts[-1])
-    bm = bmesh.new()
-    rows = []
-    up = V((0.3, 1, 0.1)).normalized()
-    for i, c in enumerate(way):
-        d = (way[min(i + 1, len(way) - 1)] - way[max(i - 1, 0)]).normalized()
-        x = d.cross(up).normalized()
-        y = d.cross(x)
-        rr = r * (1.0 if i % 2 else 0.88)  # ribbed
-        rows.append([bm.verts.new(c + (x * math.cos(a) + y * math.sin(a)) * rr) for a in (math.tau * k / sides for k in range(sides))])
-    for a, b in zip(rows, rows[1:]):
-        for k in range(sides):
-            j = (k + 1) % sides
-            bm.faces.new((a[k], a[j], b[j], b[k]))
-    bm.faces.new(rows[0][::-1])
-    bm.faces.new(rows[-1])
-    return obj(bm, mat)
 
 
 def lathe(rings, mat, sides=16, turn=0.0, tilt=0.0):
@@ -435,51 +344,8 @@ def nut(x, z, y, r=0.05, mat="Brass"):
     return [rod((x, y - s * 0.02, z), (x, y + s * 0.01, z), r * 1.35, "Dark", 14, 0.004), rod((x, y, z), (x, y + s * 0.034, z), r, mat, 6, 0.008)]
 
 
-def glyph(text, x, z, size, y, mat="Brass", fine=1):
-    """Raised lettering, read from outside on either face."""
-    s = 1 if y > 0 else -1
-    cu = bpy.data.curves.new("t", "FONT")
-    cu.body, cu.size, cu.align_x, cu.align_y = text, size, "CENTER", "CENTER"
-    cu.font = bpy.data.fonts.load(FONT, check_existing=True)
-    cu.extrude, cu.resolution_u = 0.012, fine
-    o = bpy.data.objects.new("t", cu)
-    me = bpy.data.meshes.new_from_object(o)
-    bpy.data.objects.remove(o)
-    me.materials.clear()
-    me.materials.append(MATS[mat]["m"])
-    face = Matrix.Rotation(math.pi / 2, 4, "X") if s < 0 else Matrix.Rotation(math.pi, 4, "Z") @ Matrix.Rotation(math.pi / 2, 4, "X")
-    me.transform(Matrix.Translation((x, y, z)) @ face)
-    o = bpy.data.objects.new("o", me)
-    scene.collection.objects.link(o)
-    return o
-
-
-def inset(points, d):
-    """The outline drawn in by d (points run one way round)."""
-    k = len(points)
-    area = sum(points[i][0] * points[(i + 1) % k][1] - points[(i + 1) % k][0] * points[i][1] for i in range(k))
-    sgn = 1 if area > 0 else -1
-    out = []
-    for i in range(k):
-        a, b, c = (V(points[(i + j) % k]) for j in (-1, 0, 1))
-        n0, n1 = (b - a).normalized(), (c - b).normalized()
-        p0, p1 = V((-n0.y, n0.x)) * sgn, V((-n1.y, n1.x)) * sgn
-        m = (p0 + p1).normalized()
-        out.append(tuple(b + m * d / max(0.45, m.dot(p0))))
-    return out
-
-
-def armour(points, s, y0, y1, trim=True, bolts=(), rim=0.055):
-    """A shell of blue lacquer on a brass bed that shows all round it, with a raised middle."""
-    got = [slab(points, *sorted((s * y0, s * y1)), "Lacquer", 0.02), slab(inset(points, rim), *sorted((s * (y1 - 0.01), s * (y1 + 0.022))), "Lacquer", 0.012)]
-    if trim:
-        got.append(slab(inset(points, -0.022), *sorted((s * (y0 - 0.02), s * (y0 + (y1 - y0) * 0.45))), "Brass", 0.008))
-    for x, z in bolts:
-        got += nut(x, z, s * (y1 + 0.022), 0.034)
-    return got
-
-
 SIDES = (1, -1)
+
 
 def bez(points, n=22):
     """A Bezier curve through its control points."""
@@ -514,215 +380,248 @@ def band(a, b, ya, yb, mat, lift=(0, 1), walls=()):
     return obj(bm, mat, hidden=hidden)
 
 
-def leaf(edge, ridge, back, half, seed, thread=True):
-    """One curved blade: a ridge, ground down to an edge on both sides, all three meeting in a point."""
-    rnd = random.Random(seed)
-    n = len(edge)
-    fat = [half * max(0.0, 1 - i / (n - 1)) ** 0.6 + 0.002 for i in range(n)]
-    nicked = []
-    for i, (p, r) in enumerate(zip(edge, ridge)):
-        cut = 0.012 * rnd.random() ** 4 if 2 < i < n - 3 else 0
-        nicked.append(tuple(V(p) + (V(r) - V(p)) * cut))
-    f, g = 0.56, 0.5
-    mid = [0.5 * y for y in fat]
-    got = [
-        band(ridge, between(ridge, edge, f), fat, mid, "Folded", (0, 0.92), (0, 2)),
-        band(between(ridge, edge, f), nicked, mid, [0.0025] * n, "Keen", walls=(0,)),
-        band(ridge, between(ridge, back, g), fat, mid, "Folded", (0, 0.92), (0, 2)),
-        band(between(ridge, back, g), back, mid, [0.0025] * n, "Keen", walls=(0,)),
-    ]
-    if thread:
-        at = lambda q: [y * (1 - 0.5 * q / f) + 0.006 for y in fat]
-        got.append(band(between(ridge, edge, f - 0.035), between(ridge, edge, f + 0.03), at(f - 0.035), at(f + 0.03), "Glow"))
-    return got
-
-
 SIDES = (1, -1)
 
-# ---------------------------------------------------------------- the grip: leather over steel, and a claw to balance it
-g = [lathe([(-1.02, 0.115), (0.46, 0.125)], "Dark", 12)]
+
+def feather(root, mid, tip, wide, half, mat, n=14):
+    """A curved blade from a root out to a point, ground to an edge on both sides. wide < 0: bent the other way."""
+    c = bez([root, mid, tip], n)
+    edge, back = [], []
+    for i, p in enumerate(c):
+        q = (V(c[min(i + 1, n)]) - V(c[max(i - 1, 0)])).normalized()
+        t = i / n
+        k = wide * (1 - t) ** 0.7 * (0.75 + 1.8 * t * (1 - t))
+        edge.append((p[0] + q.y * k, p[1] - q.x * k))
+        back.append((p[0] - q.y * k * 0.55, p[1] + q.x * k * 0.55))
+    fat = [half * (1 - i / n) ** 0.6 + 0.003 for i in range(n + 1)]
+    mid_ = [0.55 * y for y in fat]
+    return [
+        band(c, between(c, edge, 0.55), fat, mid_, mat, (0, 0.9), (0, 2)), band(between(c, edge, 0.55), edge, mid_, [0.003] * (n + 1), "Keen", walls=(0,)),
+        band(c, between(c, back, 0.5), fat, mid_, mat, (0, 0.9), (0, 2)), band(between(c, back, 0.5), back, mid_, [0.003] * (n + 1), "Keen", walls=(0,)),
+    ]
+
+
+def inlay(points, wide, s, y, mat="Brass", high=0.014):
+    """A thin raised line let into a face, along a way; it thins to nothing at its end."""
+    n = len(points) - 1
+    a, b = [], []
+    for i, p in enumerate(points):
+        q = (V(points[min(i + 1, n)]) - V(points[max(i - 1, 0)])).normalized()
+        k = wide * (1 - 0.75 * (i / n) ** 3)
+        a.append((p[0] + q.y * k, p[1] - q.x * k))
+        b.append((p[0] - q.y * k, p[1] + q.x * k))
+    bm = bmesh.new()
+    rows = [[bm.verts.new(c) for c in ((u[0], s * (y - 0.03), u[1]), (u[0], s * (y + high), u[1]), (w[0], s * (y + high), w[1]), (w[0], s * (y - 0.03), w[1]))] for u, w in zip(a, b)]
+    for p, q in zip(rows, rows[1:]):
+        for i in range(4):
+            j = (i + 1) % 4
+            bm.faces.new((p[i], p[j], q[j], q[i]))
+    bm.faces.new(rows[0][::-1])
+    bm.faces.new(rows[-1])
+    return obj(bm, mat)
+
+
+def scroll(x, z, r, turn, way, n=22, rounds=1.35):
+    """A tendril: it runs in and curls up."""
+    return [(x + way * r * (1 - 0.82 * i / n) * math.cos(turn + math.tau * rounds * i / n), z + r * (1 - 0.82 * i / n) * math.sin(turn + math.tau * rounds * i / n)) for i in range(n + 1)]
+
+
+# ---------------------------------------------------------------- the grip: leather over steel, and a shard of light set in gold
+g = [lathe([(-1.02, 0.115), (0.5, 0.125)], "Dark", 12)]
 for i in range(13):
     z = -0.93 + i * 0.1
     r = 0.15 + 0.012 * math.sin(i / 12 * math.pi)
     g.append(lathe([(z, r - 0.02), (z + 0.018, r), (z + 0.075, r + 0.004), (z + 0.1, r - 0.022)], "Leather", 14, tilt=0.045))
 for z in (-1.1, 0.34):  # collars, milled round the rim
-    bm_pts = [(0.205 if k % 2 else 0.188) for k in range(28)]
     c = rod((0, 0, z), (0, 0, z + 0.1), 0.2, "Brass", 28, 0)
     for v in c.data.vertices:
         k = round((math.atan2(v.co.y, v.co.x) % math.tau) / math.tau * 28) % 28
-        f = bm_pts[k] / 0.2
+        f = (0.205 if k % 2 else 0.188) / 0.2
         v.co.x, v.co.y = v.co.x * f, v.co.y * f
-    g += [c, lathe([(z - 0.03, 0.15), (z - 0.03, 0.18), (z + 0.13, 0.18), (z + 0.13, 0.15)], "Steel", 18)]
+    g += [c, lathe([(z - 0.03, 0.15), (z - 0.03, 0.18), (z + 0.13, 0.18), (z + 0.13, 0.15)], "Pearl", 18)]
 g += [
-    lathe([(-1.56, 0.12), (-1.5, 0.2), (-1.38, 0.25), (-1.34, 0.25)], "Lacquer", 8, math.pi / 8),
-    lathe([(-1.34, 0.215), (-1.29, 0.215)], "Glow", 16),
-    lathe([(-1.29, 0.25), (-1.24, 0.25), (-1.13, 0.19)], "Lacquer", 8, math.pi / 8),
-    lathe([(-1.6, 0.14), (-1.58, 0.17), (-1.53, 0.17), (-1.51, 0.14)], "Brass", 8, math.pi / 8),
-    *leaf(bez([(0.17, -1.5), (0.3, -1.8), (0.1, -2.1), (-0.28, -2.28)], 12), bez([(0.0, -1.5), (0.1, -1.8), (-0.02, -2.05), (-0.28, -2.28)], 12), bez([(-0.15, -1.5), (-0.06, -1.75), (-0.1, -2.0), (-0.28, -2.28)], 12), 0.1, 9, False),
+    lathe([(-1.42, 0.12), (-1.38, 0.2), (-1.22, 0.25), (-1.16, 0.25), (-1.1, 0.18)], "Pearl", 8, math.pi / 8),
+    lathe([(-1.3, 0.2), (-1.28, 0.262), (-1.22, 0.275), (-1.19, 0.2)], "Brass", 8, math.pi / 8),
+    lathe([(-1.47, 0.1), (-1.45, 0.17), (-1.39, 0.17), (-1.37, 0.1)], "Brass", 8, math.pi / 8),
+    lathe([(-2.0, 0.004), (-1.6, 0.13), (-1.46, 0.1), (-1.4, 0.04)], "Glow", 6),
 ]
+for i in range(4):  # gold leaves round the shard
+    o = feather((0.13, -1.38), (0.24, -1.6), (0.06, -1.9), 0.06, 0.045, "Brass", 6)
+    for q in o:
+        q.data.transform(Matrix.Rotation(math.pi / 2 * i + math.pi / 4, 4, "Z"))
+    g += o
 part("Grip", g)
 
-# ---------------------------------------------------------------- the wheel: saw teeth, a brass rim, five bent spokes, and light between them
+# ---------------------------------------------------------------- the ring: gold on both faces of the blade, hooked like a sun, and it turns
 CX, CZ = DRUM.x, DRUM.z
 polar = lambda r, a: (CX + r * math.cos(a), CZ + r * math.sin(a))
+NEAR, FAR = 0.2, 0.3  # between these depths it runs, clear of the blade it turns over
+RAYS = 15
 w = []
-k = 15
-for y0, y1, lo, hi, mat in ((-0.055, 0.055, 0.8, 1.02, "Edge"), (-0.085, 0.085, 0.78, 0.9, "Steel")):
-    pts = []
-    for i in range(k):
-        a = math.tau * i / k
-        pts += [polar(hi, a), polar(hi - 0.1, a + 0.022), polar(lo, a + 0.07), polar(lo + 0.03, a + 0.2), polar(lo + (hi - lo) * 0.55, a + 0.31)]
-    w.append(slab(pts, y0, y1, mat, 0.01, [ngon(CX, CZ, 0.72, 40)]))
 for s in SIDES:
-    w.append(ring(CX, CZ, 0.66, 0.79, *sorted((s * 0.02, s * 0.115)), "Brass", 60, 0.012, teeth=1))
-    w += [o for i in range(k) for o in [rod((*polar(0.725, math.tau * (i + 0.3) / k)[:1], s * 0.1, polar(0.725, math.tau * (i + 0.3) / k)[1]), (polar(0.725, math.tau * (i + 0.3) / k)[0], s * 0.128, polar(0.725, math.tau * (i + 0.3) / k)[1]), 0.022, "Dark", 6)]]
-    w.append(ring(CX, CZ, 0.13, 0.24, *sorted((s * 0.02, s * 0.13)), "Brass", 30, 0.012))
-for i in range(5):  # spokes
-    a = math.tau * i / 5
-    out_, in_ = [polar(r, a + 0.55 * (r - 0.2) ** 1.0 + 0.13 / (1 + 2 * r)) for r in (0.2, 0.34, 0.5, 0.7)], [polar(r, a + 0.55 * (r - 0.2) - 0.13 / (1 + 2 * r) - 0.06 * (r < 0.3)) for r in (0.7, 0.5, 0.34, 0.2)]
-    w.append(slab(out_ + in_, -0.08, 0.08, "Steel", 0.014))
-seat = lambda i: polar(0.47, math.tau * (i + 0.5) / 5 + 0.15)
-for i in range(5):
-    w.append(ring(*seat(i), 0.105, 0.15, -0.1, 0.1, "Brass", 20, 0.01))
-    for r in (0.3, 0.64):  # what holds the seat between hub and rim
-        q = math.tau * (i + 0.5) / 5 + 0.15
-        a0, a1 = polar(r - 0.1, q), polar(r + 0.06, q)
-        w.append(rod((a0[0], 0, a0[1]), (a1[0], 0, a1[1]), 0.045, "Dark", 8))
+    d = lambda a, b: sorted((s * a, s * b))
+    w.append(ring(CX, CZ, 1.1, 1.36, *d(NEAR, 0.285), "Brass", 50, 0.014))
+    w.append(ring(CX, CZ, 1.29, 1.4, *d(NEAR + 0.015, FAR + 0.005), "Brass", 80, 0.006, teeth=1))
+    w.append(ring(CX, CZ, 1.085, 1.135, *d(NEAR + 0.01, FAR), "Brass", 50, 0.01))
+    w.append(ring(CX, CZ, 1.185, 1.235, *d(0.27, 0.296), "Glow", 50, 0))
+    w.append(ring(CX, CZ, 0.95, 1.1, *d(NEAR + 0.02, 0.262), "Pearl", 50, 0.012))
+    w.append(ring(CX, CZ, 0.925, 0.965, *d(NEAR + 0.01, 0.275), "Brass", 50, 0.008))
+    for i in range(5):
+        a = math.tau * (i + 0.5) / 5
+        w.append(ring(*polar(1.1, a), 0.105, 0.165, *d(NEAR, 0.335), "Brass", 20, 0.01))
+        for j in range(1, 6):  # marks between one stone and the next
+            b = a + math.tau / 5 * j / 6
+            w.append(slab([polar(0.985, b - 0.014), polar(1.065, b - 0.014), polar(1.065, b + 0.014), polar(0.985, b + 0.014)], *d(0.25, 0.276), "Brass", 0.004))
+    for i in range(RAYS):
+        a = math.tau * i / RAYS
+        long = (0.5, 0.3, 0.38)[i % 3]
+        for q in feather(polar(1.36, a), polar(1.4 + long * 0.7, a + 0.05), polar(1.38 + long, a + 0.36), -0.13, 0.045, "Silver", 5):
+            q.data.transform(Matrix.Translation((0, s * 0.25, 0)))
+            w.append(q)
+        w += [rod((polar(1.325, a + 0.08)[0], s * 0.29, polar(1.325, a + 0.08)[1]), (polar(1.325, a + 0.08)[0], s * 0.322, polar(1.325, a + 0.08)[1]), 0.022, "Pearl", 6)]
 part("Wheel", w)
-
-c = seat(0)
-t = [rod((c[0], -0.085, c[1]), (c[0], 0.085, c[1]), 0.108, "Glow", 18, 0.02)]
+seat = polar(1.1, math.tau * 0.5 / 5)
+t = []
 for s in SIDES:
-    for d in (-1, 1):
-        q = math.radians(45)
-        ux, uz = math.cos(q) * 0.108, math.sin(q) * 0.108 * d
-        nx, nz = -uz * 0.13, ux * 0.13
-        t.append(slab([(c[0] - ux - nx, c[1] - uz - nz), (c[0] + ux - nx, c[1] + uz - nz), (c[0] + ux + nx, c[1] + uz + nz), (c[0] - ux + nx, c[1] - uz + nz)], *sorted((s * 0.07, s * 0.1)), "Steel", 0.003))
+    t.append(rod((seat[0], s * 0.22, seat[1]), (seat[0], s * 0.375, seat[1]), 0.108, "Glow", 8, 0, 0.055))
 part("Tooth", t)
 
-# ---------------------------------------------------------------- the frame: a crescent that carries the wheel, and a spine open like a bridge
-h, hub = [], []
+# ---------------------------------------------------------------- the blade's outline, and the one ridge everything stands on
+N = 60
+RIM = bez([(0.42, 0.74), (0.34, 2.9), (1.5, 4.8), (1.2, 6.5), (TIP.x, TIP.z)], N)
 
 
-def arc(r, a0, a1, n):
-    return [polar(r, math.radians(a0 + (a1 - a0) * i / n)) for i in range(n + 1)]
+def rim_at(z):
+    for (x0, z0), (x1, z1) in zip(RIM, RIM[1:]):
+        if z0 <= z <= z1:
+            return x0 + (x1 - x0) * (z - z0) / (z1 - z0)
+    return 0.0
 
 
-BACK = [(-0.94, 2.5), (-0.8, 3.2), (-0.7, 3.9), (-0.64, 4.6), (-0.6, 5.2), (-0.52, 5.62)]  # the line of its back
-back_at = lambda z: next(a[0] + (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1]) for a, b in zip(BACK, BACK[1:]) if z <= b[1])
-plate = [(-0.02, 2.5), *[(-0.02, z) for z in (5.3,)], (-0.12, 5.62), (-0.34, 5.86), *BACK[::-1]]
-# windows: a truss, so that the chain shows and the street shows past it
-win = []
-zs = [3.72, 4.06, 4.4, 4.74, 5.08, 5.42]
-for i, (z0, z1) in enumerate(zip(zs, zs[1:])):
-    l0, l1, r = back_at(z0) + 0.1, back_at(z1) + 0.1, -0.13
-    win.append([(l0, z0 + 0.045), (r, z0 + 0.045), (l1, z1 - 0.0)] if i % 2 == 0 else [(l0 + 0.0, z0 + 0.0), (r, z1 - 0.045), (l1, z1 - 0.045)])
+def leaf(s, rows, fat, hook=0.0, flat=0.62):
+    """One side of the blade between heights: pearl, then a bevel ground to nothing. hook: its lower corner runs out to a barb."""
+    n = len(rows) - 1
+    edge = [(s * (rim_at(z) + hook * (1 - j / n) ** 2.6), z - 0.9 * hook * (1 - j / n) ** 3 - 0.3 * hook) for j, z in enumerate(rows)]
+    inner = [(s * INNER, z) for z in rows]
+    at = between(inner, edge, flat)
+    y1 = [0.72 * f for f in fat]
+    got = [band(inner, at, fat, y1, "Pearl", (0, 0.5), (2,)), band(at, edge, y1, [0.0025] * (n + 1), "Keen", (0.6, 1), (0,))]
+    for m in SIDES:  # gold where they meet
+        bm_ = inlay(at, 0.022, m, sum(y1) / len(y1), "Brass", 0.012) if max(y1) - min(y1) < 0.004 else None
+        if bm_:
+            got.append(bm_)
+    return got, inner, edge
+
+
+INNER = 0.24
+steps = lambda a, b, n: [a + (b - a) * i / n for i in range(n + 1)]
+h = []
+# the foot of the blade, inside the ring: it does not move
 for s in SIDES:
-    # the crescent
-    hub.append(slab(arc(1.2, 74, 262, 30) + arc(0.6, 262, 74, 24), *sorted((s * 0.145, s * 0.235)), "Steel", 0.02))
-    for a0, a1 in ((80, 124), (129, 174), (186, 218), (223, 256)):
-        hub += armour(arc(1.15, a0, a1, 8) + arc(0.7, a1, a0, 7), s, 0.2, 0.275, bolts=[polar(1.05, math.radians(a0 + 6)), polar(1.05, math.radians(a1 - 6))], rim=0.045)
-    hub.append(slab(arc(0.64, 76, 260, 26) + arc(0.58, 260, 76, 26), *sorted((s * 0.15, s * 0.29)), "Brass", 0.008))
-    # the arm to the axle, and the axle
-    hub.append(slab([(-1.24, 1.62), (-1.24, 1.38), (-0.6, 1.4), (-0.1, 1.34), (0.12, 1.42), (0.15, 1.5), (0.12, 1.58), (-0.1, 1.66), (-0.6, 1.6)], *sorted((s * 0.15, s * 0.3)), "Steel", 0.02))
-    hub.append(ring(CX, CZ, 0.1, 0.19, *sorted((s * 0.28, s * 0.34)), "Brass", 30, 0.01))
-    hub.append(rod((CX, s * 0.28, CZ), (CX, s * 0.37, CZ), 0.095, "Edge", 6, 0.014))
-    hub += nut(-1.08, 1.5, s * 0.3, 0.045)
-    hub += nut(-0.48, 1.5, s * 0.3, 0.032)
-    # the spine's two sides
-    h.append(slab(plate, *sorted((s * 0.17, s * 0.25)), "Steel", 0.016, win))
-    h += armour([(-0.1, 2.72), (-0.1, 3.5), (-0.22, 3.62), (-0.68, 3.62), (-0.79, 3.0), (-0.82, 2.72)], s, 0.23, 0.285, bolts=[(-0.17, 2.8), (-0.18, 3.48), (-0.66, 3.52)])
-    h += [glyph(ch, -0.44, 2.98 + 0.33 * i, 0.3, s * 0.31, fine=2) for i, ch in enumerate("\u4eba\u5b88")]
-    h += armour([(-0.16, 5.5), (-0.34, 5.76), (-0.48, 5.6), (-0.52, 5.48)], s, 0.23, 0.275, rim=0.035)
-    for i, z in enumerate(zs):  # a bolt at each joint of the truss
-        h += nut(-0.075 if i % 2 else back_at(z) + 0.06, z, s * 0.25, 0.03)
-        h += nut(back_at(z) + 0.06 if i % 2 else -0.075, z, s * 0.25, 0.022, "Edge")
-# between the two sides: walls, and the light the fangs cover
-h += [
-    slab([(-0.1, 2.5), (-0.03, 2.5), (-0.03, 5.34), (-0.1, 5.4)], -0.2, 0.2, "Dark", 0.008),
-    slab([(-0.04, 2.56), (0.03, 2.56), (0.03, 5.24), (-0.04, 5.24)], -0.12, 0.12, "Glow", 0),
-    slab([(-0.12, 5.3), (0.0, 5.3), (-0.1, 5.6), (-0.33, 5.82), (-0.5, 5.6), (-0.5, 5.5), (-0.32, 5.66), (-0.16, 5.5)], -0.13, 0.13, "Glow", 0),
-    slab([*BACK, *[(x + 0.09, z) for x, z in BACK[::-1]]], -0.2, 0.2, "Dark", 0.01),
-    slab([*[(x + 0.085, z) for x, z in BACK[1:5]], *[(x + 0.115, z) for x, z in BACK[4:0:-1]]], -0.1, 0.1, "Glow", 0),
-    slab([(-0.94, 2.36), (-0.02, 2.5), (-0.02, 2.66), (-0.9, 2.66)], -0.2, 0.2, "Dark", 0.01),
-]
-hub += [
-    # the crescent's back, and where the grip goes in
-    slab(arc(1.19, 96, 250, 24) + arc(1.08, 250, 96, 24), -0.18, 0.18, "Dark", 0.01),
-    slab([(-0.28, 0.3), (0.2, 0.3), (0.24, 0.42), (0.1, 0.5), (-0.3, 0.46)], -0.24, 0.24, "Brass", 0.024),
-    # a horn over the fingers
-    slab(bez([(0.14, 0.31), (0.6, 0.26), (1.05, 0.38), (1.36, 0.86)], 10) + bez([(1.36, 0.86), (1.0, 0.6), (0.62, 0.46), (0.14, 0.47)], 10), -0.14, 0.14, "Steel", 0.03),
-    slab(bez([(0.9, 0.38), (1.12, 0.46), (1.28, 0.62), (1.42, 1.0)], 6) + bez([(1.42, 1.0), (1.2, 0.76), (1.06, 0.64), (0.9, 0.54)], 6), -0.1, 0.1, "Edge", 0.02),
-]
-# four short pipes down the back: what drives the swing
-for z, r in ((2.98, 0.125), (3.66, 0.115), (4.34, 0.105), (5.02, 0.095)):
-    x = back_at(z)
-    d = V((-0.94, 0, -0.34)).normalized()
-    p = V((x + 0.04, 0, z))
-    h += [
-        rod(p, p + d * 0.2, r * 1.15, "Steel", 12, 0.012),
-        rod(p + d * 0.16, p + d * 0.42, r * 0.86, "Dark", 14, 0.008, r * 1.1),
-        rod(p + d * 0.38, p + d * 0.46, r * 1.22, "Brass", 16, 0.014),
-        rod(p + d * 0.44, p + d * 0.468, r * 0.82, "Glow", 14),
-    ]
-    h.append(slab([(x + 0.06, z + 0.16), (back_at(min(z + 0.5, 5.6)) + 0.06, z + 0.5), (x - 0.03, z + 0.4), (x - 0.08, z + 0.2)], -0.13, 0.13, "Brass", 0.016))
+    got, inner, edge = leaf(s, steps(0.78, 3.66, 20), [0.17] * 21)
+    h += got
+    for m in SIDES:
+        c = between(inner, edge, 0.32)
+        h.append(inlay(c[13:20], 0.012, m, 0.16, "Brass"))
+# the ridge: two gold ribs with a slot between them that the light runs up
+for s in SIDES:
+    rib = [(s * 0.075, 0.74), (s * 0.25, 0.74), (s * 0.25, 5.95), (s * 0.2, 6.1), (s * 0.075, 6.1)]
+    h.append(slab(rib, -0.19, 0.19, "Brass", 0.016))
+    h.append(slab([(s * 0.13, 0.8), (s * 0.2, 0.8), (s * 0.2, 5.95), (s * 0.13, 6.0)], -0.215, 0.215, "Pearl", 0.01))
+    h.append(slab([(s * 0.082, 2.9), (s * 0.1, 2.9), (s * 0.1, 6.05), (s * 0.082, 6.05)], -0.204, 0.204, "Glow", 0))
+    # the light the plates cover, and the gold flames that stand between them
+    glow_ = [(s * 0.22, 3.6), *[(s * (rim_at(z) * 0.62), z) for z in steps(3.66, 6.05, 12)], (s * 0.22, 6.15)]
+    h.append(slab(glow_, -0.05, 0.05, "Glow", 0))
+    for z, k in ((3.68, 1.0), (4.78, 1.15), (5.84, 1.1)):
+        x = rim_at(z)
+        h += feather((s * 0.24, z - 0.12), (s * (x + 0.05), z - 0.3), (s * (x + 0.42 * k), z + 0.5 * k), s * 0.15, 0.085, "Brass", 12)
+for z in (0.82, 1.1, 3.75, 4.6, 5.4):  # bridges across the slot
+    h.append(slab([(-0.09, z), (0.09, z), (0.09, z + 0.07), (-0.09, z + 0.07)], -0.17, 0.17, "Brass", 0.008))
 part("Spine", h)
-part("Hub", hub)
 
-# ---------------------------------------------------------------- the five fangs
-def side_fang(zc, reach, up, half, seed, base=0.44):
-    tip = (reach, zc + up)
-    n = 20
-    o = leaf(
-        bez([(-0.02, zc - base * 0.84), (reach * 0.62, zc - base * 0.8), (reach, zc + up * 0.12), tip], n),
-        bez([(-0.02, zc - base * 0.1), (reach * 0.45, zc - 0.04), (reach * 0.8, zc + up * 0.3), tip], n),
-        bez([(-0.02, zc + base * 0.78), (reach * 0.35, zc + base * 0.72), (reach * 0.72, zc + up * 0.55), tip], n), half, seed)
-    # the shoe it slides on
-    o.append(slab([(-0.06, zc - 0.33), (0.1, zc - 0.33), (0.17, zc - 0.24), (0.17, zc + 0.22), (0.1, zc + 0.31), (-0.06, zc + 0.31)], -0.215, 0.215, "Steel", 0.02))
-    for z in (zc - 0.17, zc + 0.15):  # the pins it slides on
-        o.append(rod((-0.24, 0, z), (0.0, 0, z), 0.055, "Brass", 12))
-    for s in SIDES:
-        o.append(slab([(0.0, zc - 0.25), (0.09, zc - 0.25), (0.13, zc - 0.2), (0.13, zc + 0.18), (0.09, zc + 0.23), (0.0, zc + 0.23)], *sorted((s * 0.2, s * 0.24)), "Brass", 0.01))
-        o += nut(0.065, zc - 0.13, s * 0.24, 0.03, "Edge") + nut(0.065, zc + 0.11, s * 0.24, 0.03, "Edge")
+# ---------------------------------------------------------------- four plates and the point: each slides out when its tooth is wound, and shows the light
+def side(s, z0, z1, seed):
+    n = 14
+    rows = steps(z0 + 0.03, z1 - 0.03, n)
+    o, inner, edge = leaf(s, rows, [0.165] * (n + 1), 0.17)
+    f = lambda u, v_: tuple(V(between(inner, edge, u)[int(v_ * n)]))
+    for m in SIDES:
+        y = 0.15
+        # a gold border, a tendril, and a cut of light
+        box = [f(0.07, 0.07), f(0.5, 0.1), f(0.53, 0.5), f(0.5, 0.93), f(0.07, 0.93)]
+        for p, q in zip(box, box[1:] + box[:1]):
+            o.append(inlay([tuple(V(p).lerp(V(q), i / 4)) for i in range(5)], 0.011, m, y, "Brass"))
+        c = V(f(0.29, 0.5))
+        r = 0.62 * abs(f(0.5, 0.5)[0] - f(0.07, 0.5)[0]) / 2
+        o.append(inlay(scroll(c.x, c.y + 0.22, r, -math.pi / 2, s), 0.017, m, y))
+        o.append(inlay(scroll(c.x, c.y - 0.22, r * 0.86, math.pi / 2, -s, rounds=-1.2), 0.015, m, y))
+        o.append(slab([(c.x, c.y - 0.1), (c.x + 0.055, c.y), (c.x, c.y + 0.1), (c.x - 0.055, c.y)], *sorted((m * 0.14, m * 0.195)), "Glow", 0.006))
+        o.append(slab([(c.x, c.y - 0.14), (c.x + 0.085, c.y), (c.x, c.y + 0.14), (c.x - 0.085, c.y)], *sorted((m * 0.13, m * 0.172)), "Brass", 0.006))
+    for v_ in (0.25, 0.75):  # the pins it slides on
+        z = rows[int(v_ * n)]
+        o.append(rod((s * 0.02, 0, z), (s * 0.3, 0, z), 0.05, "Brass", 10))
     return o
 
 
-for i, (zc, reach, up, half) in enumerate(((2.9, 1.5, 0.98, 0.17), (3.6, 1.44, 1.04, 0.168), (4.28, 1.34, 1.08, 0.165), (4.94, 1.2, 1.12, 0.16)), 1):
-    part(f"Fang{i}", side_fang(zc, reach, up, half, i))
-TX, TZ = TIP.x, TIP.z
-o = leaf(
-    bez([(-0.04, 5.24), (1.0, 5.2), (0.92, 6.3), (TX, TZ)], 30),
-    bez([(-0.14, 5.48), (0.1, 5.7), (0.36, 6.3), (TX, TZ)], 30),
-    bez([(-0.5, 5.64), (-0.64, 5.95), (-0.3, 6.5), (TX, TZ)], 30), 0.18, 7)
-o += [rod((-0.22 + d, 0, 5.3 + d), (-0.12 + d, 0, 5.75 + d), 0.06, "Brass", 12) for d in (0.0,)]
-o.append(slab([(-0.06, 5.28), (0.06, 5.26), (0.14, 5.4), (-0.02, 5.74), (-0.3, 6.02), (-0.54, 5.78), (-0.5, 5.64), (-0.34, 5.86), (-0.12, 5.64)], -0.22, 0.22, "Steel", 0.02))
+for i, (s, z0, z1) in enumerate(((1, 3.68, 4.78), (-1, 3.68, 4.78), (1, 4.78, 5.84), (-1, 4.78, 5.84)), 1):
+    part(f"Fang{i}", side(s, z0, z1, i))
+n = 22
+o = []
+rows = [5.88 + (TIP.z - 5.88) * (1 - (1 - i / n) ** 1.3) for i in range(n + 1)]
+fat = [0.17 * (1 - i / n) ** 0.55 + 0.003 for i in range(n + 1)]
 for s in SIDES:
-    o += nut(-0.03, 5.56, s * 0.22, 0.035) + nut(-0.34, 5.92, s * 0.22, 0.035)
+    edge = [(s * (rim_at(z) + 0.18 * (1 - j / n) ** 5), z - 0.2 * (1 - j / n) ** 5 - 0.06 * (1 - j / n)) for j, z in enumerate(rows)]
+    edge[-1] = (TIP.x, TIP.z)
+    inner = [(TIP.x, z) for z in rows]
+    a, b = between(inner, edge, 0.14), between(inner, edge, 0.62)
+    y1 = [0.72 * f + 0.001 for f in fat]
+    o += [band(inner, a, [f + 0.02 for f in fat], fat, "Brass", (0, 0.2)), band(a, b, fat, y1, "Pearl", (0, 0.5), (2,)), band(b, edge, y1, [0.0025] * (n + 1), "Keen", (0.6, 1), (0,))]
+    y = lambda f0: [q * (1 - 0.28 * (f0 - 0.14) / 0.48) + 0.011 for q in fat]
+    o.append(band(between(inner, edge, 0.6), between(inner, edge, 0.645), y(0.6), y(0.64), "Brass"))
+    o.append(band(between(inner, edge, 0.25)[:16], between(inner, edge, 0.3)[:16], y(0.25)[:16], y(0.3)[:16], "Brass"))
+for m in SIDES:
+    o.append(slab([(0, 6.1), (0.1, 6.36), (0, 7.05), (-0.1, 6.36)], *sorted((m * 0.14, m * 0.235)), "Glow", 0.01))
+    o.append(slab([(0, 5.98), (0.16, 6.35), (0, 7.25), (-0.16, 6.35)], *sorted((m * 0.13, m * 0.205)), "Brass", 0.01))
+o.append(slab([(-0.05, 5.7), (0.05, 5.7), (0.05, 6.1), (-0.05, 6.1)], -0.06, 0.06, "Brass", 0.01))
 part("Fang5", o)
 
-# ---------------------------------------------------------------- what it hangs from: a plate on the back and two claws
-q = [slab([(-0.78, 2.66), (0.02, 2.66), (0.1, 2.8), (0.1, 3.42), (0.02, 3.56), (-0.66, 3.56), (-0.78, 3.4)], -0.46, -0.33, "Dark", 0.03)]
-q.append(slab([(-0.66, 2.78), (-0.06, 2.78), (-0.02, 2.86), (-0.02, 3.36), (-0.06, 3.44), (-0.58, 3.44), (-0.66, 3.34)], -0.5, -0.44, "Brass", 0.02))
-for z in (2.72, 3.42):
-    q.append(slab([(-1.0, z), (-0.7, z), (-0.7, z + 0.12), (-1.0, z + 0.12)], -0.46, -0.35, "Brass", 0.016))
-    q.append(slab([(-1.02, z), (-0.9, z), (-0.9, z + 0.12), (-1.02, z + 0.12)], -0.46, 0.1, "Brass", 0.016))
+# ---------------------------------------------------------------- the hilt: the stone the ring turns about, and the guard's wings
+hub = []
+for s in SIDES:
+    d = lambda a, b: sorted((s * a, s * b))
+    hub.append(ring(CX, CZ, 0.27, 0.42, *d(0.14, 0.33), "Brass", 40, 0.014))
+    hub.append(ring(CX, CZ, 0.4, 0.5, *d(0.14, 0.27), "Brass", 50, 0.008, teeth=1))
+    hub.append(ring(CX, CZ, 0.5, 0.56, *d(0.14, 0.22), "Pearl", 40, 0.01))
+    hub.append(rod((CX, s * 0.1, CZ), (CX, s * 0.4, CZ), 0.28, "Glow", 8, 0, 0.15))
+    for i in range(8):
+        a = math.pi / 8 + i * math.pi / 4
+        hub.append(slab([polar(0.38, a - 0.11), polar(0.2, a), polar(0.38, a + 0.11)], *d(0.3, 0.385), "Brass", 0.008))
+    for i in range(4):  # four points of a compass
+        a = i * math.pi / 2
+        k = 0.34 if i % 2 else 0.2
+        hub.append(slab([polar(0.5, a - 0.13), polar(0.5 + k, a), polar(0.5, a + 0.13)], *d(0.16, 0.25), "Brass", 0.01))
+    # the collar at the foot of the blade
+    hub.append(slab([(-0.5, 0.5), (0.5, 0.5), (0.58, 0.7), (0.4, 0.9), (0.12, 0.8), (0, 0.98), (-0.12, 0.8), (-0.4, 0.9), (-0.58, 0.7)], *d(0.1, 0.24), "Brass", 0.02))
+    hub.append(slab([(-0.4, 0.55), (0.4, 0.55), (0.46, 0.69), (0.36, 0.79), (0.1, 0.7), (0, 0.84), (-0.1, 0.7), (-0.36, 0.79), (-0.46, 0.69)], *d(0.2, 0.262), "Pearl", 0.012))
+    hub += [slab([(0, 0.54), (0.06, 0.65), (0, 0.78), (-0.06, 0.65)], *d(0.24, 0.295), "Glow", 0.006)]
+    for m in SIDES:
+        hub += nut(m * 0.3, 0.655, s * 0.262, 0.026)
+hub.append(slab([(-0.34, 0.36), (0.34, 0.36), (0.44, 0.54), (-0.44, 0.54)], -0.21, 0.21, "Brass", 0.024))
+for s in SIDES:
+    hub += feather((s * 0.3, 0.52), (s * 1.0, 0.56), (s * 1.62, -0.1), s * 0.17, 0.11, "Silver")
+    hub += feather((s * 0.3, 0.6), (s * 0.8, 0.84), (s * 1.28, 0.5), s * 0.11, 0.08, "Brass")
+    hub += feather((s * 0.28, 0.44), (s * 0.66, 0.3), (s * 0.92, -0.2), s * 0.1, 0.075, "Brass")
+part("Hub", hub)
+
+# ---------------------------------------------------------------- what it hangs from: a plate on the back, and claws that reach through the ring
+q = [slab([(-0.5, 2.5), (0.5, 2.5), (0.66, 2.7), (0.66, 3.35), (0.5, 3.55), (-0.5, 3.55), (-0.66, 3.35), (-0.66, 2.7)], -0.5, -0.38, "Dark", 0.03)]
+q.append(slab([(-0.4, 2.62), (0.4, 2.62), (0.54, 2.76), (0.54, 3.29), (0.4, 3.43), (-0.4, 3.43), (-0.54, 3.29), (-0.54, 2.76)], -0.54, -0.48, "Brass", 0.02))
+for s in SIDES:
+    q.append(slab([(s * 0.5, 2.96), (s * 0.7, 2.96), (s * 0.7, 3.1), (s * 0.5, 3.1)], -0.48, 0.1, "Brass", 0.016))
 part("Clasp", q)
 
-# one link of the chain: two plates, two pins, a cutter between
-def eight(r, waist):
-    d = LINK_STEP / 2
-    up = [(r * math.cos(q), d * 0.9 + r * math.sin(q)) for q in (math.pi * i / 8 for i in range(9))]
-    down = [(-x, -z) for x, z in up]
-    return up + [(-waist, 0)] + down + [(waist, 0)]
-
-
-k = []
-for s in SIDES:
-    k.append(slab(eight(0.092, 0.06), *sorted((s * 0.1, s * 0.14)), "Edge", 0.008))
-    for z in (-0.095, 0.095):
-        k.append(rod((0, s * 0.1, z), (0, s * 0.158, z), 0.042, "Brass", 10, 0.01))
-k.append(rod((0, -0.12, -0.095), (0, 0.12, -0.095), 0.05, "Dark", 10))
-k.append(slab([(-0.1, -0.05), (0.1, -0.05), (0.1, 0.03), (0.02, 0.07), (-0.1, 0.05)], -0.085, 0.085, "Edge", 0.012))
+# ---------------------------------------------------------------- one bead of the light that runs up the slot
+k = [slab([(0, 0.13), (0.055, 0.0), (0, -0.13), (-0.055, 0.0)], -0.12, 0.12, "Glow", 0.008)]
 part("Link", k)
 
 # ---------------------------------------------------------------- uv, one sheet for a set
@@ -790,7 +689,7 @@ if "--preview" in sys.argv:
     if "--open" in sys.argv:
         for i, (x, z) in SLIDE.items():
             PARTS[f"Fang{i}"].location = (x, 0, z)
-    shots = {"side": ((0.1, -12, 2.72), (0.1, 0, 2.72), 500, 1200, 10.2), "hilt": ((1.8, -4.4, 2.5), (0.0, 0, 1.75), 1000, 900, None), "point": ((2.2, -5.2, 4.6), (0.3, 0, 5.3), 800, 900, None), "back": ((-3.2, -4.6, 3.4), (-0.2, 0, 3.2), 800, 1000, None)}
+    shots = {"side": ((0.1, -12, 3.1), (0.1, 0, 3.1), 560, 1300, 11), "hilt": ((1.8, -5.4, 2.6), (0.0, 0, 1.7), 1000, 900, None), "point": ((2.4, -5.6, 4.6), (0.3, 0, 5.6), 800, 900, None), "back": ((-3.2, -4.6, 3.4), (-0.2, 0, 3.2), 800, 1000, None)}
     for name, (eye, at, wide, high, ortho) in shots.items():
         if not ONLY or name == ONLY:
             look(f"{OUT}/{name}.png", eye, at, wide, high, ortho, 12)
@@ -798,7 +697,7 @@ if "--preview" in sys.argv:
 
 # ---------------------------------------------------------------- bake
 scene.render.bake.margin = 6
-apart = {"Link": 3, "Tooth": 5, "Grip": -6, "Wheel": 8, "Clasp": -10, "Hub": 0, "Fang1": 3, "Fang3": -4, "Fang4": 4}  # off one another while the shade is baked
+apart = {"Fang1": 6, "Fang2": -6, "Fang3": 2, "Fang4": -2, "Fang5": 5, "Link": -4, "Grip": -6, "Clasp": 6, "Tooth": 6}  # off one another while the shade is baked
 PASSES = (("color", "EMIT", 10), ("rough", "EMIT", 5), ("metal", "EMIT", 5), ("glow", "EMIT", 1), ("normal", "NORMAL", 10))
 for which, names in SETS.items():
     if ONLY and which != ONLY:

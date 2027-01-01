@@ -18,10 +18,10 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 MODEL, FONT, OUT = sys.argv[1:4]
 ONLY = sys.argv[4:]
 SAMPLES = int(os.environ.get("SAMPLES", "40"))
-COLD, HOT = (0.19, 0.67, 1.0), (1.0, 0.11, 0.02)
-DRUM = V((0, 0, 1.5))
-SLIDE = {1: (0.13, 0.05), 2: (0.13, 0.06), 3: (0.12, 0.07), 4: (0.11, 0.09), 5: (0.05, 0.16)}
-SETS = {"Fang1": "fangs", "Fang2": "fangs", "Fang3": "fangs", "Fang4": "point", "Fang5": "point", "Spine": "spine", "Hub": "hub", "Grip": "hub"}  # the rest share "gear"
+GOLD, HOT = (1.0, 0.5, 0.1), (1.0, 0.07, 0.02)
+DRUM = V((0, 0, 2.35))
+SLIDE = {1: (0.2, 0.1), 2: (-0.2, 0.1), 3: (0.22, 0.14), 4: (-0.22, 0.14), 5: (0.0, 0.34)}
+SETS = {"Fang1": "fangs", "Fang2": "fangs", "Fang3": "fangs", "Fang4": "fangs", "Fang5": "point", "Spine": "point", "Hub": "hub", "Grip": "hub"}  # the rest share "gear"
 
 
 def material(which, glow, power=5.0, tint=(1, 1, 1)):
@@ -78,7 +78,7 @@ def scene(glow, size):
     rim = tuple(0.35 + 0.65 * c for c in glow)
     for loc, power, wide, colour in [((-3, -4, 4), 620, 2.4, (1, 0.98, 0.95)), ((3.5, 1.5, 2), 700, 1.4, rim), ((-3, 2, -3), 420, 1.6, rim), ((2, -5, -3), 260, 3, (0.8, 0.88, 1))]:
         d = bpy.data.lights.new("L", "AREA")
-        d.energy, d.size, d.color = power, wide, colour
+        d.energy, d.size, d.color = 0.42 * power, wide, colour  # most of it is white
         o = bpy.data.objects.new("L", d)
         o.location = loc
         o.rotation_euler = (-V(loc)).to_track_quat("-Z", "Y").to_euler()
@@ -87,7 +87,7 @@ def scene(glow, size):
 
 def weapon(place, glow, teeth, spin=0.0):
     """Put the whole blade together, with `teeth` of its fangs driven out and lit."""
-    coat = {k: material(k, glow) for k in ("fangs", "point", "spine", "hub", "gear")}
+    coat = {k: material(k, glow) for k in ("fangs", "point", "hub", "gear")}
     low = {k: material(k, glow, 0.8) for k in ("fangs", "point")}
     lit = material("gear", glow, 4, glow)
     dull = material("gear", glow, 0, (0.06, 0.07, 0.09))
@@ -107,8 +107,8 @@ def weapon(place, glow, teeth, spin=0.0):
     put(parts["Wheel"], turn(spin), coat["gear"])
     for i in range(5):
         put(parts["Tooth"], turn(spin + math.radians(72 * i)), lit if i < teeth else dull)
-    for i in range(14):
-        put(parts["Link"], Matrix.Translation((-0.33, 0, 2.62 + i * 0.21)), coat["gear"])
+    for i in range(10):
+        put(parts["Link"], Matrix.Translation((0, 0, 3.0 + i * 0.3)), coat["point"])
     for o in parts.values():
         o.hide_render = True
 
@@ -188,7 +188,7 @@ def over(*layers):
     return img
 
 
-ICE, FIRE, EMBER = (70, 176, 255), (255, 78, 20), (255, 150, 60)
+SUN, FIRE, EMBER = (255, 176, 50), (255, 60, 16), (255, 200, 110)
 
 
 def clear(n):
@@ -196,20 +196,20 @@ def clear(n):
 
 
 def notch():
-    img = render(COLD, 512, 1, place(0.275, 42, -14, (0.2, 0, 3.6)))
-    return over(light(img, crescent(0.36, 0.62, 0.5, 100, -24, 0.1), ICE, 0.02), img, light(img, sparks(3, (0.74, 0.5), -48, 15, 24, 0.24), EMBER, 0.008))
+    img = render(GOLD, 512, 1, place(0.265, 42, -14, (0, 0, 3.7)))
+    return over(light(img, crescent(0.36, 0.62, 0.5, 100, -24, 0.1), SUN, 0.02), img, light(img, sparks(3, (0.74, 0.5), -48, 15, 24, 0.24), EMBER, 0.008))
 
 
 def drive():
-    img = render(COLD, 512, 2, place(0.275, 47, 42, (0.1, 0, 3.6)))
+    img = render(GOLD, 512, 2, place(0.265, 47, 42, (0, 0, 3.7)))
     streak = [(0.2, 0.62, 43, 0.5, 0.011), (0.36, 0.84, 43, 0.5, 0.012), (0.13, 0.78, 43, 0.3, 0.008), (0.44, 0.72, 43, 0.42, 0.007)]
-    return over(light(img, lines(streak), ICE, 0.016), img, light(img, sparks(5, (0.83, 0.18), 222, 16, 34, 0.26), EMBER, 0.008))
+    return over(light(img, lines(streak), SUN, 0.016), img, light(img, sparks(5, (0.83, 0.18), 222, 16, 34, 0.26), EMBER, 0.008))
 
 
 def brace():
-    img = render(COLD, 512, 3, place(0.275, -58, -10, (0.2, 0, 3.4)))
+    img = render(GOLD, 512, 3, place(0.265, -58, -10, (0, 0, 3.5)))
     star = [(0.52, 0.46, a, l, 0.014) for a, l in ((32, 0.34), (122, 0.3), (212, 0.3), (302, 0.34), (77, 0.17), (167, 0.17), (257, 0.17), (347, 0.17))]
-    return over(img, light(img, lines(star), ICE, 0.024), light(img, sparks(8, (0.52, 0.46), 60, 20, 80, 0.3), EMBER, 0.008))
+    return over(img, light(img, lines(star), SUN, 0.024), light(img, sparks(8, (0.52, 0.46), 60, 20, 80, 0.3), EMBER, 0.008))
 
 
 def fade(img):
@@ -227,16 +227,16 @@ def fade(img):
 
 
 def overwind():
-    img = render(COLD, 512, 5, place(0.74, 18, -14, (0.1, 0, 1.6)), 0.3)
+    img = render(GOLD, 512, 5, place(0.5, 18, -14, (0, 0, 2.35)), 0.3)
     ring = [crescent(0.47, 0.56, 0.44, a, a + 88, 0.05) for a in (200, 320, 80)]
     def rings(d, n):
         for r in ring:
             r(d, n)
-    return over(light(img, rings, ICE, 0.022), img)
+    return over(light(img, rings, SUN, 0.022), img)
 
 
 def redline():
-    img = render(HOT, 512, 5, place(0.275, 42, -14, (0.2, 0, 3.6)))
+    img = render(HOT, 512, 5, place(0.265, 42, -14, (0, 0, 3.7)))
     rnd = random.Random(4)
     flames = [(0.16 + 0.15 * i + rnd.uniform(-0.02, 0.02), 0.86 - 0.15 * i - 0.06, 96 + rnd.uniform(-10, 10), rnd.uniform(0.2, 0.36), 0.018) for i in range(5)]
     return over(light(img, lines(flames), FIRE, 0.03), img, light(img, sparks(6, (0.5, 0.45), 90, 18, 40, 0.5), FIRE, 0.01))
@@ -244,8 +244,8 @@ def redline():
 
 def hero():
     n = 1024
-    img = render(COLD, n, 5, place(0.22, 40, -20, (0.15, 0, 2.75)))
-    return over(light(img, crescent(0.4, 0.62, 0.52, 112, -40, 0.06), ICE, 0.016), img, light(img, sparks(12, (0.66, 0.47), -52, 26, 24, 0.22), EMBER, 0.006))
+    img = render(GOLD, n, 5, place(0.2, 40, -20, (0, 0, 3.2)))
+    return over(light(img, crescent(0.4, 0.62, 0.52, 112, -40, 0.06), SUN, 0.016), img, light(img, sparks(12, (0.66, 0.47), -52, 26, 24, 0.22), EMBER, 0.006))
 
 
 def kanji():

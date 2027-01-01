@@ -17,7 +17,7 @@ local C = Theme.Color
 
 local GAP, SIZE = 46, 19
 local WIDTH, HEIGHT = GAP * (Gears.MOST - 1) + 40, 40
-local COLD, HOT = Color3.fromRGB(120, 214, 255), Color3.fromRGB(255, 92, 38)
+local COLD, HOT = Color3.fromRGB(255, 196, 96), Color3.fromRGB(255, 62, 30) -- as the blade's own light
 local WHITE = Color3.new(1, 1, 1)
 local MIDDLE = Vector2.new(0.5, 0.5)
 local STEPS = { 0, 0.4, 0.8, 1.2, 1.6 } -- semitones: the spring tightens a little with every tooth
