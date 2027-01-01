@@ -51,7 +51,11 @@ At night there is little for metal to reflect, so the metal maps stay at about 0
 
 The sounds are new too: cleaves, jets, a saw bite, a lock click for each of the five teeth, a toll when the last tooth goes in, and a scream for Redline. They are made from scratch in `ratchet_sounds.py`, as one recording with the takes laid end to end.
 
+Aaron then found the blade still dull and the M1s too light. The fangs are now near-black folded steel with wide mirror-pale bevels, and a lit line runs along every cutting edge so they read as sharp on a dark street. A glint runs up the five points every few seconds and just before each cut. The M1s are new: both hands on the grip, a slow haul back, then the blade falls and drags him into a deep step. Down, a full spin, a heave up, then overhead into the road. The wake is a true curve drawn from where the blade went, not a straight-edged trail.
+
 ![[ratchet_drawn.jpg]]
+
+![[ratchet_close.jpg]]
 
 ![[ratchet_blender.jpg]]
 
@@ -65,7 +69,7 @@ Every number is in `Gears` and `RatchetMoves` and is Claude's first guess. Tune 
 
 | Key | Move | What it does |
 |---|---|---|
-| M1 | Notch, Backspin, Crank, Deadfall | 7, 7, 10 and 15 damage, each about 15% slower than the first version. Each clean hit winds one tooth |
+| M1 | Notch, Backspin, Crank, Deadfall | 12, 12, 16 and 22 damage, landing 0.4, 0.4, 0.43 and 0.72 s after the swing starts (a kagune lash lands at about 0.2). One full round takes about 4 s. Light hits do not stop the last two. Each clean hit winds one tooth |
 | M1 with Space held | Jackup, Piledrive | Up and back down, 7 and 16 damage |
 | E | Drive | A thrust that cuts three times, 13 in all. Every 6 s |
 | R | Brace | Parries for a third of a second. Catching a hit winds two teeth and frees you at once; catching nothing leaves you open. Every 7 s |
@@ -84,9 +88,9 @@ Teeth slip 12 s after the last one was wound. They show on the drum itself and a
 
 - Scripts: `src/sides/ratchet/`. `Gears`, `RatchetMoves` and `RatchetPoses` go in `ReplicatedStorage.Hollow.Combat`, `Gear` under the server's CombatService, `Ratchet` and `GearBar` under the client's CombatController.
 - Model: `blender/warden/ratchet.py` builds the twelve parts and bakes their maps, `ratchet_icons.py` paints the icons from them, `ratchet_sounds.py` makes the sounds. In Studio the parts are `ReplicatedStorage.Hollow.Combat.RatchetKit`. Which sound plays when is in `KaguneVoices` and `Devours`, in Studio only.
-- Uploaded: model 122589249980600, sound 86396887363349. Maps as colour, normal, metal, rough, glow: fangs 1 to 3 120750888534630, 74296388237714, 130429097769648, 131957359000557, 85819510951009; fangs 4 and 5 80305946188988, 96013859939506, 126010086448987, 95389046509464, 123902891794884; spine 108115537644097, 73860967123961, 107019658490979, 124607149972390, 134498501030117; hub, grip and back plate 71007519397157, 98846375531834, 94943914896552, 84867606169777, 78092496145994; wheel, teeth and chain 74866068299300, 120037952264037, 123577178717140, 112562961808584, 80895949187426. Icons 110174407099631, menu picture 89448786345721.
-- The older versions are kept in `ServerStorage.Ratchet_v1`: the first thin blade, `RatchetKit_v2`, `RatchetKit_v3` and the old sounds as `KaguneVoices_v3`. Nothing uses them.
-- Edited in Studio only, as the repo has no copy of them: AristocratPoses (now shared by any held blade), Poses, MarrowLash, Kits, Devours, Downed, CombatService, DownService, CombatController and its Hud, KaguneVoice, KaguneVoices, PromptController, DownController, PvPController, MenuController and its Pages, Ui.Theme, Ui.Art. Most are kept as they were in `ServerStorage.Combat_before_Ratchet`.
+- Uploaded: model 122589249980600, sound 86396887363349. Maps as colour, normal, metal, rough, glow: fangs 1 to 3 133246563087023, 97710897202680, 74623016276074, 114946522015619, 127854662891440; fangs 4 and 5 109933854122682, 105601334852494, 123161236390154, 93449252539571, 111145651476297; spine 108115537644097, 73860967123961, 107019658490979, 124607149972390, 134498501030117; hub, grip and back plate 71007519397157, 98846375531834, 94943914896552, 84867606169777, 78092496145994; wheel, teeth and chain 74866068299300, 120037952264037, 123577178717140, 112562961808584, 80895949187426. Icons 110174407099631, menu picture 89448786345721.
+- The older versions are kept in `ServerStorage.Ratchet_v1`: the first thin blade, `RatchetKit_v2`, `RatchetKit_v3`, `RatchetKit_v4` with its moves and poses, and the old sounds as `KaguneVoices_v3`. Nothing uses them.
+- Edited in Studio only, as the repo has no copy of them: AristocratPoses (now shared by any held blade; a key's `both` puts the left hand on the grip too), Poses, MarrowLash, Kits, Devours, Downed, CombatService, DownService, CombatController and its Hud, KaguneVoice, KaguneVoices, PromptController, DownController, PvPController, MenuController and its Pages, Ui.Theme, Ui.Art. Most are kept as they were in `ServerStorage.Combat_before_Ratchet`.
 
 ### Checked
 

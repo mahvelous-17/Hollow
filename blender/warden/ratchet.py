@@ -40,9 +40,9 @@ MATS = {}
 
 
 # ---------------------------------------------------------------- materials: what each pass reads
-def material(name, base, rough, metal, wear, under=None, glow=0.0, dirt=0.5, hammer=0.0, grain=0.0, pits=0.0, brush=0.0, folds=0.0, chip=1.0, rust=0.0):
+def material(name, base, rough, metal, wear, under=None, glow=0.0, dirt=0.5, hammer=0.0, grain=0.0, pits=0.0, brush=0.0, folds=0.0, chip=1.0, rust=0.0, keen=0.0):
     """base colour, its roughness and metalness; wear: the metal where an edge is rubbed bare; under: a primer that
-    shows round it. hammer, grain, pits, brush, folds: depth of the relief, in studs."""
+    shows round it. keen: how far it is lit toward the cutting edge, as polished steel is by a street. hammer, grain, pits, brush, folds: depth of the relief, in studs."""
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     t = m.node_tree
@@ -160,15 +160,14 @@ def material(name, base, rough, metal, wear, under=None, glow=0.0, dirt=0.5, ham
         wave.inputs["Detail"].default_value, wave.inputs["Detail Scale"].default_value = 4, 0.9
         l.new(place((1.3, 1.3, 0.34), (0, 0.16, 0)), wave.inputs["Vector"])
         fold = mul(ramp(wave.outputs["Fac"], 0.1, 0.95), add(0.45, mul(mid, 0.9)))
-        col = mix(col, tuple(min(1, c * 2.2) for c in base), mul(fold, 0.6))
+        col = mix(col, (0.3, 0.33, 0.39), mul(math_("POWER", fold, 3), 0.5))
         r = add(r, mul(fold, -0.12))
         high = add(high, mul(fold, folds))
-        # and the colours of its temper, toward the edge
+        # and a breath of blue from its temper, toward the edge
         at = n.new("ShaderNodeAttribute")
         at.attribute_name = "e"
         e = add(at.outputs["Fac"], mul(math_("SUBTRACT", big, 0.5), 0.3))
-        for lo, hi, tint, much in ((0.35, 0.62, (0.05, 0.14, 0.42), 0.6), (0.62, 0.84, (0.26, 0.09, 0.36), 0.5), (0.8, 0.98, (0.85, 0.5, 0.16), 0.6)):
-            col = mix(col, tint, mul(ramp(e, lo, hi), much))
+        col = mix(col, (0.03, 0.07, 0.2), mul(ramp(e, 0.5, 0.95), 0.55))
     if rust:
         col = mix(col, (0.16, 0.055, 0.018), mul(ramp(add(mul(mid, 0.8), mul(shut, 0.7)), 0.52, 0.8), rust))
     if under:
@@ -182,6 +181,15 @@ def material(name, base, rough, metal, wear, under=None, glow=0.0, dirt=0.5, ham
     k = math_("MULTIPLY", math_("MAXIMUM", worn, metalness), math_("SUBTRACT", 1, mul(grime, 0.75)), True)
     g = n.new("ShaderNodeValue")
     g.outputs[0].default_value = glow
+    lit = g.outputs[0]
+    if keen:
+        at = n.new("ShaderNodeAttribute")
+        at.attribute_name = "e"
+        e = at.outputs["Fac"]
+        # long soft streaks of light on the polish, and the edge itself, a hard bright line
+        streak = ramp(noise(1.5, 2, (1, 1, 1), (0, 0.6, 0)), 0.5, 0.68)
+        lit = mul(math_("MAXIMUM", mul(math_("POWER", ramp(e, 0.8, 0.93), 2), 1.0), mul(mul(streak, add(0.25, mul(e, 0.75))), 0.3)), keen)
+        col = mix(tuple(0.5 * c for c in base), col, ramp(add(e, mul(streak, 0.5)), 0.0, 0.5))
     bump = n.new("ShaderNodeBump")
     bump.inputs["Strength"].default_value, bump.inputs["Distance"].default_value = 1, 1
     l.new(high, bump.inputs["Height"])
@@ -196,13 +204,14 @@ def material(name, base, rough, metal, wear, under=None, glow=0.0, dirt=0.5, ham
     l.new(pbr.outputs[0], out.inputs[0])
     image = n.new("ShaderNodeTexImage")
     n.active = image
-    MATS[name] = dict(m=m, out=out, emit=emit, pbr=pbr, image=image, color=col, rough=r, metal=k, glow=g.outputs[0])
+    MATS[name] = dict(m=m, out=out, emit=emit, pbr=pbr, image=image, color=col, rough=r, metal=k, glow=lit)
 
 
 # at night there is little for metal to mirror, so the metals are held below 1 to take the street's light
 material("Steel", (0.085, 0.095, 0.118), 0.36, 0.75, (0.55, 0.58, 0.64), hammer=0.02, grain=0.0012, pits=0.004, rust=0.1, dirt=0.6)
-material("Folded", (0.25, 0.27, 0.315), 0.27, 0.65, (0.66, 0.7, 0.76), folds=0.0013, grain=0.0005, pits=0.002, dirt=0.3)
+material("Folded", (0.03, 0.034, 0.045), 0.3, 0.75, (0.66, 0.7, 0.76), folds=0.0013, grain=0.0005, pits=0.002, dirt=0.3)
 material("Edge", (0.8, 0.84, 0.9), 0.15, 0.55, (0.95, 0.97, 1.0), brush=0.0005, pits=0.0006, glow=0.06, dirt=0.08)
+material("Keen", (0.9, 0.93, 0.98), 0.07, 0.4, (0.97, 0.98, 1.0), brush=0.0002, dirt=0.0, keen=0.8)
 material("Lacquer", (0.019, 0.042, 0.26), 0.2, 0.0, (0.82, 0.5, 0.15), under=(0.42, 0.2, 0.05), grain=0.0004, dirt=0.35, chip=0.9)
 material("Brass", (0.78, 0.44, 0.11), 0.26, 0.7, (1.0, 0.76, 0.36), brush=0.0006, pits=0.002, dirt=0.7)
 material("Dark", (0.026, 0.028, 0.033), 0.56, 0.7, (0.28, 0.3, 0.33), grain=0.0035, pits=0.004, rust=0.2)
@@ -518,9 +527,9 @@ def leaf(edge, ridge, back, half, seed, thread=True):
     mid = [0.5 * y for y in fat]
     got = [
         band(ridge, between(ridge, edge, f), fat, mid, "Folded", (0, 0.92), (0, 2)),
-        band(between(ridge, edge, f), nicked, mid, [0.0025] * n, "Edge", walls=(0,)),
+        band(between(ridge, edge, f), nicked, mid, [0.0025] * n, "Keen", walls=(0,)),
         band(ridge, between(ridge, back, g), fat, mid, "Folded", (0, 0.92), (0, 2)),
-        band(between(ridge, back, g), back, mid, [0.0025] * n, "Edge", walls=(0,)),
+        band(between(ridge, back, g), back, mid, [0.0025] * n, "Keen", walls=(0,)),
     ]
     if thread:
         at = lambda q: [y * (1 - 0.5 * q / f) + 0.006 for y in fat]

@@ -31,9 +31,18 @@ local Ratchet = {}
 
 -- ------------------------------------------------------------------ tuning
 local COLD, HOT = Color3.fromRGB(120, 214, 255), Color3.fromRGB(255, 92, 38)
+-- the wake of a cut, from the middle of the blade out to its point: where, how broad, how clear
+local BANDS = {
+	{ from = Vector3.new(0.62, 5.1, 0), width = 4.6, clear = 0.84, bright = 0.7 },
+	{ from = Vector3.new(0.4, 6.4, 0), width = 2.4, clear = 0.74, bright = 0.9 },
+	{ from = Vector3.new(0.1, 7.55, 0), width = 0.22, clear = 0.2, bright = 1 },
+}
+local WAKE = 0.17 -- seconds it hangs in the air
 local EMBER = Color3.fromRGB(255, 40, 10) -- HOT, for what glows: bright light washes out to yellow
 local DULL = Color3.fromRGB(58, 64, 72) -- a tooth that is not wound
 local TOOTH = 4 -- how bright a wound one is
+local STEEL = Color3.fromRGB(228, 242, 255) -- the light that runs along a cutting edge
+local GLINT = 4.2 -- seconds between one run of light over the points and the next
 local SPARK = Color3.fromRGB(255, 196, 120)
 Ratchet.GLOW = COLD
 
@@ -64,6 +73,7 @@ local HAND = CFrame.fromMatrix(Vector3.zero, Vector3.new(0, -DIAGONAL, DIAGONAL)
 -- ------------------------------------------------------------------ types
 type Piece = { part: BasePart, offset: CFrame, kind: string, index: number }
 type Strike = { move: MarrowLash.Move, start: number, frozenFor: number, freezeUntil: number, struck: boolean, teeth: number }
+type Sweep = { at: number, beams: { Beam } }
 type Rig = {
 	model: Model,
 	folder: Model,
@@ -74,8 +84,13 @@ type Rig = {
 	speed: { number },
 	glows: { SurfaceAppearance }, -- every other part that has a light in it
 	light: PointLight,
-	trails: { Trail },
+	sweeps: { Sweep },
+	sweepNext: number,
+	sweepAt: number,
+	swept: CFrame?, -- where the blade was when the last piece was drawn
 	jets: { ParticleEmitter },
+	glints: { ParticleEmitter }, -- one on each point
+	glintAt: number,
 	sparks: ParticleEmitter,
 	steam: ParticleEmitter,
 	phase: string, -- back, drawing, out, stowing
@@ -104,6 +119,7 @@ local fxFolder: Folder
 local onEvent: Callback? = nil
 local spot: BasePart -- where the next burst of sparks comes from
 local burst: ParticleEmitter
+local dust: ParticleEmitter
 local bulkParts: { BasePart } = {}
 local bulkCFrames: { CFrame } = {}
 
@@ -192,33 +208,51 @@ local function buildRig(model: Model, kit: Instance): Rig
 		a.Parent = host
 		return a
 	end
-	-- a pale sheet behind the whole blade, and a bright scratch behind each of the five points
-	local trail = Instance.new("Trail")
-	trail.Attachment0, trail.Attachment1 = at(spine, Vector3.new(1.2, 3.4, 0)), at(point, Vector3.new(0.1, 7.5, 0))
-	trail.Color = ColorSequence.new(Color3.fromRGB(222, 236, 246), Color3.fromRGB(118, 146, 168))
-	trail.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.66), NumberSequenceKeypoint.new(0.5, 0.88), NumberSequenceKeypoint.new(1, 1) })
-	trail.WidthScale = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(1, 0.5) })
-	trail.Lifetime = 0.14
-	trail.MinLength = 0.05
-	trail.LightEmission = 0.5
-	trail.LightInfluence = 0.3
-	trail.FaceCamera = false
-	trail.Enabled = false
-	trail.Parent = spine
-	local trails = { trail }
+	local air = Instance.new("Part") -- what the cuts are drawn from; it stays at the origin
+	air.Name = "Sweep"
+	air.Size = Vector3.one * 0.1
+	air.Transparency = 1
+	air.Anchored = true
+	air.CanCollide, air.CanQuery, air.CanTouch = false, false, false
+	air.CFrame = CFrame.identity
+	air.Parent = folder
+	local sweeps: { Sweep } = {}
+	for _ = 1, 16 do
+		local beams: { Beam } = {}
+		for _, band in BANDS do
+			local beam = Instance.new("Beam")
+			beam.Attachment0, beam.Attachment1 = Instance.new("Attachment"), Instance.new("Attachment");
+			(beam.Attachment0 :: Attachment).Parent, (beam.Attachment1 :: Attachment).Parent = air, air
+			beam.Width0, beam.Width1 = band.width, band.width
+			beam.FaceCamera = band.width < 0.5
+			beam.LightEmission, beam.LightInfluence, beam.Brightness = 0.7, 0, band.bright
+			beam.Segments = 8
+			beam.Color = ColorSequence.new(STEEL)
+			beam.Enabled = false
+			beam.Parent = air
+			table.insert(beams, beam)
+		end
+		table.insert(sweeps, { at = 0, beams = beams })
+	end
+
+	local glints: { ParticleEmitter } = {}
 	for i, p in POINTS do
-		local scratch = trail:Clone()
-		local host = named["Fang" .. i]
-		scratch.Attachment0 = at(host, p)
-		scratch.Attachment1 = at(host, p + (if i == 5 then Vector3.new(0, -0.2, 0) else Vector3.new(-0.07, -0.09, 0)))
-		scratch.Color = ColorSequence.new(Color3.fromRGB(236, 248, 255), COLD)
-		scratch.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.45), NumberSequenceKeypoint.new(0.5, 0.75), NumberSequenceKeypoint.new(1, 1) })
-		scratch.WidthScale = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(1, 0.15) })
-		scratch.Lifetime = 0.2
-		scratch.LightEmission, scratch.LightInfluence, scratch.Brightness = 0.7, 0, 0.9 -- over 1 the bloom turns them to white bars
-		scratch.FaceCamera = true
-		scratch.Parent = host
-		table.insert(trails, scratch)
+		local glint = Instance.new("ParticleEmitter")
+		glint.Name = "Glint"
+		glint.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+		glint.Color = ColorSequence.new(STEEL)
+		glint.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.35, if i == 5 then 1.5 else 0.9), NumberSequenceKeypoint.new(1, 0) })
+		glint.Lifetime = NumberRange.new(0.24)
+		glint.Speed = NumberRange.new(0)
+		glint.Rotation = NumberRange.new(-12, 12)
+		glint.RotSpeed = NumberRange.new(70)
+		glint.LightEmission, glint.LightInfluence, glint.Brightness = 1, 0, 2.5
+		glint.LockedToPart = true
+		glint.ZOffset = 0.3
+		glint.Rate = 0
+		glint.Enabled = false
+		glint.Parent = at(named["Fang" .. i], p)
+		table.insert(glints, glint)
 	end
 
 	local light = Instance.new("PointLight")
@@ -274,7 +308,7 @@ local function buildRig(model: Model, kit: Instance): Rig
 	return {
 		model = model, folder = folder, pieces = pieces, cells = cells, glows = glows, fangs = fangs,
 		out = { 0, 0, 0, 0, 0 }, speed = { 0, 0, 0, 0, 0 },
-		light = light, trails = trails, jets = jets, sparks = sparkler(at(hub, Vector3.new(0.95, 1.7, 0))), steam = steam,
+		light = light, sweeps = sweeps, sweepNext = 1, sweepAt = 0, swept = nil, jets = jets, glints = glints, glintAt = 0, sparks = sparkler(at(hub, Vector3.new(0.95, 1.7, 0))), steam = steam,
 		phase = "back", t = 0, wantOut = false, predictedUntil = 0, held = 0, shut = 1,
 		rev = 0, chain = 0, spin = 0, kick = 0, heat = 0, shown = -1, hot = false,
 		strike = nil, posed = false, tip = nil, steamUntil = 0,
@@ -293,6 +327,16 @@ local function getRig(model: Model): Rig?
 		rigs[model] = rig
 	end
 	return rig
+end
+
+--- Light runs up the points, one after the other.
+local function glint(rig: Rig, apart: number)
+	rig.glintAt = os.clock()
+	for i, e in rig.glints do
+		task.delay((i - 1) * apart, function()
+			e:Emit(1)
+		end)
+	end
 end
 
 -- ------------------------------------------------------------------ per frame
@@ -402,12 +446,14 @@ local function light(rig: Rig, clock: number, now: number, dt: number)
 		for _, sa in rig.glows do
 			sa.EmissiveTint = if hot then EMBER else COLD
 		end
-		for _, sa in rig.fangs do
-			sa.EmissiveTint = if hot then EMBER else COLD
+		for i, sa in rig.fangs do
+			sa.EmissiveTint = if hot then EMBER elseif i <= teeth then COLD else STEEL
 		end
 		local pale, full = if hot then Color3.fromRGB(255, 170, 120) else Color3.fromRGB(176, 228, 255), if hot then HOT else COLD
-		for i, t in rig.trails do
-			t.Color = if i == 1 then ColorSequence.new(pale:Lerp(Color3.new(0.8, 0.8, 0.8), 0.4), full) else ColorSequence.new(pale, full)
+		for _, sweep in rig.sweeps do
+			for i, beam in sweep.beams do
+				beam.Color = ColorSequence.new(if i == 3 then pale else full:Lerp(pale, 0.5))
+			end
 		end
 		for _, jet in rig.jets do
 			jet.Color = ColorSequence.new(pale, full)
@@ -420,7 +466,7 @@ local function light(rig: Rig, clock: number, now: number, dt: number)
 	local strength = (1.5 + 0.5 * teeth + 4 * rig.rev) * (1 - 0.8 * rig.shut) * (1 - 0.45 * rig.heat)
 	strength = math.round(strength * 4) / 4
 	for i, sa in rig.fangs do
-		local s = if rig.shut > 0.5 then 0.25 elseif i <= teeth then 4 * waver + 2 * rig.rev else 0.75 + 2 * rig.rev
+		local s = if rig.shut > 0.5 then 0.25 elseif i <= teeth then 2.25 * waver + 2 * rig.rev else 1.25 + 1.5 * rig.rev
 		s = math.round(s * (1 - 0.4 * rig.heat) * 4) / 4
 		if sa.EmissiveStrength ~= s then
 			sa.EmissiveStrength = s
@@ -437,7 +483,7 @@ local function light(rig: Rig, clock: number, now: number, dt: number)
 	end
 end
 
-local function draw(rig: Rig, torso: BasePart, dt: number)
+local function draw(rig: Rig, torso: BasePart, dt: number): CFrame
 	local hand = rig.model:FindFirstChild("RightHand")
 	local back = torso.CFrame * (BACK.Rotation + BACK.Position * (torso.Size / Vector3.new(1.4, 1.68, 0.85)))
 	local weapon = back
@@ -491,6 +537,48 @@ local function draw(rig: Rig, torso: BasePart, dt: number)
 		table.insert(bulkCFrames, cf)
 	end
 	rig.tip = weapon * TIP
+	return weapon
+end
+
+--- The wake of a cut: between one frame and the next the blade is taken round the hand, so it is a true curve however
+--- fast it goes.
+local function wake(rig: Rig, weapon: CFrame, cutting: boolean, clock: number)
+	local was = rig.swept
+	if not cutting then
+		rig.swept = nil
+	elseif not was then
+		rig.swept, rig.sweepAt = weapon, clock
+	elseif clock - rig.sweepAt > 1 / 90 and ((was * TIP) - (weapon * TIP)).Magnitude > 0.25 then
+		local sweep = rig.sweeps[rig.sweepNext]
+		rig.sweepNext = rig.sweepNext % #rig.sweeps + 1
+		rig.swept, rig.sweepAt, sweep.at = weapon, clock, clock
+		local early, late = was:Lerp(weapon, 0.04), was:Lerp(weapon, 0.96)
+		for i, beam in sweep.beams do
+			local p = BANDS[i].from
+			local p0, p1 = was * p, weapon * p
+			local v0, v1 = (early * p - p0) / 0.04, (p1 - late * p) / 0.04
+			beam.CurveSize0, beam.CurveSize1 = v0.Magnitude / 3, v1.Magnitude / 3
+			for j, a in { beam.Attachment0 :: Attachment, beam.Attachment1 :: Attachment } do
+				local x = (if j == 1 then v0 else v1).Unit
+				local up = (if j == 1 then was else weapon).UpVector
+				a.CFrame = CFrame.fromMatrix(if j == 1 then p0 else p1, x, (up - x * up:Dot(x)).Unit)
+			end
+			beam.Enabled = true
+		end
+	end
+	for _, sweep in rig.sweeps do
+		if sweep.beams[1].Enabled then
+			local age = (clock - sweep.at) / WAKE
+			for i, beam in sweep.beams do
+				local clear = BANDS[i].clear
+				local function at(x: number): number
+					return 1 - (1 - clear) * (1 - math.clamp(x, 0, 1))
+				end
+				beam.Transparency = NumberSequence.new(at(age + 0.1), at(age))
+				beam.Enabled = age < 1
+			end
+		end
+	end
 end
 
 local lastClock = os.clock()
@@ -538,11 +626,6 @@ local function step()
 			Poses.stance(model, nil)
 		end
 		rig.rev = near(rig.rev, revs(rig, clock), 16, dt)
-		if rig.trails[1].Enabled ~= cutting then
-			for _, trail in rig.trails do
-				trail.Enabled = cutting
-			end
-		end
 		local firing = rig.rev > 0.6
 		if rig.jets[1].Enabled ~= firing then
 			for _, jet in rig.jets do
@@ -550,7 +633,10 @@ local function step()
 			end
 		end
 		light(rig, clock, now, dt)
-		draw(rig, torso, dt)
+		if rig.phase == "out" and not rig.strike and clock - rig.glintAt > GLINT then
+			glint(rig, 0.06)
+		end
+		wake(rig, draw(rig, torso, dt), cutting, clock)
 	end
 	if #bulkParts > 0 then
 		Workspace:BulkMoveTo(bulkParts, bulkCFrames, Enum.BulkMoveMode.FireCFrameChanged)
@@ -570,6 +656,21 @@ function Ratchet.init(folder: Folder, callback: Callback)
 	spot.Parent = folder
 	burst = sparkler(spot)
 	burst.EmissionDirection = Enum.NormalId.Front
+	dust = Instance.new("ParticleEmitter")
+	dust.Name = "Dust"
+	dust.Texture = "rbxasset://textures/particles/smoke_main.dds"
+	dust.Color = ColorSequence.new(Color3.fromRGB(128, 126, 124))
+	dust.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.7), NumberSequenceKeypoint.new(1, 3) })
+	dust.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.55), NumberSequenceKeypoint.new(0.4, 0.76), NumberSequenceKeypoint.new(1, 1) })
+	dust.Lifetime = NumberRange.new(0.4, 0.9)
+	dust.Speed = NumberRange.new(4, 11)
+	dust.SpreadAngle = Vector2.new(70, 70)
+	dust.Drag = 4
+	dust.Rotation = NumberRange.new(0, 360)
+	dust.LightInfluence = 1
+	dust.Rate = 0
+	dust.Enabled = false
+	dust.Parent = spot
 	-- one after the kagune, as they clear the stance of whoever has none
 	RunService:BindToRenderStep("HollowRatchet", Enum.RenderPriority.Character.Value + 7, step)
 	task.spawn(function()
@@ -664,7 +765,39 @@ function Ratchet.strike(model: Model, moveId: string)
 				end
 			end
 		end)
+	elseif moveId == "Notch" or moveId == "Backspin" or moveId == "Crank" then
+		task.delay(move.hitAt - 0.2, function() -- at the top of it, before it falls
+			if rig.strike == strike then
+				glint(rig, 0.015)
+			end
+		end)
+		-- the weight of it lands in his feet, and its points tear up what they touch
+		task.delay(move.hitAt + 0.05, function()
+			if rig.strike ~= strike then
+				return
+			end
+			if model == Players.LocalPlayer.Character then
+				Fx.shake(0.16, 0.14)
+			end
+			local tip = rig.tip
+			local root = model:FindFirstChild("HumanoidRootPart")
+			if tip and root and root:IsA("BasePart") then
+				local params = RaycastParams.new()
+				params.FilterDescendantsInstances = { model, fxFolder }
+				params.RespectCanCollide = true
+				local hit = Workspace:Raycast(tip + Vector3.new(0, 1, 0), Vector3.new(0, -2.8, 0), params)
+				if hit then
+					sparksAt(hit.Position + Vector3.new(0, 0.1, 0), Vector3.new(0, 1, 0) - root.CFrame.RightVector, 20)
+					dust:Emit(7)
+				end
+			end
+		end)
 	elseif moveId == "Deadfall" or moveId == "Overwind" then
+		task.delay(move.hitAt - 0.24, function()
+			if rig.strike == strike then
+				glint(rig, 0.02)
+			end
+		end)
 		task.delay(move.hitAt, function()
 			if rig.strike ~= strike then
 				return
@@ -672,6 +805,9 @@ function Ratchet.strike(model: Model, moveId: string)
 			local at = ground(model, 5.5)
 			if at then
 				Fx.slam(at, false)
+				if model == Players.LocalPlayer.Character then
+					Fx.shake(0.75, 0.3)
+				end
 				sparksAt(at + Vector3.new(0, 0.2, 0), Vector3.new(0, 1, 0), 18 + 8 * strike.teeth)
 			end
 			if moveId == "Overwind" then

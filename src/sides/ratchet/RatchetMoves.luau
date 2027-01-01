@@ -1,11 +1,12 @@
 --!strict
 --[[
-	Ratchet: the Wardens' geared blade. Five fangs on a motor-driven spine: slower than a kagune, and it hits harder.
+	Ratchet: the Wardens' geared blade. Five fangs on a motor-driven spine: half as fast as a kagune, and every hit
+	counts for more.
 
-	  Notch      over the shoulder and down
-	  Backspin   the cut back up
-	  Crank      flat across, the whole body behind it
-	  Deadfall   overhead into the road
+	  Notch      over the shoulder and down to the left
+	  Backspin   round with the weight of it, and flat through them
+	  Crank      heaved up from the left; light hits do not stop it
+	  Deadfall   overhead into the road; nor this
 
 	  E  Drive     a thrust the motor pulls; the chain cuts three times
 	  R  Brace     a short parry
@@ -47,22 +48,22 @@ end
 M.Moves = {
 	FeastRatchet = MarrowLash.feast("FeastRatchet", {}),
 
-	Notch = move("Notch", 0.23, 0.39, 0.58, {
-		damage = 7, stun = 0.55, knockback = 10, hitbox = box(11, 8, 10.5),
-		hitstop = 0.08, shake = 0.3, step = 2.6, moveSpeed = 0.9,
+	Notch = move("Notch", 0.4, 0.6, 1.0, {
+		damage = 12, stun = 0.8, knockback = 11, level = 2, hitbox = box(11, 8, 10.5),
+		hitstop = 0.13, shake = 0.5, step = 3.2, moveSpeed = 0.55,
 	}),
-	Backspin = move("Backspin", 0.23, 0.39, 0.58, {
-		damage = 7, stun = 0.55, knockback = 10, hitbox = box(12, 8, 10.5),
-		hitstop = 0.08, shake = 0.3, step = 2.6, moveSpeed = 0.9,
+	Backspin = move("Backspin", 0.4, 0.6, 1.0, {
+		damage = 12, stun = 0.85, knockback = 11, level = 2, hitbox = box(14, 7, 10.5),
+		hitstop = 0.13, shake = 0.5, step = 3.4, moveSpeed = 0.55,
 	}),
-	Crank = move("Crank", 0.28, 0.48, 0.67, {
-		damage = 10, stun = 0.7, knockback = 11, level = 2, hitbox = box(14, 7, 10.5),
-		hitstop = 0.11, shake = 0.45, step = 3, moveSpeed = 0.8,
+	Crank = move("Crank", 0.43, 0.66, 1.05, {
+		damage = 16, stun = 1.1, knockback = 11, level = 2, armour = 0.43, hitbox = box(14, 8, 10.5),
+		hitstop = 0.15, shake = 0.6, step = 3.2, moveSpeed = 0.5,
 	}),
-	Deadfall = move("Deadfall", 0.46, 0.76, 0.99, {
-		damage = 15, stun = 1.1, knockback = 36, lift = 32, heavy = true, level = 3, hitbox = box(8, 11, 11.5),
-		hitstop = 0.16, shake = 0.8, step = 2.6, moveSpeed = 0.5,
-		sound = { swing = "swingHeavy", swingAt = 0.36, hit = "slam" },
+	Deadfall = move("Deadfall", 0.72, 1.12, 1.45, {
+		damage = 22, stun = 1.25, knockback = 38, lift = 34, heavy = true, level = 3, armour = 0.72, hitbox = box(8, 11, 11.5),
+		hitstop = 0.22, shake = 1, step = 3.2, moveSpeed = 0.3,
+		sound = { swing = "swingHeavy", swingAt = 0.62, hit = "slam" },
 	}),
 
 	-- it goes in once, and the chain does the rest

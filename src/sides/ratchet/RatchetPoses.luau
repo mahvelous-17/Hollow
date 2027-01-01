@@ -7,8 +7,8 @@
 	not grown, so the forearm is worked out from the blade (AristocratPoses.Style); `grip` is how many degrees
 	the wrist straightens (-) or cocks (+) it.
 
-	It is a greatsword, and heavy. It rests on the shoulder, every cut starts with the body and ends past where he wanted
-	it, and when he runs it trails behind him.
+	It is a greatsword, and heavy. It rests on the shoulder, takes both hands to swing (`both`), every cut starts with
+	the body and ends past where he wanted it, and when he runs it trails behind him.
 ]]
 local AristocratPoses = require(script.Parent:WaitForChild("AristocratPoses"))
 
@@ -18,83 +18,108 @@ end
 local act = AristocratPoses.act
 
 local ACTS = {
-	-- Off the shoulder and down through them, to the left hip.
-	Notch = act(0.68, {
-		{ t = 0.09, ease = "out", pitch = 5, lean = -7, wz = -7, yaw = -14, wy = -26, wx = 6, ny = 30,
-			arm = v(0.62, 0.35, 0.3), blade = v(0.3, 0.6, 0.74), edge = v(-0.3, 0.7, -0.6),
-			lsx = 46, lsz = -12, le = 50, rh = -12, rk = -30, lh = 30, lk = -40 },
-		{ t = 0.2, ease = "into", pitch = -12, lean = 4, wz = 4, yaw = 10, wy = 10, wx = -10, ny = -12, pz = -0.2,
-			arm = v(0.2, 0.02, -1), blade = v(0.02, 0.06, -1), edge = v(-0.62, -0.78, 0),
-			lsx = -4, lsz = -26, le = 56, rh = 40, rk = -48, lh = -16, lk = -22 },
-		{ t = 0.28, ease = "out", pitch = -18, lean = 10, wz = 10, yaw = 18, wy = 26, wx = -14, ny = -32, pz = -0.3,
-			arm = v(-0.38, -0.62, -0.68), blade = v(-0.72, -0.5, -0.48), edge = v(-0.5, -0.1, 0.86),
-			lsx = -28, lsz = -30, le = 50, rh = 48, rk = -56, lh = -30, lk = -16 },
-		{ t = 0.4, ease = "soft", pitch = -15, lean = 9, wz = 9, yaw = 17, wy = 25, wx = -12, ny = -30, pz = -0.25,
-			arm = v(-0.36, -0.66, -0.66), blade = v(-0.76, -0.48, -0.42), edge = v(-0.5, -0.1, 0.86),
-			lsx = -24, lsz = -28, le = 48, rh = 45, rk = -54, lh = -28, lk = -16 },
-		{ t = 0.54, ease = "soft", pitch = -3, lean = 2, wz = 2, yaw = 4, wy = 4, wx = -2, ny = -6, left = 0.5, leg = 0.5,
-			arm = v(0.3, -0.85, -0.4), blade = v(0.3, 0.35, -0.88), edge = v(-0.1, -0.9, -0.4),
-			lsx = -8, lsz = -12, le = 26, rh = 18, rk = -26, lh = -8, lk = -12 },
+	-- The four M1s are slow to start and impossible to stop: he sinks and turns first and the blade is dragged up
+	-- after him, it hangs for a moment, then it falls. It goes past where he wanted it and takes him along. Both hands.
+
+	-- From over the shoulder down into the road at his left.
+	Notch = act(1.12, {
+		{ t = 0.15, ease = "soft", pitch = -5, lean = -7, wz = -6, yaw = -20, wy = -26, wx = 4, ny = 36, both = 1,
+			arm = v(0.3, 0.1, -0.5), blade = v(0.36, 0.72, 0.6), edge = v(-0.2, 0.7, -0.68),
+			lsx = 46, lsz = -12, le = 50, rh = -6, rk = -40, lh = 34, lk = -52 },
+		{ t = 0.28, ease = "soft", pitch = 11, lean = -9, wz = -8, yaw = -26, wy = -32, wx = 15, ny = 44, pz = 0.25, both = 1,
+			arm = v(0.3, 0.82, -0.12), blade = v(0.3, 0.02, 0.95), edge = v(-0.15, 0.98, 0.03),
+			lsx = 120, lsz = -12, le = 60, rh = -22, rk = -18, lh = 40, lk = -44 },
+		{ t = 0.355, ease = "fall", pitch = 0, lean = -2, wz = -2, yaw = -6, wy = -8, wx = 2, ny = 12, pz = -0.05, both = 1,
+			arm = v(0.05, 0.5, -0.8), blade = v(0.3, 0.92, -0.05), edge = v(-0.35, 0.15, -0.92),
+			lsx = 90, lsz = 0, le = 40, rh = 22, rk = -44, lh = 8, lk = -30 },
+		{ t = 0.4, ease = "lin", pitch = -18, lean = 4, wz = 4, yaw = 10, wy = 12, wx = -14, ny = -14, pz = -0.35, both = 1,
+			arm = v(-0.2, -0.1, -0.97), blade = v(0.02, 0.02, -1), edge = v(-0.55, -0.83, 0),
+			lsx = 50, lsz = 10, le = 30, rh = 46, rk = -54, lh = -20, lk = -24 },
+		{ t = 0.49, ease = "out", pitch = -32, lean = 13, wz = 12, yaw = 26, wy = 30, wx = -25, ny = -40, pz = -0.6, both = 1,
+			arm = v(-0.42, -0.74, -0.52), blade = v(-0.64, -0.5, -0.58), edge = v(-0.5, -0.25, 0.83),
+			lsx = 20, lsz = 10, le = 40, rh = 66, rk = -84, lh = -40, lk = -26 },
+		{ t = 0.68, ease = "soft", pitch = -29, lean = 12, wz = 11, yaw = 25, wy = 29, wx = -23, ny = -36, pz = -0.55, both = 1,
+			arm = v(-0.4, -0.78, -0.48), blade = v(-0.68, -0.5, -0.53), edge = v(-0.5, -0.25, 0.83),
+			lsx = 20, lsz = 10, le = 40, rh = 62, rk = -84, lh = -38, lk = -28 },
+		{ t = 0.94, ease = "soft", pitch = -9, lean = 3, wz = 3, yaw = 5, wy = 5, wx = -8, ny = -8, left = 0.8, leg = 0.6, both = 0.8,
+			arm = v(0.15, -0.9, -0.4), blade = v(0.2, 0.2, -0.95), edge = v(-0.1, -0.95, -0.2),
+			lsx = 10, lsz = -12, le = 40, rh = 22, rk = -34, lh = -10, lk = -18 },
 	}),
 
-	-- He lets the weight turn him, and hauls it back up the way it came.
-	Backspin = act(0.68, {
-		{ t = 0.09, ease = "out", pitch = -16, lean = 10, wz = 10, yaw = 22, wy = 34, wx = -12, ny = -42,
-			arm = v(-0.52, -0.55, -0.62), blade = v(-0.9, -0.38, 0.1), edge = v(0.25, -0.3, -0.92),
-			lsx = -30, lsz = -36, le = 56, rh = 42, rk = -60, lh = -24, lk = -30 },
-		{ t = 0.2, ease = "into", pitch = -5, lean = -3, wz = -3, yaw = -4, wy = -4, wx = -2, ny = 4,
-			arm = v(0.1, -0.3, -0.95), blade = v(0, 0.1, -1), edge = v(0.84, 0.54, 0),
-			lsx = 10, lsz = -28, le = 46, rh = 6, rk = -28, lh = 28, lk = -42 },
-		{ t = 0.28, ease = "out", pitch = 8, lean = -12, wz = -12, yaw = -18, wy = -28, wx = 7, ny = 36,
-			arm = v(0.78, 0.25, -0.5), blade = v(0.74, 0.66, 0.1), edge = v(0.2, -0.1, 0.97),
-			lsx = 40, lsz = -18, le = 40, rh = -28, rk = -16, lh = 44, lk = -50 },
-		{ t = 0.4, ease = "soft", pitch = 7, lean = -10, wz = -10, yaw = -17, wy = -27, wx = 6, ny = 34,
-			arm = v(0.78, 0.2, -0.46), blade = v(0.68, 0.7, 0.22), edge = v(0.25, -0.1, 0.96),
-			lsx = 36, lsz = -16, le = 38, rh = -26, rk = -16, lh = 42, lk = -48 },
-		{ t = 0.54, ease = "soft", pitch = 1, lean = -3, wz = -3, yaw = -6, wy = -9, wx = 2, ny = 11, left = 0.5, leg = 0.5,
-			arm = v(0.55, -0.55, -0.5), blade = v(0.35, 0.85, 0.4), edge = v(0, 0.3, -0.95),
-			lsx = 12, lsz = -8, le = 24, rh = -10, rk = -12, lh = 18, lk = -24 },
+	-- It is going that way anyhow, so he goes with it: once round, the blade dragging behind, and through them.
+	Backspin = act(1.16, {
+		{ t = 0.12, ease = "soft", turn = 26, pitch = -15, lean = 9, wz = 6, yaw = 20, wy = 30, wx = -14, ny = -20, both = 1,
+			arm = v(-0.4, -0.62, -0.66), blade = v(-0.9, -0.3, -0.3), edge = v(-0.3, -0.1, 0.95),
+			lsx = 20, lsz = 10, le = 40, rh = 34, rk = -62, lh = -6, lk = -50 },
+		{ t = 0.27, ease = "into", turn = 176, pitch = -8, lean = -8, wz = -6, yaw = -14, wy = -30, wx = -6, ny = 44, both = 1,
+			arm = v(0.42, -0.42, -0.72), blade = v(0.88, -0.12, 0.42), edge = v(-0.4, 0, -0.92),
+			lsx = 40, lsz = 10, le = 40, rh = 30, rk = -74, lh = -4, lk = -26 },
+		{ t = 0.4, ease = "lin", turn = 346, pitch = -12, lean = 2, wz = 2, yaw = 2, wy = -4, wx = -10, ny = 0, pz = -0.3, both = 1,
+			arm = v(-0.05, -0.28, -0.95), blade = v(0.12, 0.03, -1), edge = v(-1, -0.1, -0.1),
+			lsx = 50, lsz = 10, le = 30, rh = 44, rk = -56, lh = -16, lk = -32 },
+		{ t = 0.5, ease = "out", turn = 384, pitch = -17, lean = 12, wz = 11, yaw = 22, wy = 34, wx = -13, ny = -46, pz = -0.5, both = 1,
+			arm = v(-0.62, -0.36, -0.68), blade = v(-0.96, -0.12, 0.05), edge = v(0.05, 0, 1),
+			lsx = 20, lsz = 10, le = 40, rh = 56, rk = -76, lh = -36, lk = -30 },
+		{ t = 0.68, ease = "soft", turn = 378, pitch = -16, lean = 11, wz = 10, yaw = 21, wy = 34, wx = -14, ny = -42, pz = -0.45, both = 1,
+			arm = v(-0.58, -0.48, -0.66), blade = v(-0.93, -0.3, 0.05), edge = v(0.05, 0, 1),
+			lsx = 20, lsz = 10, le = 40, rh = 52, rk = -76, lh = -34, lk = -32 },
+		{ t = 0.96, ease = "soft", turn = 361, pitch = -6, lean = 3, wz = 3, yaw = 6, wy = 8, wx = -5, ny = -10, left = 0.8, leg = 0.6, both = 0.8,
+			arm = v(0.1, -0.88, -0.45), blade = v(0.1, 0.25, -0.95), edge = v(-0.2, -0.9, -0.3),
+			lsx = 10, lsz = -14, le = 40, rh = 20, rk = -34, lh = -10, lk = -18 },
 	}),
 
-	-- Flat across from the right with everything behind it.
-	Crank = act(0.8, {
-		{ t = 0.12, ease = "out", pitch = -10, lean = -6, wz = -5, yaw = -30, wy = -36, wx = -4, ny = 54,
-			arm = v(0.85, -0.1, 0.45), blade = v(0.6, 0.15, 0.78), edge = v(0.72, -0.1, -0.6),
-			lsx = 66, lsz = 36, le = 30, rh = 6, rk = -50, lh = 30, lk = -46 },
-		{ t = 0.24, ease = "into", pitch = -14, lean = 4, wz = 3, yaw = 6, wy = 8, wx = -10, ny = -8, pz = -0.3,
-			arm = v(0.3, -0.12, -0.95), blade = v(0.08, 0.02, -1), edge = v(-1, -0.12, 0),
-			lsx = 58, lsz = 14, le = 50, rh = 36, rk = -54, lh = -18, lk = -36 },
-		{ t = 0.33, ease = "out", pitch = -15, lean = 10, wz = 9, yaw = 34, wy = 42, wx = -12, ny = -64, pz = -0.4,
-			arm = v(-0.66, -0.16, -0.7), blade = v(-0.95, -0.05, 0.3), edge = v(0.3, 0.05, 0.95),
-			lsx = 10, lsz = -50, le = 50, rh = 46, rk = -64, lh = -34, lk = -28 },
-		{ t = 0.47, ease = "soft", pitch = -13, lean = 9, wz = 8, yaw = 33, wy = 40, wx = -11, ny = -60, pz = -0.36,
-			arm = v(-0.64, -0.22, -0.7), blade = v(-0.96, -0.08, 0.24), edge = v(0.3, 0.05, 0.95),
-			lsx = 6, lsz = -46, le = 46, rh = 44, rk = -60, lh = -32, lk = -28 },
-		{ t = 0.64, ease = "soft", pitch = -3, lean = 2, wz = 2, yaw = 8, wy = 8, wx = -3, ny = -14, left = 0.5, leg = 0.6,
-			arm = v(0.2, -0.85, -0.45), blade = v(0.05, 0.3, -0.95), edge = v(-0.2, -0.9, -0.3),
-			lsx = -4, lsz = -14, le = 24, rh = 18, rk = -28, lh = -10, lk = -14 },
+	-- He gets under it, heaves with his legs, and it comes up across them from the left.
+	Crank = act(1.2, {
+		{ t = 0.16, ease = "soft", pitch = -24, lean = 13, wz = 10, yaw = 30, wy = 40, wx = -18, ny = -58, both = 1,
+			arm = v(-0.5, -0.66, -0.5), blade = v(-0.88, -0.42, 0.2), edge = v(0.1, -0.1, -0.99),
+			lsx = 20, lsz = 10, le = 40, rh = 54, rk = -96, lh = -8, lk = -70 },
+		{ t = 0.3, ease = "soft", pitch = -18, lean = 5, wz = 2, yaw = 10, wy = 22, wx = -14, ny = -30, both = 1,
+			arm = v(-0.5, -0.6, -0.62), blade = v(-0.92, -0.38, 0), edge = v(0.1, -0.1, -0.99),
+			lsx = 20, lsz = 10, le = 40, rh = 40, rk = -74, lh = 8, lk = -62 },
+		{ t = 0.43, ease = "fall", pitch = -4, lean = -4, wz = -4, yaw = -6, wy = -6, wx = -2, ny = 8, pz = -0.25, both = 1,
+			arm = v(-0.05, -0.12, -1), blade = v(-0.02, 0.14, -1), edge = v(0.88, 0.47, 0),
+			lsx = 50, lsz = 10, le = 30, rh = 4, rk = -26, lh = 30, lk = -40 },
+		{ t = 0.53, ease = "out", pitch = 11, lean = -14, wz = -13, yaw = -28, wy = -36, wx = 13, ny = 54, pz = -0.3, both = 1,
+			arm = v(0.5, 0.56, -0.5), blade = v(0.66, 0.62, 0.42), edge = v(0.1, -0.5, 0.86),
+			lsx = 90, lsz = -10, le = 50, rh = -30, rk = -14, lh = 46, lk = -56 },
+		{ t = 0.7, ease = "soft", pitch = 9, lean = -13, wz = -12, yaw = -27, wy = -36, wx = 11, ny = 52, pz = -0.25, both = 1,
+			arm = v(0.46, 0.5, -0.52), blade = v(0.56, 0.58, 0.58), edge = v(0.1, -0.6, 0.78),
+			lsx = 90, lsz = -10, le = 50, rh = -28, rk = -16, lh = 44, lk = -56 },
+		{ t = 0.98, ease = "soft", pitch = -1, lean = -4, wz = -4, yaw = -8, wy = -10, wx = 0, ny = 14, left = 0.6, leg = 0.5, both = 0.5,
+			arm = v(0.45, -0.5, -0.55), blade = v(0.34, 0.8, 0.5), edge = v(-0.05, 0.5, -0.85),
+			lsx = 30, lsz = -8, le = 40, rh = -6, rk = -20, lh = 18, lk = -30 },
 	}),
 
-	-- Up on his toes with it behind his back; then the road.
-	Deadfall = act(1.1, {
-		{ t = 0.12, ease = "out", pitch = -12, lean = 3, yaw = -8, wy = -12, wx = -8, ny = 16,
-			arm = v(0.4, -0.5, -0.7), blade = v(0.3, 0.75, -0.55), edge = v(0, -0.6, -0.8),
-			lsx = 40, lsz = 20, le = 60, rh = 30, rk = -66, lh = 22, lk = -66 },
-		{ t = 0.27, ease = "soft", pitch = 18, lean = -4, wz = -4, yaw = -8, wy = -12, wx = 18, ny = 14, nx = -10,
-			arm = v(0.26, 0.93, 0.15), blade = v(0.05, 0.1, 1), edge = v(0, 1, -0.1),
-			lsx = 158, lsz = 24, le = 40, rh = -10, rk = -8, lh = 26, lk = -30 },
-		{ t = 0.4, ease = "into", pitch = -26, lean = 3, wz = 3, yaw = 6, wy = 8, wx = -22, ny = -8, nx = 6, pz = -0.5,
-			arm = v(0.1, -0.3, -0.95), blade = v(0, -0.24, -0.97), edge = v(0, -0.97, 0.24),
-			lsx = 62, lsz = 22, le = 20, rh = 62, rk = -84, lh = -30, lk = -44 },
-		{ t = 0.46, ease = "out", pitch = -32, lean = 4, wz = 4, yaw = 8, wy = 10, wx = -26, ny = -10, nx = 12, pz = -0.6,
-			arm = v(0.06, -0.55, -0.83), blade = v(-0.02, -0.42, -0.9), edge = v(0, -0.9, 0.42),
-			lsx = 46, lsz = 22, le = 16, rh = 68, rk = -94, lh = -36, lk = -40 },
-		{ t = 0.7, ease = "soft", pitch = -29, lean = 4, wz = 4, yaw = 8, wy = 10, wx = -24, ny = -10, nx = 12, pz = -0.55,
-			arm = v(0.08, -0.58, -0.8), blade = v(-0.02, -0.4, -0.91), edge = v(0, -0.91, 0.4),
-			lsx = 42, lsz = 20, le = 18, rh = 65, rk = -90, lh = -35, lk = -40 },
-		{ t = 0.9, ease = "soft", pitch = -6, yaw = 2, wy = 3, wx = -5, ny = -4, left = 0.5, leg = 0.7,
-			arm = v(0.3, -0.85, -0.4), blade = v(0.2, 0.3, -0.93), edge = v(0, -0.93, -0.3),
-			lsx = 2, lsz = -8, le = 20, rh = 18, rk = -26, lh = -10, lk = -12 },
+	-- All of it over his head, as far back as it will go, and everything he has behind it. Then he has to pull it out.
+	Deadfall = act(1.62, {
+		{ t = 0.2, ease = "soft", pitch = -15, lean = -4, wz = -3, yaw = -14, wy = -16, wx = -12, ny = 22, both = 1,
+			arm = v(0.2, -0.2, -0.85), blade = v(0.2, 0.9, 0.3), edge = v(0, 0.3, -0.95),
+			lsx = 60, lsz = 10, le = 60, rh = 30, rk = -78, lh = 26, lk = -76 },
+		{ t = 0.43, ease = "soft", pitch = 16, lean = -3, wz = -3, yaw = -6, wy = -8, wx = 20, ny = 10, nx = -8, both = 1,
+			arm = v(0.02, 0.98, -0.12), blade = v(0.04, 0.12, 0.99), edge = v(0, 0.99, -0.12),
+			lsx = 160, lsz = 10, le = 50, rh = -14, rk = -6, lh = 30, lk = -30 },
+		{ t = 0.56, ease = "soft", pitch = 20, lean = -3, wz = -3, yaw = -6, wy = -8, wx = 24, ny = 10, nx = -10, both = 1,
+			arm = v(0.02, 0.97, 0.05), blade = v(0.03, -0.22, 0.97), edge = v(0, 0.97, 0.22),
+			lsx = 165, lsz = 10, le = 50, rh = -18, rk = -4, lh = 38, lk = -38 },
+		{ t = 0.665, ease = "fall", pitch = 0, lean = -1, wz = -1, yaw = -1, wy = -2, wx = 2, ny = 2, pz = -0.2, both = 1,
+			arm = v(-0.05, 0.6, -0.78), blade = v(0.02, 0.97, -0.2), edge = v(0, -0.2, -0.98),
+			lsx = 110, lsz = 10, le = 40, rh = 34, rk = -50, lh = -4, lk = -24 },
+		{ t = 0.72, ease = "lin", pitch = -32, lean = 2, wz = 2, yaw = 4, wy = 5, wx = -26, ny = -6, nx = 10, pz = -0.7, both = 1,
+			arm = v(-0.2, -0.45, -0.87), blade = v(0, -0.28, -0.96), edge = v(0, -0.96, 0.28),
+			lsx = 60, lsz = 10, le = 30, rh = 74, rk = -92, lh = -36, lk = -50 },
+		{ t = 0.78, ease = "out", pitch = -42, lean = 3, wz = 3, yaw = 5, wy = 6, wx = -34, ny = -7, nx = 18, pz = -0.8, both = 1,
+			arm = v(-0.2, -0.66, -0.72), blade = v(0, -0.46, -0.89), edge = v(0, -0.89, 0.46),
+			lsx = 50, lsz = 10, le = 20, rh = 84, rk = -108, lh = -44, lk = -56 },
+		{ t = 1.04, ease = "soft", pitch = -39, lean = 3, wz = 3, yaw = 5, wy = 6, wx = -31, ny = -7, nx = 16, pz = -0.76, both = 1,
+			arm = v(-0.2, -0.68, -0.7), blade = v(0, -0.45, -0.89), edge = v(0, -0.89, 0.45),
+			lsx = 50, lsz = 10, le = 20, rh = 80, rk = -106, lh = -42, lk = -58 },
+		-- it does not want to come
+		{ t = 1.2, ease = "soft", pitch = -24, lean = -3, wz = -4, yaw = -10, wy = -12, wx = -16, ny = 12, pz = -0.3, both = 1,
+			arm = v(-0.1, -0.8, -0.55), blade = v(0.02, -0.38, -0.92), edge = v(0, -0.92, 0.38),
+			lsx = 40, lsz = 10, le = 30, rh = 50, rk = -84, lh = -14, lk = -58 },
+		{ t = 1.42, ease = "soft", pitch = -6, yaw = -4, wy = -5, wx = -3, ny = 7, left = 0.7, leg = 0.6, both = 0.6,
+			arm = v(0.3, -0.78, -0.4), blade = v(0.25, 0.55, -0.6), edge = v(0, -0.7, -0.7),
+			lsx = 20, lsz = -8, le = 40, rh = 16, rk = -30, lh = -4, lk = -20 },
 	}),
 
 	-- The motor catches, and drags him in after it.
@@ -276,13 +301,19 @@ local ACTS = {
 			arm = v(0.45, -0.6, -0.6), blade = v(-0.1, 0.95, 0), edge = v(-0.1, 0, -1), lsx = 40, lsz = 10, le = 50 },
 	}),
 }
--- every cut takes this much longer than it is written above; RatchetMoves has the same hit times
+-- the air combo takes this much longer than it is written above; RatchetMoves has the same hit times
 local WEIGHT = 1.15
-for _, name in { "Notch", "Backspin", "Crank", "Deadfall", "Jackup", "Piledrive" } do
+for _, name in { "Jackup", "Piledrive" } do
 	local a = ACTS[name]
 	a.length *= WEIGHT
 	for _, key in a.keys do
 		key.t *= WEIGHT
+	end
+end
+-- both hands for these too, until the last of it
+for _, name in { "Overwind", "Jackup", "Piledrive", "Drive" } do
+	for i, key in ACTS[name].keys do
+		key.both = if i < #ACTS[name].keys then 1 else 0.3
 	end
 end
 for name, a in ACTS do
@@ -295,6 +326,7 @@ local STYLE: AristocratPoses.Style = {
 	-- running, it trails
 	run = { arm = v(0.42, -0.86, 0.3), blade = v(0.34, -0.1, 0.94), edge = v(0, -1, -0.1), grip = 0 },
 	reach = 7.6,
+	lead = 0.055, lag = 0.06,
 }
 
 return {
