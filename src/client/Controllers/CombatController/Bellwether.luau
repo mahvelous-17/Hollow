@@ -1604,8 +1604,10 @@ local function impactAt(model: Model, rig: Rig, strike: Strike)
 		at(hitAt - 0.32, function(root)
 			for _, arm in rig.arms do
 				Fire.comet(model, function()
-					return if root.Parent then arm.tipPos + root.CFrame.LookVector * 0.8 else nil, root.CFrame.LookVector
-				end, 7.5, 2.3, 0.32)
+					local look, right = root.CFrame.LookVector, root.CFrame.RightVector
+					local side = math.sign(right:Dot(arm.tipPos - root.Position)) -- it streams back past his shoulder, not over him
+					return if root.Parent then arm.tipPos + look * 0.8 + right * (side * 0.8) else nil, look - right * (side * 0.8)
+				end, 5.2, 0.32)
 			end
 		end)
 		for k = 0, 1 do
