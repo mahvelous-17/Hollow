@@ -38,3 +38,17 @@ A heavy folding blade with a gear drum in the hilt. It rides on the back as a cl
 ## Not in this step
 
 Missions for Wardens, ranks and pay, a headquarters, uniforms, more weapons, saving.
+
+## Built so far (Jan 1)
+
+![[side_choice.jpg]]
+
+![[side_menu.jpg]]
+
+The choice, the rules between sides and "Change side" on the Status page are in the Studio place. Wardens are **unarmed** until the first weapon is in (`Sides.ARMED`), and cannot finish someone who is down yet.
+
+Checked in a Studio playtest with one player: choosing by click, standing still until chosen, no kagune and no hunger for a Warden (also when the client asks the server directly), a Warden may not devour, no change in a fight or within 60 s, and a ghoul still draws. The who-may-hurt-whom table was checked as a rule, not with two real players. Not checked: phone, gamepad.
+
+- New scripts: `src/sides/` (`Sides` in `ReplicatedStorage.Hollow`, `SideService` in the server's Services, `SideController` in the client's Controllers).
+- Small edits in Studio only: StateKeys, PvP, Downed, CombatService, HungerService, CombatController, PromptController, HUDController, Pages, Ui.State. As they were before: `ServerStorage.Combat_before_Sides`.
+- Testing something else? Set the workspace attribute `HollowSkipSide` to `Ghoul` or `Warden` to skip the question in Studio.
