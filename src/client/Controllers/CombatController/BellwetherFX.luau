@@ -1,14 +1,17 @@
 --!strict
 --[[
-	Bellwether's fire (client only). Nothing in it is a solid thing: every blow throws flames into the air
-	one after another, each somewhere of its own in space, and they lick, twist, rise and tear apart by
-	themselves. A flame is a moving picture of burning gas, worked out in three dimensions
-	(tools/ui_art/bellwether_fire_volume.py), so its hot middle glows through a thin red skin.
+	Bellwether's fire (client only). Every blow sets the air alight where it passes: a few large pictures of
+	burning gas, overlapping so that they join into one body of fire, which rises, breaks up and goes out
+	through red to smoke by itself. The pictures come out of a fluid simulation
+	(tools/ui_art/bellwether_fire_sim.py). Two kinds:
 
-	cut      the stream of fire a fist leaves along its path, hottest on the path itself
+	lick     a ragged flame that burns from its root, so it has a direction
+	billow   fire that rolls out from a point
+
+	cut      fire along the path of a fist, streaming back off it and up
 	comet    fire streaming off something that charges
-	bloom    fire that bursts out of a hit and opens from the middle, so the target shows through
-	horns    two coils of fire that run up and round like a ram's horns. Bellwether's own mark
+	bloom    a ball of fire out of a hit
+	horns    two great flames that part like horns, one to each side. Bellwether's own mark
 	crown    a ring of fire that runs out along the ground
 	plume    a pillar of fire
 
@@ -22,13 +25,16 @@ local Workspace = game:GetService("Workspace")
 
 local BellwetherFX = {}
 
-local TONGUES = { "rbxassetid://108861686556244", "rbxassetid://85047508673573", "rbxassetid://118279250508957" } -- 4 x 4 frames, once through
-BellwetherFX.LICK = TONGUES[1]
+local LICKS = { "rbxassetid://134847832903728", "rbxassetid://135811998790935", "rbxassetid://100414806413782" } -- 4 x 4 frames, once through
+local BILLOWS = { "rbxassetid://140550957198433", "rbxassetid://73141527025060", "rbxassetid://86713835916072" }
+BellwetherFX.LICK = LICKS[2]
 local EMBER = "rbxasset://textures/particles/sparkles_main.dds"
 
 local FAR = 180 -- studs from the camera at which nothing is drawn
 local MAX_JETS = 420 -- flames in the air at once, everybody's together
 local MAX_LAMPS = 4
+local GLOW = 0.16 -- how much it only adds light: more, and where flames overlap they turn white
+local BRIGHT = 1.2
 local HELD = 0.1 -- how fast fire moves while its blow is stopped on a target
 
 local PALE = Color3.fromRGB(255, 214, 130)
@@ -77,11 +83,9 @@ end
 -- ------------------------------------------------------------------ flames
 type Jet = { at: Attachment, e: ParticleEmitter, src: Model?, left: number, held: number }
 type Flame = {
-	tall: number, -- studs from root to tip
+	size: number, -- studs: a lick from root to tip, a billow right across once it has opened
 	life: number,
 	speed: number, -- it is thrown this fast the way it points, and slows down
-	thin: number?, -- above 0 is narrower
-	hot: number?, -- 0 to 1: how much it only adds light
 	z: number?,
 	clear: boolean?, -- all but invisible
 }
@@ -94,22 +98,22 @@ local function newJet(): Jet
 	e.Enabled = false
 	e.Rate = 0
 	e.EmissionDirection = Enum.NormalId.Top
-	e.Orientation = Enum.ParticleOrientation.VelocityParallel
 	e.FlipbookLayout = Enum.ParticleFlipbookLayout.Grid4x4
 	e.FlipbookMode = Enum.ParticleFlipbookMode.OneShot
 	e.FlipbookStartRandom = false
 	e.LightInfluence = 0
 	e.SpreadAngle = Vector2.zero
-	e.Drag = 5
-	e.Acceleration = Vector3.new(0, 7, 0) -- hot gas rises
-	e.Texture = TONGUES[1]
+	e.Drag = 4.5
+	e.Acceleration = Vector3.new(0, 11, 0) -- hot gas rises
+	e.LightEmission = GLOW
+	e.Brightness = BRIGHT
+	e.Texture = LICKS[1]
 	e.Parent = a
 	a.Parent = host
 	return { at = a, e = e, src = nil, left = 0, held = 0 }
 end
 
---- Throw one flame: rooted at `foot`, pointing `dir`.
-local function flame(src: Model?, foot: Vector3, dir: Vector3, f: Flame)
+local function throw(src: Model?, pos: Vector3, dir: Vector3, f: Flame, billow: boolean)
 	if #burning >= MAX_JETS then
 		return
 	end
@@ -117,22 +121,31 @@ local function flame(src: Model?, foot: Vector3, dir: Vector3, f: Flame)
 	local up = unit(dir, Vector3.yAxis)
 	local side = up:Cross(if math.abs(up.Y) > 0.9 then Vector3.xAxis else Vector3.yAxis).Unit
 	local e = j.e
-	local size = f.tall * 1.15
-	local hot = f.hot or 0
-	j.at.CFrame = CFrame.fromMatrix(foot + up * (size * 0.42), side, up)
-	e.Texture = TONGUES[math.random(#TONGUES)]
-	e.Size = numbers(0, size * 0.75, 0.3, size, 1, size * 1.15)
-	e.Squash = NumberSequence.new(f.thin or 0)
+	local pics = if billow then BILLOWS else LICKS
+	j.at.CFrame = CFrame.fromMatrix(if billow then pos else pos + up * (f.size * 0.4), side, up)
+	e.Texture = pics[math.random(#pics)]
+	e.Orientation = if billow then Enum.ParticleOrientation.FacingCamera else Enum.ParticleOrientation.VelocityParallel
+	e.Rotation = if billow then NumberRange.new(-50, 50) else NumberRange.new(0)
+	e.RotSpeed = if billow then NumberRange.new(-60, 60) else NumberRange.new(0)
+	e.Size = numbers(0, f.size * 0.8, 0.25, f.size, 1, f.size * 1.2)
 	e.Lifetime = NumberRange.new(f.life)
 	e.Speed = NumberRange.new(math.max(f.speed, 0.5))
-	e.LightEmission = 0.12 + 0.5 * hot
-	e.Brightness = 1 + 0.6 * hot
 	e.ZOffset = f.z or 0
 	e.Transparency = NumberSequence.new(if f.clear then 0.99 else 0)
 	e.TimeScale = 1
 	e:Emit(1)
 	j.src, j.left, j.held = src, f.life + 0.05, 0
 	table.insert(burning, j)
+end
+
+--- One flame, rooted at `foot` and pointing `dir`.
+local function lick(src: Model?, foot: Vector3, dir: Vector3, f: Flame)
+	throw(src, foot, dir, f, false)
+end
+
+--- Fire that rolls open from `pos` while it drifts `dir`.
+local function billow(src: Model?, pos: Vector3, dir: Vector3, f: Flame)
+	throw(src, pos, dir, f, true)
 end
 
 --- `dir` knocked off its line by up to about `much`.
@@ -247,7 +260,7 @@ export type Cut = {
 	sweep: number, -- seconds the fist takes
 	slow: number?, -- how long it takes to burn out, 1 is usual
 }
-local STEPS = 15
+local STEPS = 11
 
 --- The fire a fist leaves along part of a circle. `body` is asked again while the fist still moves.
 function BellwetherFX.cut(src: Model?, body: () -> CFrame?, def: Cut)
@@ -268,13 +281,13 @@ function BellwetherFX.cut(src: Model?, body: () -> CFrame?, def: Cut)
 	spread(src, STEPS, def.sweep, function(i)
 		frame = body() or frame
 		local f = 1 - (1 - i / STEPS) ^ 1.5 -- a fist is fastest as it starts round
-		local full = math.min(1, 0.45 + f) * (if i > STEPS - 3 then 0.75 else 1)
+		local full = math.min(1, 0.55 + f)
 		local pos, out, on, up = place(f)
-		-- the hot stream, along the path
-		flame(src, pos + on * 0.5, stray(-on + up * 0.25, 0.12), { tall = def.wide * 0.55 * full, life = 0.24 * slow, speed = 3, thin = 0.5, hot = 0.9, z = 0.4 })
-		-- what stands up off it, now leaning out, now in, so that it has a near side and a far side
-		local lean = if i % 2 == 0 then rand(0.3, 0.9) else rand(-0.35, 0.15)
-		flame(src, pos + out * rand(-0.5, 0.5), stray(up + out * lean - on * 0.45, 0.16), { tall = def.wide * full * rand(0.5, 0.95), life = rand(0.32, 0.44) * slow, speed = rand(4, 9) })
+		-- the fist leaves it behind, and then it climbs
+		lick(src, pos + out * rand(-0.4, 0.4), stray(Vector3.yAxis * 0.75 + up * 0.25 - on * 0.9, 0.16), { size = def.wide * full * rand(0.75, 1.05), life = rand(0.36, 0.48) * slow, speed = rand(2, 6) })
+		if i % 3 == 0 then
+			billow(src, pos - on * 0.4 + out * rand(-0.5, 0.3), stray(Vector3.yAxis - on, 0.3), { size = def.wide * full * rand(0.5, 0.7), life = rand(0.32, 0.42) * slow, speed = rand(2, 5), z = 0.3 })
+		end
 	end)
 end
 
@@ -284,11 +297,13 @@ function BellwetherFX.comet(src: Model?, head: () -> (Vector3?, Vector3), long: 
 	if not first or not near(first) then
 		return
 	end
-	spread(src, 16, run, function(i)
+	spread(src, 10, run, function(i)
 		local pos, way = head()
 		if pos then
-			local hot = i % 3 == 0
-			flame(src, pos + stray(Vector3.zero, 0.3) * 0.3, stray(-way, 0.3), { tall = (if hot then 0.45 else rand(0.5, 0.8)) * long, life = rand(0.2, 0.34), speed = rand(2, 6), thin = 0.35, hot = if hot then 0.8 else 0, z = if hot then 0.3 else 0 })
+			lick(src, pos, stray(Vector3.yAxis * 0.35 - way, 0.2), { size = long * rand(0.8, 1.1), life = rand(0.28, 0.4), speed = rand(2, 5) })
+			if i % 3 == 0 then
+				billow(src, pos, -way, { size = long * 0.55, life = 0.3, speed = 3, z = 0.3 })
+			end
 		end
 	end)
 end
@@ -299,43 +314,34 @@ function BellwetherFX.bloom(pos: Vector3, size: number)
 		return
 	end
 	local turn = rand(0, 2 * math.pi)
-	local count = 9
-	for i = 1, count do
-		local a = turn + (i + rand(-0.3, 0.3)) / count * 2 * math.pi
-		local flat = eye.RightVector * math.cos(a) + eye.UpVector * math.sin(a)
-		local d = unit(flat - eye.LookVector * (if i % 2 == 0 then rand(0.3, 0.8) else rand(-0.6, 0)), flat)
-		flame(nil, pos + d * size * 0.07, d, { tall = size * rand(0.34, 0.6) * (1 - 0.5 * sat(-d.Y)), life = rand(0.24, 0.36), speed = rand(5, 12), z = 0.5 })
-		if i % 3 == 0 then
-			flame(nil, pos, d, { tall = size * 0.34, life = 0.17, speed = 6, hot = 1, z = 1 })
-		end
+	for i = 1, 3 do
+		local a = turn + i / 3 * 2 * math.pi
+		local d = eye.RightVector * math.cos(a) + eye.UpVector * math.sin(a)
+		billow(nil, pos + d * size * 0.13 - eye.LookVector * rand(-0.6, 0.8), d + Vector3.yAxis * 0.4, { size = size * rand(0.6, 0.8), life = rand(0.34, 0.44), speed = rand(3, 7), z = 0.5 })
+	end
+	for i = 1, 4 do -- and flames that get away from it, to the sides and up
+		local a = math.pi * (i - 0.5 + rand(-0.3, 0.3)) / 4
+		local d = eye.RightVector * math.cos(a) + Vector3.yAxis * math.sin(a) - eye.LookVector * rand(-0.4, 0.5)
+		lick(nil, pos, d, { size = size * rand(0.5, 0.75), life = rand(0.3, 0.42), speed = rand(5, 11), z = 0.3 })
 	end
 	lamp(pos - eye.LookVector, 2 + size * 0.15, 8 + size, 0.3)
 end
 
---- Two coils of fire that run up out of a heavy blow and curl over, one to each side of `pos`.
+--- Two great flames that leap out of a heavy blow and part, one to each side of `pos`.
 function BellwetherFX.horns(pos: Vector3, size: number)
 	if not near(pos) then
 		return
 	end
 	local right = unit(eye.RightVector * Vector3.new(1, 0, 1), Vector3.xAxis)
-	local back = right:Cross(Vector3.yAxis)
-	local function coil(side: number, t: number): Vector3
-		local a = -math.pi * 0.5 + 1.35 * 2 * math.pi * t
-		local r = 0.42 * math.exp(-1.35 * t) * size
-		-- it climbs toward you as it winds in
-		return pos + right * (side * (size * 0.5 + r * math.cos(a))) + Vector3.yAxis * (size * 0.3 + r * math.sin(a)) + back * (size * 0.35 * t)
-	end
-	local count = 18
-	spread(nil, count, 0.15, function(i)
-		local t = (i - 1) / count
+	spread(nil, 5, 0.14, function(i)
+		local t = (i - 1) / 4
 		for _, side in { -1, 1 } do
-			local p = coil(side, t)
-			local on = unit(coil(side, t + 0.03) - p, Vector3.yAxis)
-			local out = unit(p - (pos + right * (side * size * 0.5) + Vector3.yAxis * (size * 0.3)), on)
-			local fat = size * (0.26 - 0.14 * t)
-			flame(nil, p - on * fat * 0.4, stray(on, 0.08), { tall = fat * 1.25, life = 0.3, speed = 2, thin = 0.2, hot = 0.55, z = 0.3 })
-			if i % 2 == 0 then
-				flame(nil, p, stray(out * 0.8 - on * 0.7, 0.2), { tall = fat * rand(0.8, 1.2), life = rand(0.3, 0.4), speed = 4 })
+			-- each starts where the last one reached, and turns further up, so that the two bend like horns
+			local foot = pos + right * (side * size * (0.12 + 0.42 * t)) + Vector3.yAxis * (size * (0.5 * t * t - 0.1))
+			local dir = Vector3.yAxis * (0.45 + 1.1 * t) + right * (side * (1 - 0.75 * t))
+			lick(nil, foot, stray(dir, 0.12), { size = size * (0.72 - 0.16 * t), life = rand(0.38, 0.5), speed = 4 + 4 * t })
+			if i % 2 == 1 then
+				billow(nil, foot, dir, { size = size * (0.5 - 0.15 * t), life = 0.38, speed = 4, z = 0.3 })
 			end
 		end
 	end)
@@ -346,7 +352,7 @@ function BellwetherFX.crown(ground: Vector3, r0: number, r1: number, tall: numbe
 	if not near(ground) then
 		return
 	end
-	local waves, each = 3, if r1 > 7 then 15 else 11
+	local waves, each = 3, if r1 > 7 then 13 else 9
 	local turn = rand(0, 2 * math.pi)
 	spread(nil, waves, 0.2, function(w)
 		local go = w / waves
@@ -355,7 +361,7 @@ function BellwetherFX.crown(ground: Vector3, r0: number, r1: number, tall: numbe
 			local a = turn + (i + w * 0.5 + rand(-0.25, 0.25)) / each * 2 * math.pi
 			local out = Vector3.new(math.cos(a), 0, math.sin(a))
 			local low = 1 - 0.5 * sat(-out:Dot(eye.LookVector)) -- lower on the near side, so that it hides nobody
-			flame(nil, ground + Vector3.yAxis * 0.5 + out * (r + rand(-0.4, 0.4)), stray(Vector3.yAxis + out * rand(0.1, 0.6), 0.12), { tall = tall * low * rand(0.7, 1.15) * (1.1 - 0.25 * go), life = rand(0.28, 0.42), speed = rand(2, 5), hot = if i % 4 == 0 then 0.5 else 0 })
+			lick(nil, ground + Vector3.yAxis * 0.3 + out * (r + rand(-0.4, 0.4)), stray(Vector3.yAxis + out * rand(0.1, 0.6), 0.12), { size = tall * 1.25 * low * rand(0.75, 1.2), life = rand(0.34, 0.5), speed = rand(2, 5) })
 		end
 	end)
 end
@@ -365,12 +371,15 @@ function BellwetherFX.plume(foot: Vector3, wide: number, tall: number)
 	if not near(foot) then
 		return
 	end
-	local count = 18
+	local count = 9
 	spread(nil, count, 0.14, function(i)
 		local a = i * 2.4
 		local out = Vector3.new(math.cos(a), 0, math.sin(a))
-		local core = i % 3 == 0
-		flame(nil, foot + out * (wide * (if core then 0.04 else 0.2)) + Vector3.yAxis * (tall * 0.3 * i / count), stray(Vector3.yAxis + out * (if core then 0 else 0.25), 0.08), { tall = tall * (if core then 0.75 else rand(0.4, 0.62)), life = rand(0.3, 0.45), speed = rand(8, 18), hot = if core then 0.7 else 0, z = if core then 0.3 else 0 })
+		local at = foot + out * (wide * 0.16) + Vector3.yAxis * (tall * 0.45 * (i - 1) / count)
+		lick(nil, at, stray(Vector3.yAxis + out * 0.15, 0.06), { size = tall * rand(0.6, 0.8), life = rand(0.36, 0.5), speed = rand(8, 16) })
+		if i % 3 == 0 then
+			billow(nil, at, Vector3.yAxis, { size = wide * 0.9, life = 0.4, speed = 10, z = 0.3 })
+		end
 	end)
 	lamp(foot + Vector3.yAxis * 3, 3.2, 20, 0.45)
 end
@@ -421,7 +430,8 @@ function BellwetherFX.init(parent: Folder)
 	host.Parent = parent
 	task.spawn(function()
 		pcall(function()
-			ContentProvider:PreloadAsync(TONGUES :: { any })
+			ContentProvider:PreloadAsync(LICKS :: { any })
+			ContentProvider:PreloadAsync(BILLOWS :: { any })
 		end)
 		-- made ahead, a few each frame, so that no punch has to wait for its fire
 		for i = 1, 200 do
@@ -433,10 +443,10 @@ function BellwetherFX.init(parent: Folder)
 		ready = true
 		-- each picture shown a few times, large but all but clear: it is only sent to the screen, and sharp,
 		-- once it has been seen at its size, and the first punch would be bare or a blur
-		for _ = 1, 12 do
+		for i = 1, 20 do
 			local cam = Workspace.CurrentCamera
 			if cam then
-				flame(nil, cam.CFrame:PointToWorldSpace(Vector3.new(0, -3, -10)), Vector3.yAxis, { tall = 6, life = 0.3, speed = 0.5, clear = true })
+				throw(nil, cam.CFrame:PointToWorldSpace(Vector3.new(0, -3, -10)), Vector3.yAxis, { size = 6, life = 0.3, speed = 0.5, clear = true }, i % 2 == 0)
 			end
 			task.wait(0.1)
 		end

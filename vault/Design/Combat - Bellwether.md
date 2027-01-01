@@ -7,7 +7,8 @@ The tank. A huge horned gauntlet on each of the user's own arms, and one horned 
 - Then he found it dull next to the other kagune and the gauntlets a little too big, and asked for effects made for fire instead of the borrowed electric ones.
 - On Dec 31 he still found the effects a little odd and the snake tail too big. The fire was repainted in the style he liked on the other kagune, and the tail cut down.
 - He liked the repaint better and asked for the effects to look more 3D. Every flame became a solid shape.
-- The solid shapes felt like making 3D models with each punch. He asked for 3D flames, not solid objects, so the fire is now moving flames that were rendered as burning gas.
+- The solid shapes felt like making 3D models with each punch. He asked for 3D flames, not solid objects, so each blow threw single moving flames.
+- Those still did not look like flames: they were smooth, separate and followed the swing, and read as orange feathers. The fire now comes from a real fluid simulation.
 - Whether Bellwether goes in the official game is still open.
 
 Numbers are in `Combat/BellwetherMoves`, body poses in `Combat/Poses`, sounds in `Combat/MyriadSounds`. The models come from `blender/bellwether_kit.py`.
@@ -15,10 +16,10 @@ Numbers are in `Combat/BellwetherMoves`, body poses in `Combat/Poses`, sounds in
 ![[bellwether_molten_day.jpg]]
 *Standing, under a daytime sky.*
 
-![[bellwether_live_fire.jpg]]
+![[bellwether_real_fire.jpg]]
 *One Toll from the player's camera, from the hit to burning out.*
 
-Earlier versions: [[bellwether_gauntlets.jpg]], the simulated fire in [[bellwether_fire.jpg]], the flat painted fire in [[bellwether_painted.jpg]], then the solid flames in [[bellwether_3d_fire.jpg]].
+Earlier versions: [[bellwether_gauntlets.jpg]], the simulated fire in [[bellwether_fire.jpg]], the flat painted fire in [[bellwether_painted.jpg]], the solid flames in [[bellwether_3d_fire.jpg]], then the single flames in [[bellwether_live_fire.jpg]].
 
 ## The gauntlets and the tail
 
@@ -42,19 +43,20 @@ The ground M1s now reach about 13.4 studs with their step, against 14.4 with the
 ## The fire
 
 - **On the body:** light is pumped down the stems into the fists and along the tail. Small flames sit on the horn tips, the elbow spikes and in the serpent's mouth. A wind-up heats the whole gauntlet until the hit lets it go.
-- **In the attacks:** many single flames, thrown one after another from different places in space. Each licks, twists, rises and tears apart on its own, with a hot middle glowing through a thin red skin. Nothing is a mesh. All of it is in `CombatController/BellwetherFX` and is used only by Bellwether.
-- **Where the depth comes from:** each flame is a flipbook of gas worked out in three dimensions, and the flames of one blow lean toward and away from the camera, so they pass in front of and behind each other.
-- **The player stays visible.** Flames on the near side are lower, and the Stampede streams go past the shoulders.
-- **Keep it dim.** `LightEmission` 0.12 and `Brightness` 1 for most flames. At 0.35 and 1.5 a punch turned into a white cloud.
+- **In the attacks:** simulated burning gas. Fuel burns to heat, the heat makes it swell and rise, its swirls tear the edges, and it cools through yellow, orange and red to smoke. All of it is in `CombatController/BellwetherFX` and is used only by Bellwether.
+- **What makes it read as fire and not feathers:** a few large pictures that overlap into one body, edges that are ragged at every size, and flames that leave the fist and then climb. Never stretch a flame thin, and never space flames out evenly.
+- **Two kinds of picture:** a *lick* burns from a root and has a direction, a *billow* rolls out from a point. Hits are mostly billows, everything else mostly licks.
+- **Brightness:** `GLOW` 0.16 and `BRIGHT` 1.2. At 0.3 and 1.25 the middle washed out to white. At 0.06 and 0.95 it looked painted.
+- **The player stays visible.** Flames on the near side of a ring are lower, and the Stampede streams go past the shoulders.
 - **One clear shape for each blow.** Heavy moves come in steps: Knell's strokes land first and its horns rise as they burn out.
 - Strokes all but stop with the hit-stop and are gone before the next punch lands.
 - Emitters are made ahead and reused, at most 420 flames at once for everybody together.
 
 | Move | What it shows |
 |---|---|
-| Toll, Peal | a hot stream along the path of the fist, with flames standing up off it |
+| Toll, Peal | fire along the path of the fist, streaming back off it and up |
 | Maw | the same, closing in from each side |
-| Knell | two overhead strokes, a ring of flames, then a pair of ram's horns |
+| Knell | two overhead strokes, a ring of flames, then two great flames that part like horns |
 | Upheave | two rising strokes and a pillar of fire |
 | Felling | two falling strokes and the horns |
 | Stampede | a ring at the start, flames streaming off each fist, the horns and a second ring where it lands |
@@ -63,7 +65,8 @@ The ground M1s now reach about 13.4 studs with their step, against 14.4 with the
 
 | Asset | Id |
 |---|---|
-| Flames (`tools/ui_art/bellwether_fire_volume.py`), 4 x 4 frames each. The first is also on the body | 108861686556244, 85047508673573, 118279250508957 |
+| Licks (`tools/ui_art/bellwether_fire_sim.py`, drawn with `Q=0.85`), 4 x 4 frames each. The second is also on the body | 134847832903728, 135811998790935, 100414806413782 |
+| Billows, same script | 140550957198433, 73141527025060, 86713835916072 |
 
 ## Speed and damage
 
@@ -100,7 +103,8 @@ Worked out from the move data with the PvP rules (80% damage, 8% less per attack
 
 ## Checked and not checked
 
-- Checked in Studio with the moving flames, one player against a standing NPC: the M1 string (12, 12, 10, 20), the air combo (12, 12, 10, then 6 and 17), Stampede (16), Devour (7), 60 fps during the M1 string on Aaron's Mac, no new script errors. Every move was viewed by day from behind the player, and the M1s also from the side at night.
+- Checked in Studio with the simulated fire, one player against a standing NPC: the M1 string (12, 12, 10, 20), the air combo (12, 12, 10, then 6 and 17), Devour (7), 60 fps during the M1 string on Aaron's Mac, no new script errors. Stampede's damage (16) was last counted with the version before; only the fire changed. Every move was viewed by day from behind the player, and the M1s also from the side at night.
+- The console says "No asset content representation found" for the three billow pictures, which were minutes old. They load and show all the same; look again later whether the lines are gone.
 - The repo's `BellwetherMoves` and the shared combat scripts are behind the ones in the open Studio place, which other work has changed.
 - Checked before the redesign and not again: four M1s into a block break the guard on the fourth.
 - Not checked: two real players, real network lag, phones, being parried, the sparring partner.
