@@ -171,11 +171,11 @@ local FORMS: { { form: string, text: string, moves: { MoveInfo } } } = {
 	},
 	{
 		form = "Bellwether",
-		text = "A chimera: two ram-headed arms and a serpent. Slow to start, and the hardest hits of all.",
+		text = "A tank: a horned gauntlet on each arm and a serpent for a tail. The slowest punches, and the hardest hits of all.",
 		moves = {
-			{ icon = "Toll", name = "Toll", keys = { "M1", "R2" }, text = "One ram, the other, a bite that drags them in, then both rams come down together." },
-			{ icon = "Stampede", name = "Stampede", keys = { "E", "Y" }, text = "The rams lock in front and you charge. Hits up to 24 studs away.", move = "Stampede" },
-			{ icon = "Devour", name = "Devour", keys = { "R", "L2" }, text = "The serpent bites 21 studs out and hauls its catch back to the rams.", move = "Devour" },
+			{ icon = "Toll", name = "Toll", keys = { "M1", "R2" }, text = "A right hook, a left hook, a clap that drags them in, then both fists come down together." },
+			{ icon = "Stampede", name = "Stampede", keys = { "E", "Y" }, text = "You charge behind both fists. Hits up to 24 studs away.", move = "Stampede" },
+			{ icon = "Devour", name = "Devour", keys = { "R", "L2" }, text = "Your tail bites 21 studs out and hauls its catch back to your fists.", move = "Devour" },
 		},
 	},
 	{

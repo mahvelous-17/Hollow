@@ -1,6 +1,6 @@
 # Preview renders of the Bellwether kit with its baked maps.
 #   python blender/bellwether_preview.py <kit dir> <out prefix> <view> [night]
-# Views: parts (every piece on its own), arm, serpent, ram, head
+# Views: parts (every piece on its own), gauntlet, serpent, head
 import bpy, math, os, sys
 from mathutils import Vector, Matrix
 
@@ -9,10 +9,11 @@ SRC, OUTP, VIEW = args[:3]
 NIGHT = "night" in args[3:]
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
-KINDS = ("Ram", "Plate", "Spur", "Flesh", "Scale", "Crest", "Head", "Jaw", "Root")
+KINDS = ("GauntR", "GauntL", "Plate", "Flesh", "Scale", "Crest", "Head", "Jaw", "Root")
 
 
 def material(name):
+    maps = name.replace("GauntL", "GauntR")  # the left one is a mirror image on the same maps
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     N, L = m.node_tree.nodes, m.node_tree.links
@@ -20,7 +21,7 @@ def material(name):
 
     def tex(kind, srgb=False):
         n = N.new("ShaderNodeTexImage")
-        n.image = bpy.data.images.load(os.path.join(SRC, f"{name}_{kind}.png"))
+        n.image = bpy.data.images.load(os.path.join(SRC, f"{maps}_{kind}.png"))
         n.image.colorspace_settings.name = "sRGB" if srgb else "Non-Color"
         return n.outputs["Color"]
     L.new(tex("color", True), b.inputs["Base Color"])
@@ -64,22 +65,9 @@ def chain(start, ang, bend, step, n):
     return pos, tan
 
 
-def arm(start):
-    W, SP = 2.1, 1.75
-    pos, tan = chain(start, math.radians(62), math.radians(-24), SP, 6)
-    B = Vector((0, -1, 0))
-    put("Root", pos[0], B, tan[0], 1.55)
-    for i in range(5):
-        P, T = (pos[i] + pos[i + 1]) / 2, tan[i]
-        N = B.cross(T)
-        w = W * (0.82 + 0.05 * i)
-        put("Plate", P, B, T, (w, SP, w))
-        for k in range(3):
-            put("Flesh", pos[i] + (pos[i + 1] - pos[i]) * (k + 0.5) / 3, B, T, (w * 0.80, SP / 3 * 1.2, w * 0.80))
-        for s in (1, -1):
-            put("Spur", P + B * s * w * 0.46 + N * w * 0.22, B * s + N * 0.5 + T * 0.1, T, w * 0.62)
-    put("Ram", pos[5], B, tan[5], 1.65)
-    return pos[5]
+def gauntlets():
+    for side, x in (("R", 1.7), ("L", -1.7)):
+        put("Gaunt" + side, (x, 0, 0), (1, 0, 0), (0, -1, 0.1), 1)
 
 
 def serpent(start, open_=0.6):
@@ -106,15 +94,13 @@ def serpent(start, open_=0.6):
 if VIEW == "parts":
     for i, k in enumerate(KINDS):
         x, z = (i % 5) * 3.6, -(i // 5) * 3.8
-        d = {"Ram": 1.0, "Head": 1.25, "Jaw": 1.3, "Spur": 1.7, "Crest": 2.0, "Root": 1.5, "Plate": 2.0, "Flesh": 1.8, "Scale": 2.0}[k]
+        d = {"GauntR": 0.8, "GauntL": 0.8, "Head": 1.25, "Jaw": 1.3, "Crest": 2.0, "Root": 1.5, "Plate": 2.0, "Flesh": 1.8, "Scale": 2.0}[k]
         put(k, (x, 0, z), (0.80, 0.55, 0.22), (0.45, -0.80, 0.40), d)
     tgt, at, lens, res = Vector((7.2, 0, -1.7)), Vector((7.2, -26, 1)), 50, (1500, 760)
-elif VIEW == "arm":
-    arm((0, 0, 0)); tgt, at, lens, res = Vector((4.0, 0, 3.2)), Vector((3.5, -14, 6)), 38, (1200, 800)
+elif VIEW == "gauntlet":
+    gauntlets(); tgt, at, lens, res = Vector((0, 0, 0)), Vector((5, -11, 5)), 45, (1200, 800)
 elif VIEW == "serpent":
     serpent((0, 0, 0)); tgt, at, lens, res = Vector((5.4, 0, 2.4)), Vector((6.0, -13.0, 4.0)), 38, (1200, 700)
-elif VIEW == "ram":
-    p = arm((0, 0, 0)); tgt, at, lens, res = p + Vector((1.0, 0, 0)), p + Vector((7.5, -5.5, 2.2)), 45, (1100, 850)
 elif VIEW == "head":
     p = serpent((0, 0, 0)); tgt, at, lens, res = p + Vector((1.2, 0, -0.3)), p + Vector((4.2, -4.6, 1.3)), 45, (1100, 850)
 

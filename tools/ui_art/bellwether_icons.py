@@ -32,7 +32,7 @@ meshes = {}
 
 def load():
     meshes.clear()
-    for k in ("Ram", "Plate", "Spur", "Flesh", "Scale", "Crest", "Head", "Jaw"):
+    for k in ("GauntR", "GauntL", "Plate", "Flesh", "Scale", "Crest", "Head", "Jaw"):
         bpy.ops.import_scene.gltf(filepath=os.path.join(KIT, f"Bell{k}.glb"))
         ob = bpy.context.selected_objects[0]
         ob.data.transform(ob.matrix_world)
@@ -43,15 +43,17 @@ def load():
 
         def tex(kind, srgb=False):
             n = N.new("ShaderNodeTexImage")
-            n.image = bpy.data.images.load(os.path.join(KIT, f"Bell{k}_{kind}.png"))
+            n.image = bpy.data.images.load(os.path.join(KIT, f"Bell{'GauntR' if k == 'GauntL' else k}_{kind}.png"))
             n.image.colorspace_settings.name = "sRGB" if srgb else "Non-Color"
             return n.outputs["Color"]
         L.new(tex("color", True), b.inputs["Base Color"])
         L.new(tex("rough"), b.inputs["Roughness"])
         nm = N.new("ShaderNodeNormalMap")
         L.new(tex("normal"), nm.inputs["Color"]); L.new(nm.outputs["Normal"], b.inputs["Normal"])
-        b.inputs["Emission Color"].default_value = (1, 0.33, 0.05, 1)
-        mu = N.new("ShaderNodeMath"); mu.operation = "MULTIPLY"; mu.inputs[1].default_value = 4
+        if k in ("GauntR", "GauntL", "Plate"):
+            L.new(tex("metal"), b.inputs["Metallic"])
+        b.inputs["Emission Color"].default_value = (1, 0.24, 0.02, 1)
+        mu = N.new("ShaderNodeMath"); mu.operation = "MULTIPLY"; mu.inputs[1].default_value = 1.3
         L.new(tex("glow"), mu.inputs[0]); L.new(mu.outputs[0], b.inputs["Emission Strength"])
         ob.data.materials.clear(); ob.data.materials.append(m)
         meshes[k] = ob.data
@@ -76,21 +78,22 @@ def chain(start, ang, bends, step):
     return pts, tan
 
 
-def arm(start, ang, bends, w, ram, turn=0.0):
-    """A ram arm in the picture plane; `turn` swings its head toward the viewer."""
-    step = w * 0.83
-    P, T = chain(start, ang, bends, step)
-    B = Vector((0, -1, 0))
-    for i, t in enumerate(T):
-        c = (P[i] + P[i + 1]) / 2; n = B.cross(t)
-        put("Plate", c, B, t, (w, step, w))
-        for k in range(3):
-            put("Flesh", P[i].lerp(P[i + 1], (k + 0.5) / 3), B, t, (w * 0.8, step * 0.4, w * 0.8))
-        for s in (1, -1):
-            put("Spur", c + B * s * w * 0.46 + n * w * 0.22, B * s + n * 0.5, t, w * 0.62)
-    t = T[-1]
-    fwd = t * math.cos(turn) + B * math.sin(turn)
-    put("Ram", P[-1], B * math.cos(turn) - t * math.sin(turn), fwd, ram)
+def gaunt(side, at, fwd, dorsal, s, stem):
+    """A gauntlet with its cuff at `at`, and the thin stem that joins it to the back, at `stem`."""
+    f = Vector(fwd).normalized()
+    d = Vector(dorsal); d = (d - f * d.dot(f)).normalized()
+    put("Gaunt" + side, at, f.cross(d), f, s)
+    a, b = Vector(at) - f * 1.25 * s, Vector(stem)
+    bow = a - f * 0.35
+    n = 9
+    P = [a * (1 - u) ** 2 + bow * 2 * u * (1 - u) + b * u * u for u in (i / n for i in range(n + 1))]
+    w = 0.42 * s
+    for i in range(n):
+        t = P[i + 1] - P[i]
+        r = t.cross(Vector((0, -1, 0.01)))
+        put("Flesh", (P[i] + P[i + 1]) / 2, r, t, (w, t.length * 1.3, w))
+        if i in (2, 4, 6):
+            put("Plate", (P[i] + P[i + 1]) / 2, r, t, (w * 1.35, t.length * 1.1, w * 1.35))
 
 
 def scene(name, build):
@@ -101,12 +104,12 @@ def scene(name, build):
 
 
 def toll():
-    arm((-0.92, 0, -1.12), 88, (-10, -26, -34, -34), 0.50, 0.38, 0.45)
+    gaunt("R", (-0.15, 0, -0.12), (0.62, -0.62, 0.36), (-0.25, -0.35, 1), 0.52, (-1.25, 0.6, -1.3))
 
 
 def stampede():
-    for z, y in ((0.36, 0.5), (-0.46, -0.3)):
-        arm((-1.42, y, z - 0.42), 30, (-8, -10), 0.50, 0.39, 0.55)
+    gaunt("R", (-0.5, 0.5, 0.42), (0.5, -0.8, 0.12), (-0.1, -0.3, 1), 0.4, (-1.5, 1.2, 0.0))
+    gaunt("L", (-0.2, -0.6, -0.42), (0.5, -0.8, 0.12), (-0.1, -0.3, 1), 0.4, (-1.5, 0.3, -0.9))
 
 
 def devour():
