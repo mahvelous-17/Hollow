@@ -43,7 +43,7 @@ local STOW = { length = 0.9, fold = 0.14, folded = 0.4, hang = 0.58 }
 
 local DRUM = Vector3.new(0, 1.24, 0)
 local HINGE = Vector3.new(0, 3.6, -0.34)
-local TIP = Vector3.new(-0.2, 6.2, 0)
+local TIP = Vector3.new(0.1, 7.35, 0)
 local LINKS, LINK_X, LINK_FROM, LINK_STEP = 17, 0, 1.72, 0.21
 local CHAIN_SPEED = 15 -- studs a second, flat out
 local DRUM_SPEED = 26 -- radians
@@ -183,7 +183,7 @@ local function buildRig(model: Model, kit: Instance): Rig
 		return a
 	end
 	local trail = Instance.new("Trail")
-	trail.Attachment0, trail.Attachment1 = at(blade, Vector3.new(1.05, 2.4, 0)), at(blade, Vector3.new(0.1, 6.1, 0))
+	trail.Attachment0, trail.Attachment1 = at(blade, Vector3.new(1.05, 2.4, 0)), at(blade, Vector3.new(0.2, 7.2, 0))
 	trail.Color = ColorSequence.new(Color3.fromRGB(222, 236, 246), Color3.fromRGB(118, 146, 168))
 	trail.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.45), NumberSequenceKeypoint.new(0.5, 0.8), NumberSequenceKeypoint.new(1, 1) })
 	trail.WidthScale = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(1, 0.5) })
@@ -357,7 +357,7 @@ local function light(rig: Rig, clock: number, now: number, dt: number)
 	local left = Gears.left(rig.model, now)
 	local waver = if redline <= 0 and teeth > 0 and left < 3 then 0.6 + 0.4 * math.cos(clock * 11) else 1
 	rig.light.Brightness = (0.22 * teeth + 0.9 * rig.heat) * waver * rig.held
-	local strength = (0.4 + 0.5 * teeth + 4 * rig.rev) * (1 - 0.8 * rig.fold) * (1 - 0.45 * rig.heat)
+	local strength = (1.5 + 0.5 * teeth + 4 * rig.rev) * (1 - 0.8 * rig.fold) * (1 - 0.45 * rig.heat)
 	strength = math.round(strength * 4) / 4
 	for _, sa in rig.glows do
 		if sa.EmissiveStrength ~= strength then

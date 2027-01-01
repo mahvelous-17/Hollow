@@ -294,7 +294,7 @@ local STYLE: AristocratPoses.Style = {
 	guard = { arm = v(0.5, -0.72, -0.44), blade = v(0.34, 0.74, 0.58), edge = v(-0.05, 0.6, -0.8), grip = 12 },
 	-- running, it trails
 	run = { arm = v(0.42, -0.86, 0.3), blade = v(0.34, -0.1, 0.94), edge = v(0, -1, -0.1), grip = 0 },
-	reach = 6.2,
+	reach = 7.3,
 }
 
 return {
