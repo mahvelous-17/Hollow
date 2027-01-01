@@ -320,9 +320,51 @@ for name, a in ACTS do
 	AristocratPoses.ACTS[name] = a
 end
 
+-- Standing still. He holds it low, out to the side, the point just off the road and the flat of it in full view, and it
+-- is heavy: it sinks with every breath out. Then he sets his feet and heaves it upright beside him, the ring at the
+-- height of his head, looks along it, and lets it fall back. The ring turns with it (Ratchet: the faster, the faster).
+local function low(t: number, ease: string, more: { [string]: any }): { [string]: any }
+	local key: { [string]: any } = { t = t, ease = ease, yaw = -12, lean = -2, pitch = -3, wy = -8, wx = -3, wz = -2, ny = 17, nx = 1, px = 0.06,
+		arm = v(0.34, -0.93, -0.12), blade = v(0.86, -0.25, -0.44), edge = v(-0.22, -0.97, 0.1), grip = 0,
+		lsx = 6, lsz = -16, le = 24, rh = 9, rk = -17, rs = 11, lh = -3, lk = -11, ls = -10 }
+	for k, x in more do
+		key[k] = x
+	end
+	return key
+end
+local function high(t: number, ease: string, more: { [string]: any }): { [string]: any }
+	local key: { [string]: any } = { t = t, ease = ease, yaw = -6, lean = 1, pitch = 2, wy = -10, wx = 3, wz = 1, ny = 12, nx = 5, px = -0.05,
+		arm = v(-0.02, -0.9, -0.43), blade = v(0.24, 0.96, -0.1), edge = v(0.97, -0.24, 0.02), grip = 4,
+		lsx = -6, lsz = -20, le = 30, rh = 6, rk = -12, rs = 11, lh = -2, lk = -7, ls = -10 }
+	for k, x in more do
+		key[k] = x
+	end
+	return key
+end
+local IDLE = act(14, {
+	low(0, "soft", {}),
+	-- two breaths; the weight goes from one foot to the other
+	low(1.5, "soft", { wx = 0.5, pitch = -2, nx = 3, blade = v(0.86, -0.19, -0.46), rk = -14, lk = -9, lsz = -18 }),
+	low(3.2, "soft", { px = -0.03, lean = -0.5, wy = -6, ny = 10, blade = v(0.87, -0.26, -0.41), lk = -14, le = 28 }),
+	low(4.8, "soft", { px = -0.05, lean = 0.5, wx = 0.5, wy = -5, ny = -12, nx = 2, blade = v(0.86, -0.2, -0.46), lk = -12, lsz = -19 }),
+	low(6.4, "soft", { ny = 2, blade = v(0.86, -0.25, -0.44) }),
+	-- down after it, and up it comes
+	low(7, "soft", { pitch = -9, lean = -6, wz = -6, wx = -9, yaw = -17, wy = -14, ny = 24, rk = -30, lk = -24, rh = 15, blade = v(0.88, -0.28, -0.38), both = 0.2, le = 40, lsx = 26 }),
+	high(7.75, "into", { pitch = 5, lean = 4, wx = 7, wz = 4, blade = v(0.1, 0.98, 0.05), arm = v(0, -0.86, -0.5), rk = -6, lk = -4, lsx = -16, lsz = -28 }),
+	high(8.25, "out", {}),
+	high(9.6, "soft", { wx = 0, nx = 8, ny = 20, blade = v(0.27, 0.95, -0.13), le = 24 }),
+	high(11, "soft", { wx = 3, nx = 4, ny = 4, blade = v(0.25, 0.96, -0.08), px = 0.02 }),
+	-- he lets go of the weight, and it drops
+	high(11.5, "soft", { blade = v(0.36, 0.92, -0.14), lean = -1, wz = -2 }),
+	low(12, "fall", { pitch = -8, lean = -5, wz = -5, wx = -8, rk = -28, lk = -22, blade = v(0.87, -0.3, -0.4), lsz = -30, le = 36 }),
+	low(12.3, "out", { pitch = -6, lean = -4, wx = -6, rk = -24, lk = -18, blade = v(0.86, -0.22, -0.45), lsz = -26 }),
+	low(14, "soft", {}),
+})
+
 local STYLE: AristocratPoses.Style = {
-	-- on the shoulder, the edge up
-	guard = { arm = v(0.5, -0.72, -0.44), blade = v(0.34, 0.74, 0.58), edge = v(-0.05, 0.6, -0.8), grip = 12 },
+	idle = IDLE,
+	-- walking: upright beside him, leaning back, the flat of it to whoever is behind
+	guard = { arm = v(0.02, -0.9, -0.42), blade = v(0.34, 0.88, 0.34), edge = v(0.94, -0.34, 0), grip = 4 },
 	-- running, it trails
 	run = { arm = v(0.42, -0.86, 0.3), blade = v(0.34, -0.1, 0.94), edge = v(0, -1, -0.1), grip = 0 },
 	reach = 7.6,

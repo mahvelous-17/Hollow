@@ -47,8 +47,6 @@ This is the fifth shape. Aaron found the fanged blade too basic and not flashy e
 
 It is about 9 studs long: a white leaf blade with gold edging, split into five plates, running through a wide golden ring of hooks that turns about a stone at the hilt. A slot of light runs down the middle. Each clean hit lights a stone on the ring and slides one plate out, so the gold light inside shows. When the ring runs fast, light is blown from the seams, and a haze and a few embers hang about the drawn blade. Redline turns all of it red. Every part has its own texture (four sets of 1024 maps).
 
-**Not yet seen in play (Jan 1):** the blade is in the place with its textures and effects, but Studio was not drawing when it went in. Still to check: the ring against the head and shoulder, the tip against the road, the carry on the back, brightness by day and night. The pictures below marked as the older blade are still of the fanged sword.
-
 At night there is little for metal to reflect, so the metal maps stay at about 0.55 to 0.75. That lets street light show on the steel.
 
 Every sound is a real recording (Pro Sound Effects, free on the Creator Store), layered the way film sound is: cloth, chain and a few winch clicks as it is hauled back, one cough of air from the pipes, a low rush from a swung iron tube, then a giant axe and a machete for the hit. Deadfall and Overwind add an axe on concrete, broken stone and a quiet metal crash. Redline is a winch, a chainsaw and steam. Each has several takes, so no two swings sound the same. The first set was made by computer and sounded like it, and the five teeth played a little tune; both are gone.
@@ -57,17 +55,39 @@ The M1s are heavy: both hands on the grip, a slow haul back, then the blade fall
 
 ![[ratchet_blender.jpg]]
 
-The older, fanged blade:
-
 ![[ratchet_drawn.jpg]]
-
-![[ratchet_close.jpg]]
 
 ![[ratchet_back.jpg]]
 
-![[ratchet_redline.jpg]]
+### The idle
+
+Aaron found the first one weak: the blade stood edge-on, so from behind it was a thin line. Now he holds it low and out to the side with the flat of the blade showing, and breathes with it. Once every 14 s he heaves it upright beside him, holds it, and lets it drop: the point hits the road, throws embers, and the ring flares on the ground. Walking, he carries it upright with the ring at his shoulder.
+
+![[ratchet_idle.jpg]]
+
+![[ratchet_walk.jpg]]
+
+### Its effects
+
+Built to the same standard as the kagunes', in its own shapes. The theme is the ring: everything it throws is a saw tooth, a dial or a sun.
+
+- **Cuts:** each move has its own solid crescent, modelled in Blender along the path the blade really takes, with hooks on its rim. It grows after the point, hangs, and burns away in four steps, with a thinner wake behind it. Drive has a lance instead.
+- **Hits:** the golden ring is stamped on whoever is hit, with a flash along the cut, splinters, embers and mist. Each wound tooth makes it a little bigger.
+- **Deadfall and Overwind:** a crown of hooked spikes, glowing cracks, and slabs of the road thrown up in the road's own colour.
+- **Redline:** all of it turns red, the blade burns, and the cracks open under him.
+- **The ring:** a halo turns round the real ring and grows with every tooth. Brace opens it in front of him like a shield.
 
 ![[ratchet_combo.jpg]]
+
+![[ratchet_overwind.jpg]]
+
+![[ratchet_redline.jpg]]
+
+![[ratchet_redline_cut.jpg]]
+
+By day:
+
+![[ratchet_day.jpg]]
 
 Every number is in `Gears` and `RatchetMoves` and is Claude's first guess. Tune them there.
 
@@ -90,17 +110,18 @@ Teeth slip 12 s after the last one was wound. They show on the drum itself and a
 
 ### Where it is
 
-- Scripts: `src/sides/ratchet/`. `Gears`, `RatchetMoves` and `RatchetPoses` go in `ReplicatedStorage.Hollow.Combat`, `Gear` under the server's CombatService, `Ratchet` and `GearBar` under the client's CombatController.
+- Scripts: `src/sides/ratchet/`. `Gears`, `RatchetMoves` and `RatchetPoses` go in `ReplicatedStorage.Hollow.Combat`, `Gear` under the server's CombatService, `Ratchet` and `GearBar` under the client's CombatController, and `RatchetFX` beside `Ratchet`.
 - Model: `blender/warden/ratchet.py` builds the twelve parts and bakes their maps, `ratchet_icons.py` paints the icons from them. In Studio the parts are `ReplicatedStorage.Hollow.Combat.RatchetKit`. Which sound plays when is in `KaguneVoices` and `Devours`, in Studio only; Ratchet's part is copied in `src/sides/ratchet/RatchetSounds.luau`.
 - Uploaded: model 72236300600681. Maps as colour, normal, metal, rough, glow: fangs 1 to 4 134658897708906, 75958966511231, 92536152277448, 98531584393496, 132042468543501; point, spine and links 106161040266651, 90037878140917, 112783766297090, 122705608084344, 71614645422037; hub, grip and back plate 84839504455174, 79591581723251, 107900475627966, 96905712674708, 138352967556506; ring and stones 110064125142864, 117315983280011, 120733343345743, 138908774881202, 117848051351257. Icons 137691360021910, menu picture 131635841648778.
-- The older versions are kept in `ServerStorage.Ratchet_v1`: the first thin blade, `RatchetKit_v2`, `RatchetKit_v3`, `RatchetKit_v4` with its moves and poses, `RatchetKit_v5` (the fanged sword) with `Ratchet_v5`, `GearBar_v5` and `RatchetPoses_v5`, and the older sounds as `KaguneVoices_v3` and `_v4` (the computer-made recording is 86396887363349). Nothing uses them.
-- Edited in Studio only, as the repo has no copy of them: AristocratPoses (now shared by any held blade; a key's `both` puts the left hand on the grip too), Poses, MarrowLash, Kits, Devours, Downed, CombatService, DownService, CombatController and its Hud, KaguneVoice, KaguneVoices, PromptController, DownController, PvPController, MenuController and its Pages, Ui.Theme, Ui.Art. Most are kept as they were in `ServerStorage.Combat_before_Ratchet`.
+- Effects: `blender/warden/ratchet_fx.py` builds the 108 sheets and paints their pictures; in Studio they are `ReplicatedStorage.Hollow.Combat.RatchetFxKit`. Uploaded: model 134892484122002; cut and its four burnt states 109613238343412, 130992241704045, 138062105485146, 70427775396476, 78281992337877, its glow 120847939267660; wake 71253182937710; sun 100371963773574 and 81209642591552; dial 72714180628687; crack 102833309090187, its glow 75813038990775; flash 139610928785884. Mist and splinters are shared with Aristocrat.
+- The older versions are kept in `ServerStorage.Ratchet_v1`: the first thin blade, `RatchetKit_v2`, `RatchetKit_v3`, `RatchetKit_v4` with its moves and poses, `RatchetKit_v5` (the fanged sword) with `Ratchet_v5`, `GearBar_v5` and `RatchetPoses_v5`, the white blade before its effects and idle as `Ratchet_v6`, `RatchetPoses_v6`, `AristocratPoses_v6` and `CombatController_v6`, and the older sounds as `KaguneVoices_v3` and `_v4` (the computer-made recording is 86396887363349). Nothing uses them.
+- Edited in Studio only, as the repo has no copy of them: AristocratPoses (now shared by any held blade; a key's `both` puts the left hand on the grip too, and a style can have an `idle` loop), Poses, MarrowLash, Kits, Devours, Downed, CombatService, DownService, CombatController and its Hud, KaguneVoice, KaguneVoices, PromptController, DownController, PvPController, MenuController and its Pages, Ui.Theme, Ui.Art. Most are kept as they were in `ServerStorage.Combat_before_Ratchet`.
 
 ### Checked
 
 In a Studio playtest with one player against the sparring partner: drawing, the whole combo, the air combo, Drive, Brace catching a hit, Overwind with five teeth, Redline, block, finishing, the menu pages, changing side both ways (a ghoul gets the same kagune back), and Aristocrat's stance and combo after its poses were shared.
 
-With the fanged sword, these were played again: drawing, the four-hit combo (7, 7, 10, 15), Drive, Brace with nothing to catch, Overwind, Redline, finishing, sheathing and the menu pages. Not played again: the air combo, Brace catching a hit, block, changing side and Aristocrat.
+With the white blade and the new effects, these were played again on Jan 1: drawing, the idle, walking, the four-hit combo, the air combo, Drive, Brace with nothing to catch, block, Overwind, Redline, finishing, sheathing and the status page. Cuts and hits were looked at frozen, by night and by day. Nothing of Ratchet's gave an error, and through Brace, Drive and two rounds of the combo the game held 60 frames a second on Aaron's Mac (slowest frame 28 ms). Not played again: Brace catching a hit, changing side, and Aristocrat, whose poses script gained the idle loop.
 
 Not checked: two real players, phone, gamepad, and how the sounds come across. All 63 takes load, start with each move and measure about as loud as the kagune sounds, but Claude cannot hear them.
 

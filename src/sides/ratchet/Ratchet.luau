@@ -26,16 +26,15 @@ local Kits = require(Shared:WaitForChild("Kits"))
 local MarrowLash = require(Shared:WaitForChild("MarrowLash"))
 local Poses = require(Shared:WaitForChild("Poses"))
 local Fx = require(script.Parent:WaitForChild("Fx"))
+local RatchetFX = require(script.Parent:WaitForChild("RatchetFX"))
 local Tendrils = require(script.Parent:WaitForChild("Tendrils"))
 
 local Ratchet = {}
 
 -- ------------------------------------------------------------------ tuning
 local GOLD, HOT = Color3.fromRGB(255, 184, 72), Color3.fromRGB(255, 62, 30)
--- the wake of a cut, from the middle of the blade out to its point: where, how broad, how clear
+-- the line its point leaves in the air (the cut itself is RatchetFX'): where, how broad, how clear
 local BANDS = {
-	{ from = Vector3.new(0.5, 5.6, 0), width = 5.2, clear = 0.82, bright = 0.8 },
-	{ from = Vector3.new(0.3, 7, 0), width = 2.6, clear = 0.7, bright = 1 },
 	{ from = Vector3.new(0, 8.35, 0), width = 0.26, clear = 0.15, bright = 1.2 },
 }
 local WAKE = 0.17 -- seconds it hangs in the air
@@ -114,6 +113,9 @@ type Rig = {
 	strike: Strike?,
 	posed: boolean,
 	tip: Vector3?,
+	tipWas: Vector3?,
+	tipSpeed: number,
+	flames: { ParticleEmitter }, -- off the blade, in Redline
 	steamUntil: number,
 }
 export type Event = "swell" | "tear" | "spread" | "retract"
@@ -122,8 +124,7 @@ type Callback = (model: Model, event: Event, pos: Vector3, quick: boolean) -> ()
 local rigs: { [Model]: Rig } = {}
 local fxFolder: Folder
 local onEvent: Callback? = nil
-local spot: BasePart -- where the next burst of sparks comes from
-local burst: ParticleEmitter
+local spot: BasePart -- where the next cloud of dust comes from
 local dust: ParticleEmitter
 local bulkParts: { BasePart } = {}
 local bulkCFrames: { CFrame } = {}
@@ -315,6 +316,28 @@ local function buildRig(model: Model, kit: Instance): Rig
 	motes.Acceleration = Vector3.new(0, 1.6, 0)
 	motes.Rate = 9
 
+	local flames: { ParticleEmitter } = {}
+	for i = 1, 4 do
+		local f = Instance.new("ParticleEmitter")
+		f.Name = "Flame"
+		f.Texture = "rbxassetid://102773791162265" -- 8 x 8 frames, once through
+		f.FlipbookLayout = Enum.ParticleFlipbookLayout.Grid8x8
+		f.FlipbookMode = Enum.ParticleFlipbookMode.OneShot
+		f.Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 120, 60)), ColorSequenceKeypoint.new(0.35, Color3.fromRGB(226, 30, 12)), ColorSequenceKeypoint.new(1, Color3.fromRGB(40, 6, 8)) })
+		f.LightEmission, f.LightInfluence, f.Brightness = 0.7, 0, 1.5
+		f.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.7), NumberSequenceKeypoint.new(0.4, 1.5), NumberSequenceKeypoint.new(1, 2) })
+		f.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.5), NumberSequenceKeypoint.new(0.3, 0.45), NumberSequenceKeypoint.new(1, 1) })
+		f.Lifetime = NumberRange.new(0.35, 0.65)
+		f.Speed = NumberRange.new(0.5, 2)
+		f.SpreadAngle = Vector2.new(60, 60)
+		f.Acceleration = Vector3.new(0, 7, 0)
+		f.Rotation = NumberRange.new(0, 360)
+		f.Rate = 11
+		f.Enabled = false
+		f.Parent = at(spine, Vector3.new(0, 2.6 + 1.3 * i, 0))
+		table.insert(flames, f)
+	end
+
 	local steam = Instance.new("ParticleEmitter")
 	steam.Name = "Steam"
 	steam.Texture = "rbxasset://textures/particles/smoke_main.dds"
@@ -334,6 +357,7 @@ local function buildRig(model: Model, kit: Instance): Rig
 	steam.Parent = at(spine, VENTS[1], blow(1))
 
 	model.Destroying:Once(function()
+		RatchetFX.forget(model)
 		folder:Destroy()
 		rigs[model] = nil
 	end)
@@ -343,7 +367,7 @@ local function buildRig(model: Model, kit: Instance): Rig
 		light = light, sweeps = sweeps, sweepNext = 1, sweepAt = 0, swept = nil, jets = jets, aura = { haze, motes }, glints = glints, glintAt = 0, sparks = sparkler(at(hub, Vector3.new(1.4, 2.5, 0))), steam = steam,
 		phase = "back", t = 0, wantOut = false, predictedUntil = 0, held = 0, shut = 1,
 		rev = 0, chain = 0, spin = 0, kick = 0, heat = 0, shown = -1, hot = false,
-		strike = nil, posed = false, tip = nil, steamUntil = 0,
+		strike = nil, posed = false, tip = nil, tipWas = nil, tipSpeed = 0, flames = flames, steamUntil = 0,
 	}
 end
 
@@ -455,7 +479,8 @@ local function revs(rig: Rig, clock: number): number
 	if rig.phase ~= "out" then
 		return if rig.phase == "drawing" and rig.t > DRAW.open then 0.5 else 0
 	end
-	return if rig.heat > 0.5 then 0.45 else 0.035
+	-- the ring turns with the blade: every move of it winds it up
+	return math.clamp((if rig.heat > 0.5 then 0.45 else 0.05) + rig.tipSpeed / 42, 0, 0.8)
 end
 
 local function light(rig: Rig, clock: number, now: number, dt: number)
@@ -466,6 +491,9 @@ local function light(rig: Rig, clock: number, now: number, dt: number)
 	if teeth ~= rig.shown or hot ~= rig.hot then
 		if teeth > rig.shown and rig.shown >= 0 then
 			rig.kick += math.rad(72) * (teeth - rig.shown)
+			if rig.tip and rig.held > 0.9 then
+				RatchetFX.sun(rig.folder:GetPivot(), 0.72, 0.4, hot)
+			end
 		end
 		rig.shown, rig.hot = teeth, hot
 		for i, sa in rig.cells do
@@ -484,7 +512,7 @@ local function light(rig: Rig, clock: number, now: number, dt: number)
 		local pale, full = if hot then Color3.fromRGB(255, 150, 110) else Color3.fromRGB(255, 236, 190), if hot then HOT else GOLD
 		for _, sweep in rig.sweeps do
 			for i, beam in sweep.beams do
-				beam.Color = ColorSequence.new(if i == 3 then pale else full:Lerp(pale, 0.5))
+				beam.Color = ColorSequence.new(if i == #BANDS then pale else full:Lerp(pale, 0.5))
 			end
 		end
 		for _, jet in rig.jets do
@@ -571,6 +599,7 @@ local function draw(rig: Rig, torso: BasePart, dt: number): CFrame
 		table.insert(bulkCFrames, cf)
 	end
 	rig.tip = weapon * TIP
+	rig.folder.WorldPivot = weapon * CFrame.new(DRUM)
 	return weapon
 end
 
@@ -611,6 +640,34 @@ local function wake(rig: Rig, weapon: CFrame, cutting: boolean, clock: number)
 				beam.Transparency = NumberSequence.new(at(age + 0.1), at(age))
 				beam.Enabled = age < 1
 			end
+		end
+	end
+end
+
+--- How fast the point moves over the body, and what it does when it comes down on the road with nobody swinging.
+local function heft(rig: Rig, torso: BasePart, dt: number)
+	local tip = rig.tip
+	if not tip or rig.phase ~= "out" then
+		rig.tipWas, rig.tipSpeed = nil, 0
+		return
+	end
+	local here = torso.CFrame:PointToObjectSpace(tip)
+	local was = rig.tipWas
+	rig.tipWas = here
+	if not was then
+		return
+	end
+	local before = rig.tipSpeed
+	local now = (here - was).Magnitude / dt
+	rig.tipSpeed = near(before, now, 20, dt)
+	if not rig.strike and before > 15 and now < before * 0.5 then
+		local params = RaycastParams.new()
+		params.FilterDescendantsInstances = { rig.model, fxFolder }
+		params.RespectCanCollide = true
+		local hit = Workspace:Raycast(tip + Vector3.new(0, 1, 0), Vector3.new(0, -2.4, 0), params)
+		if hit then
+			RatchetFX.spit(hit.Position + Vector3.new(0, 0.1, 0), Vector3.yAxis, 2, 10, rig.hot)
+			RatchetFX.sun(CFrame.new(hit.Position + Vector3.new(0, 0.07, 0)) * CFrame.Angles(-math.pi / 2, 0, 0), 0.5, 0.45, rig.hot)
 		end
 	end
 end
@@ -672,15 +729,27 @@ local function step()
 				e.Enabled = alight
 			end
 		end
+		local burning = alight and rig.heat > 0.5
+		if rig.flames[1].Enabled ~= burning then
+			for _, e in rig.flames do
+				e.Enabled = burning
+			end
+		end
 		light(rig, clock, now, dt)
 		if rig.phase == "out" and not rig.strike and clock - rig.glintAt > GLINT then
 			glint(rig, 0.06)
 		end
-		wake(rig, draw(rig, torso, dt), cutting, clock)
+		local weapon = draw(rig, torso, dt)
+		wake(rig, weapon, cutting, clock)
+		heft(rig, torso, dt)
+		-- the ring's own light: a little more of it with every tooth
+		local strength = if alight then math.clamp(0.11 * math.max(rig.shown, 0) + 0.4 * rig.heat + 0.45 * (rig.rev - 0.1), 0, 1) else 0
+		RatchetFX.halo(model, weapon * CFrame.new(DRUM), strength, rig.hot, dt)
 	end
 	if #bulkParts > 0 then
 		Workspace:BulkMoveTo(bulkParts, bulkCFrames, Enum.BulkMoveMode.FireCFrameChanged)
 	end
+	RatchetFX.step(dt) -- after the blade: the cut follows its point
 end
 
 -- ------------------------------------------------------------------ API
@@ -694,8 +763,6 @@ function Ratchet.init(folder: Folder, callback: Callback)
 	spot.Anchored = true
 	spot.CanCollide, spot.CanQuery, spot.CanTouch = false, false, false
 	spot.Parent = folder
-	burst = sparkler(spot)
-	burst.EmissionDirection = Enum.NormalId.Front
 	dust = Instance.new("ParticleEmitter")
 	dust.Name = "Dust"
 	dust.Texture = "rbxasset://textures/particles/smoke_main.dds"
@@ -720,6 +787,19 @@ function Ratchet.init(folder: Folder, callback: Callback)
 				ContentProvider:PreloadAsync(kit:GetDescendants())
 			end)
 		end
+		local fxKit = Shared:WaitForChild("RatchetFxKit", 20)
+		if fxKit then
+			pcall(function()
+				local all = fxKit:GetDescendants()
+				for _, wearer in RatchetFX.pictures() do
+					table.insert(all, wearer)
+				end
+				ContentProvider:PreloadAsync(all)
+			end)
+			RatchetFX.init(fxFolder, fxKit)
+		else
+			warn("[Ratchet] RatchetFxKit is missing")
+		end
 	end)
 end
 
@@ -740,6 +820,7 @@ function Ratchet.hide(model: Model)
 	local rig = rigs[model]
 	if rig then
 		rigs[model] = nil
+		RatchetFX.forget(model)
 		rig.folder:Destroy()
 		if rig.posed then
 			Poses.stance(model, nil)
@@ -752,11 +833,6 @@ function Ratchet.block(model: Model, on: boolean)
 	if rig and on then
 		rig.strike = nil
 	end
-end
-
-local function sparksAt(pos: Vector3, dir: Vector3, count: number)
-	spot.CFrame = CFrame.lookAt(pos, pos + dir)
-	burst:Emit(count)
 end
 
 --- A hit landed on the flat of it.
@@ -794,6 +870,39 @@ function Ratchet.strike(model: Model, moveId: string)
 	if not Players:GetPlayerFromCharacter(model) then
 		rig.predictedUntil = clock + MarrowLash.MARROW_LINGER
 	end
+	local source: RatchetFX.Source = {
+		model = model,
+		time = function()
+			return if rig.strike == strike then os.clock() - strike.start - strike.frozenFor else nil
+		end,
+		tip = function()
+			return if rig.held > 0.5 then rig.tip else nil
+		end,
+		stopped = function()
+			return os.clock() < strike.freezeUntil
+		end,
+	}
+	local hot = rig.hot
+	RatchetFX.swing(moveId, source, if moveId == "Overwind" then 1 + 0.05 * strike.teeth else 1, hot)
+	if moveId == "Drive" then
+		RatchetFX.swing("DriveOut", source, 1, hot)
+		task.delay(0.2, function() -- the ring runs down the line of the thrust
+			local root = model:FindFirstChild("HumanoidRootPart")
+			if rig.strike == strike and root and root:IsA("BasePart") then
+				for i = 1, 3 do
+					RatchetFX.sun(root.CFrame * CFrame.new(0, 0.1, -3.4 - 3.4 * i), 1.02 - 0.2 * i, 0.42, hot, 0.05 * i)
+				end
+			end
+		end)
+	elseif moveId == "Brace" then
+		task.delay(0.04, function() -- it opens in front of him like a shield
+			local root = model:FindFirstChild("HumanoidRootPart")
+			if rig.strike == strike and root and root:IsA("BasePart") then
+				RatchetFX.sun(root.CFrame * CFrame.new(-0.3, 0.5, -2.6), 1.45, 0.6, hot)
+				RatchetFX.sun(root.CFrame * CFrame.new(-0.3, 0.5, -3.1), 0.8, 0.45, hot, 0.07)
+			end
+		end)
+	end
 	if moveId == "Redline" then
 		task.delay(move.hitAt, function()
 			if rig.strike == strike then
@@ -801,6 +910,11 @@ function Ratchet.strike(model: Model, moveId: string)
 				rig.sparks:Emit(24)
 				local root = model:FindFirstChild("HumanoidRootPart") :: BasePart?
 				if root then
+					local at = ground(model, 0)
+					if at then
+						RatchetFX.slam(at, 3, true)
+					end
+					RatchetFX.sun(root.CFrame * CFrame.new(0, 1.6, 1.6), 1.9, 0.9, true)
 					Fx.shockRing(root.Position, Vector3.yAxis, 1.5, 9, 0.28)
 				end
 			end
@@ -827,7 +941,8 @@ function Ratchet.strike(model: Model, moveId: string)
 				params.RespectCanCollide = true
 				local hit = Workspace:Raycast(tip + Vector3.new(0, 1, 0), Vector3.new(0, -2.8, 0), params)
 				if hit then
-					sparksAt(hit.Position + Vector3.new(0, 0.1, 0), Vector3.new(0, 1, 0) - root.CFrame.RightVector, 20)
+					RatchetFX.spit(hit.Position + Vector3.new(0, 0.1, 0), Vector3.new(0, 1, 0) - root.CFrame.RightVector, 2, 18, hot)
+					spot.CFrame = CFrame.new(hit.Position)
 					dust:Emit(7)
 				end
 			end
@@ -844,11 +959,11 @@ function Ratchet.strike(model: Model, moveId: string)
 			end
 			local at = ground(model, 5.5)
 			if at then
-				Fx.slam(at, false)
+				Fx.slam(at, true)
 				if model == Players.LocalPlayer.Character then
 					Fx.shake(0.75, 0.3)
 				end
-				sparksAt(at + Vector3.new(0, 0.2, 0), Vector3.new(0, 1, 0), 18 + 8 * strike.teeth)
+				RatchetFX.slam(at, if moveId == "Overwind" then strike.teeth else 2, hot)
 			end
 			if moveId == "Overwind" then
 				rig.steamUntil = os.clock() + 0.45 + 0.1 * strike.teeth
@@ -877,13 +992,12 @@ function Ratchet.freeze(model: Model, duration: number)
 	end
 end
 
---- A strike of ours landed (not on a guard): the chain throws sparks back along the cut.
-function Ratchet.hit(model: Model, _victim: Model, pos: Vector3, aim: Vector3, moveId: string)
+--- A strike of ours landed (not on a guard).
+function Ratchet.hit(model: Model, victim: Model, pos: Vector3, aim: Vector3, moveId: string)
 	local rig = rigs[model]
 	local teeth = if rig and rig.strike then rig.strike.teeth else 0
 	local big = moveId == "Overwind"
-	local heavy = big or moveId == "Deadfall" or moveId == "Piledrive"
-	sparksAt(pos, Vector3.new(0, 0.5, 0) - aim, if big then 26 + 10 * teeth elseif heavy then 26 else 14)
+	RatchetFX.contact(moveId, model, victim, pos, aim, if big then teeth else 0, rig ~= nil and rig.hot)
 	if big then
 		Fx.shockRing(pos, aim, 1, 5 + 1.4 * teeth, 0.24)
 	end
