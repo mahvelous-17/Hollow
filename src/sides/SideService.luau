@@ -18,6 +18,7 @@ local PvP = require(Hollow:WaitForChild("Combat"):WaitForChild("PvP"))
 local Sides = require(Hollow:WaitForChild("Sides"))
 local Signal = require(Hollow:WaitForChild("Signal"))
 local CombatService = require(script.Parent:WaitForChild("CombatService"))
+local Gear = require(script.Parent.CombatService:WaitForChild("Gear"))
 local Movement = require(script.Parent:WaitForChild("Movement"))
 local PlayerState = require(script.Parent:WaitForChild("PlayerState"))
 
@@ -25,6 +26,31 @@ local SideService = {}
 SideService.changed = Signal.new() :: Signal.Signal<Player, string, string>
 
 local changedAt: { [Player]: number } = {}
+local kagune: { [Player]: string } = {} -- the one they wore before they became a Warden
+
+--- A Warden carries the weapon of the Wardens; a ghoul gets their own kagune back.
+local function arm(player: Player)
+	local warden = Sides.of(player) == "Warden"
+	local worn = player:GetAttribute("KaguneForm")
+	local form
+	if warden and worn ~= Sides.WEAPON then
+		kagune[player] = if type(worn) == "string" then worn else "Marrow"
+		form = Sides.WEAPON
+	elseif not warden and worn == Sides.WEAPON then
+		form = kagune[player] or "Marrow"
+	else
+		return
+	end
+	player:SetAttribute("KaguneForm", form)
+	local char = player.Character
+	if char then
+		if char:GetAttribute("MarrowOut") == true then
+			CombatService.disarm(char)
+		end
+		Gear.clear(char)
+		char:SetAttribute("KaguneForm", form)
+	end
+end
 
 local function set(player: Player, side: string)
 	local was = Sides.of(player)
@@ -32,9 +58,6 @@ local function set(player: Player, side: string)
 	Movement.unlock(player, "Side")
 	local char = player.Character
 	if side == "Warden" then
-		if char and char:GetAttribute("MarrowOut") == true then
-			CombatService.disarm(char)
-		end
 		PlayerState.set(player, "Hunger", 0) -- human again: HungerService leaves them alone
 	end
 	if was == "None" and char then
@@ -71,6 +94,10 @@ end
 
 function SideService.start()
 	local function added(player: Player)
+		player:GetAttributeChangedSignal("Side"):Connect(function()
+			arm(player)
+		end)
+		arm(player)
 		local skip = if RunService:IsStudio() then workspace:GetAttribute("HollowSkipSide") else nil
 		if Sides.of(player) ~= "None" then
 			return
@@ -85,7 +112,7 @@ function SideService.start()
 		added(player)
 	end
 	Players.PlayerRemoving:Connect(function(player)
-		changedAt[player] = nil
+		changedAt[player], kagune[player] = nil, nil
 	end)
 end
 

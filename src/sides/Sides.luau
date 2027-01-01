@@ -15,7 +15,8 @@ export type Side = "None" | "Ghoul" | "Warden"
 local Sides = {
 	ALL = { "Ghoul", "Warden" },
 	CHANGE_WAIT = 60, -- seconds between two changes
-	ARMED = false, -- the Wardens' first weapon is in the game
+	ARMED = true, -- the Wardens have a weapon: Ratchet (Combat/Kits)
+	WEAPON = "Ratchet", -- their form, in place of a kagune
 }
 
 --- Why a change was refused, for the player.

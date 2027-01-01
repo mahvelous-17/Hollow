@@ -36,7 +36,7 @@ local HALVES: { Info } = {
 	{
 		side = "Warden", name = "Warden", sign = "守", color = COLD,
 		line = "The city sleeps because you do not.",
-		facts = { "Fight with powered weapons built to kill ghouls", "Other Wardens can't hurt you", if Sides.ARMED then "No hunger, no kagune: only steel and nerve" else "The first weapon is still being built: unarmed for now" },
+		facts = { "Fight with powered weapons built to kill ghouls", "Other Wardens can't hurt you", if Sides.ARMED then "No hunger and no kagune. Finish the fallen to heal" else "The first weapon is still being built: unarmed for now" },
 	},
 }
 

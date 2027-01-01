@@ -1,6 +1,6 @@
 # Two sides: ghouls and Wardens
 
-Status: **draft for Aaron, Jan 1.** The weapon is waiting for a pick. Lines marked (Claude) are Claude's proposals, not Aaron's decisions.
+Status: **in the Studio place, Jan 1.** Aaron picked the weapon: one geared blade. Lines marked (Claude) are Claude's proposals, not Aaron's decisions.
 
 ## What Aaron asked for
 
@@ -18,6 +18,8 @@ Each player chooses a side: ghoul, or the good side that hunts them. The good si
 Nothing in the game is saved between visits yet, so the choice is asked again each time you join until saving is built.
 
 ## The first weapon: three ways
+
+**Aaron picked A on Jan 1.**
 
 | | What you get | What it costs |
 |---|---|---|
@@ -39,16 +41,53 @@ A heavy folding blade with a gear drum in the hilt. It rides on the back as a cl
 
 Missions for Wardens, ranks and pay, a headquarters, uniforms, more weapons, saving.
 
-## Built so far (Jan 1)
+## Ratchet, as built (Jan 1)
+
+![[ratchet_drawn.jpg]]
+
+![[ratchet_redline.jpg]]
+
+Every number is in `Gears` and `RatchetMoves` and is Claude's first guess. Tune them there.
+
+| Key | Move | What it does |
+|---|---|---|
+| M1 | Notch, Backspin, Crank, Deadfall | 6, 6, 8 and 13 damage. Each clean hit winds one tooth |
+| M1 with Space held | Jackup, Piledrive | Up and back down, 6 and 14 damage |
+| E | Drive | A thrust that cuts three times, 13 in all. Every 6 s |
+| R | Brace | Parries for a third of a second. Catching a hit winds two teeth and frees you at once; catching nothing leaves you open. Every 7 s |
+| X | Overwind | Breaks a block. 8 damage, and 2.4 more for each tooth: 20 with all five. Every 9 s |
+| V | Redline | Full meter. For 8 s the drum stays full and Overwind is back every 3.5 s |
+| B | Finish | On someone who is down. Gives the health a devour gives a ghoul, and no hunger |
+
+Teeth slip 12 s after the last one was wound. They show on the drum itself and as five diamonds over the ability bar: blue, and orange in Redline.
+
+![[ratchet_teeth.jpg]]
+
+![[ratchet_finish.jpg]]
+
+![[ratchet_page.jpg]]
+
+### Where it is
+
+- Scripts: `src/sides/ratchet/`. `Gears`, `RatchetMoves` and `RatchetPoses` go in `ReplicatedStorage.Hollow.Combat`, `Gear` under the server's CombatService, `Ratchet` and `GearBar` under the client's CombatController.
+- Model: `blender/warden/ratchet.py` builds the seven parts and bakes their maps, `ratchet_icons.py` paints the icons from them. In Studio they are `ReplicatedStorage.Hollow.Combat.RatchetKit`.
+- Uploaded: model 127088450334137; maps 82481929448155 (colour), 135033762773888 (normal), 86218920136672 (metal), 134554969525757 (rough), 113792064328761 (glow); icons 73619460818145; menu picture 124524605694203.
+- Edited in Studio only, as the repo has no copy of them: AristocratPoses (now shared by any held blade), Poses, MarrowLash, Kits, Devours, Downed, CombatService, DownService, CombatController and its Hud, KaguneVoice, KaguneVoices, PromptController, DownController, PvPController, MenuController and its Pages, Ui.Theme, Ui.Art. Most are kept as they were in `ServerStorage.Combat_before_Ratchet`.
+
+### Checked
+
+In a Studio playtest with one player against the sparring partner: drawing, the whole combo, the air combo, Drive, Brace catching a hit, Overwind with five teeth, Redline, block, finishing, the menu pages, changing side both ways (a ghoul gets the same kagune back), and Aristocrat's stance and combo after its poses were shared.
+
+Not checked: two real players, phone, gamepad, and how the motor sounds. The clips load, but nobody has listened to them in a fight.
+
+## The choice of side
 
 ![[side_choice.jpg]]
 
 ![[side_menu.jpg]]
 
-The choice, the rules between sides and "Change side" on the Status page are in the Studio place. Wardens are **unarmed** until the first weapon is in (`Sides.ARMED`), and cannot finish someone who is down yet.
+Checked in a Studio playtest with one player: choosing by click, standing still until chosen, no kagune and no hunger for a Warden (also when the client asks the server directly), no change in a fight or within 60 s. The who-may-hurt-whom table was checked as a rule, not with two real players.
 
-Checked in a Studio playtest with one player: choosing by click, standing still until chosen, no kagune and no hunger for a Warden (also when the client asks the server directly), a Warden may not devour, no change in a fight or within 60 s, and a ghoul still draws. The who-may-hurt-whom table was checked as a rule, not with two real players. Not checked: phone, gamepad.
-
-- New scripts: `src/sides/` (`Sides` in `ReplicatedStorage.Hollow`, `SideService` in the server's Services, `SideController` in the client's Controllers).
+- Scripts: `src/sides/` (`Sides` in `ReplicatedStorage.Hollow`, `SideService` in the server's Services, `SideController` in the client's Controllers).
 - Small edits in Studio only: StateKeys, PvP, Downed, CombatService, HungerService, CombatController, PromptController, HUDController, Pages, Ui.State. As they were before: `ServerStorage.Combat_before_Sides`.
 - Testing something else? Set the workspace attribute `HollowSkipSide` to `Ghoul` or `Warden` to skip the question in Studio.
