@@ -1,6 +1,6 @@
 --!strict
 --[[
-	Ratchet: the Wardens' geared blade. A folding motor saw in one hand.
+	Ratchet: the Wardens' geared blade. A folding motor greatsword: slower than a kagune, and it hits harder.
 
 	  Notch      over the shoulder and down
 	  Backspin   the cut back up
@@ -47,22 +47,22 @@ end
 M.Moves = {
 	FeastRatchet = MarrowLash.feast("FeastRatchet", {}),
 
-	Notch = move("Notch", 0.2, 0.34, 0.5, {
-		damage = 6, stun = 0.5, knockback = 8, hitbox = box(11, 8, 10),
-		hitstop = 0.06, shake = 0.2, step = 2.6, moveSpeed = 0.9,
+	Notch = move("Notch", 0.23, 0.39, 0.58, {
+		damage = 7, stun = 0.55, knockback = 10, hitbox = box(11, 8, 10.5),
+		hitstop = 0.08, shake = 0.3, step = 2.6, moveSpeed = 0.9,
 	}),
-	Backspin = move("Backspin", 0.2, 0.34, 0.5, {
-		damage = 6, stun = 0.5, knockback = 8, hitbox = box(12, 8, 10),
-		hitstop = 0.06, shake = 0.2, step = 2.6, moveSpeed = 0.9,
+	Backspin = move("Backspin", 0.23, 0.39, 0.58, {
+		damage = 7, stun = 0.55, knockback = 10, hitbox = box(12, 8, 10.5),
+		hitstop = 0.08, shake = 0.3, step = 2.6, moveSpeed = 0.9,
 	}),
-	Crank = move("Crank", 0.24, 0.42, 0.58, {
-		damage = 8, stun = 0.6, knockback = 9, level = 2, hitbox = box(14, 7, 10),
-		hitstop = 0.08, shake = 0.3, step = 3, moveSpeed = 0.8,
+	Crank = move("Crank", 0.28, 0.48, 0.67, {
+		damage = 10, stun = 0.7, knockback = 11, level = 2, hitbox = box(14, 7, 10.5),
+		hitstop = 0.11, shake = 0.45, step = 3, moveSpeed = 0.8,
 	}),
-	Deadfall = move("Deadfall", 0.4, 0.66, 0.86, {
-		damage = 13, stun = 1.1, knockback = 36, lift = 32, heavy = true, level = 3, hitbox = box(8, 11, 11.5),
-		hitstop = 0.13, shake = 0.65, step = 2.6, moveSpeed = 0.5,
-		sound = { swing = "swingHeavy", swingAt = 0.3, hit = "slam" },
+	Deadfall = move("Deadfall", 0.46, 0.76, 0.99, {
+		damage = 15, stun = 1.1, knockback = 36, lift = 32, heavy = true, level = 3, hitbox = box(8, 11, 11.5),
+		hitstop = 0.16, shake = 0.8, step = 2.6, moveSpeed = 0.5,
+		sound = { swing = "swingHeavy", swingAt = 0.36, hit = "slam" },
 	}),
 
 	-- it goes in once, and the chain does the rest
@@ -94,15 +94,15 @@ M.Moves = {
 	}),
 
 	-- the air combo (jump held)
-	Jackup = move("Jackup", 0.21, 0.4, 0.54, {
-		damage = 6, stun = 1.1, pull = 6, launch = 8.5, level = 2, hitbox = box(10, 9, 10),
+	Jackup = move("Jackup", 0.24, 0.46, 0.62, {
+		damage = 7, stun = 1.1, pull = 6, launch = 8.5, level = 2, hitbox = box(10, 9, 10),
 		hitstop = 0.07, shake = 0.4, step = 2.6, moveSpeed = 0.8,
 	}),
-	Piledrive = move("Piledrive", 0.22, 0.48, 0.66, {
-		damage = 14, stun = 0.9, knockback = 12, slam = true, heavy = true, level = 3,
+	Piledrive = move("Piledrive", 0.25, 0.55, 0.76, {
+		damage = 16, stun = 0.9, knockback = 12, slam = true, heavy = true, level = 3,
 		hitbox = { size = Vector3.new(10, 14, 11), offset = CFrame.new(0, -1, -5.5) },
-		hitstop = 0.11, shake = 0.6, step = 1.5, moveSpeed = 0.8,
-		sound = { swing = "swingHeavy", swingAt = 0.13, hit = "slam" },
+		hitstop = 0.14, shake = 0.75, step = 1.5, moveSpeed = 0.8,
+		sound = { swing = "swingHeavy", swingAt = 0.16, hit = "slam" },
 	}),
 } :: { [string]: Move }
 

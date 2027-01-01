@@ -1,9 +1,9 @@
 --!strict
 --[[
-	Ratchet: the Wardens' folding motor blade (client only, purely visual).
+	Ratchet: the Wardens' folding motor greatsword (client only, purely visual).
 
 	Put away it hangs folded across the back. Drawn, it is carried over the shoulder and the outer half
-	swings open. A chain runs along the cutting edge, and the drum at its root has five teeth: as many
+	swings open. A chain runs up the fuller, and the drum in the hilt has five teeth: as many
 	are lit as the wearer has wound (Combat/Gears). Cold light, until Redline.
 
 	The parts are templates in ReplicatedStorage.Hollow.Combat.RatchetKit, built by blender/warden/ratchet.py.
@@ -31,7 +31,9 @@ local Ratchet = {}
 
 -- ------------------------------------------------------------------ tuning
 local COLD, HOT = Color3.fromRGB(120, 214, 255), Color3.fromRGB(255, 92, 38)
+local EMBER = Color3.fromRGB(255, 40, 10) -- HOT, for what glows: bright light washes out to yellow
 local DULL = Color3.fromRGB(58, 64, 72) -- a tooth that is not wound
+local TOOTH = 4 -- how bright a wound one is
 local SPARK = Color3.fromRGB(255, 196, 120)
 Ratchet.GLOW = COLD
 
@@ -39,16 +41,15 @@ Ratchet.GLOW = COLD
 local DRAW = { length = 1.5, grab = 0.3, open = 0.76, opened = 0.96 }
 local STOW = { length = 0.9, fold = 0.14, folded = 0.4, hang = 0.58 }
 
-local DRUM = Vector3.new(0.02, 0.98, 0)
-local HINGE = Vector3.new(0, 3.12, -0.17)
-local TIP = Vector3.new(0.1, 5.05, 0)
-local ROOT = Vector3.new(0.5, 1.9, 0)
-local LINKS, LINK_X, LINK_FROM, LINK_STEP = 17, 0.56, 1.72, 0.165
+local DRUM = Vector3.new(0, 1.24, 0)
+local HINGE = Vector3.new(0, 3.6, -0.34)
+local TIP = Vector3.new(-0.2, 6.2, 0)
+local LINKS, LINK_X, LINK_FROM, LINK_STEP = 17, 0, 1.72, 0.21
 local CHAIN_SPEED = 15 -- studs a second, flat out
 local DRUM_SPEED = 26 -- radians
 
--- where it hangs on the back (UpperTorso space), edge up
-local BACK = CFrame.fromMatrix(Vector3.new(0.75, 0.95, 0.66), Vector3.new(-0.8, 0.6, 0), Vector3.new(-0.6, -0.8, 0))
+-- where it hangs on the back (UpperTorso space), the folded half outward
+local BACK = CFrame.fromMatrix(Vector3.new(0.75, 0.95, 0.88), Vector3.new(0.8, -0.6, 0), Vector3.new(-0.6, -0.8, 0))
 -- and how a hand holds it
 local DIAGONAL = math.sqrt(0.5)
 local HAND = CFrame.fromMatrix(Vector3.zero, Vector3.new(0, -DIAGONAL, DIAGONAL), Vector3.new(0, -DIAGONAL, -DIAGONAL))
@@ -60,8 +61,8 @@ type Rig = {
 	model: Model,
 	folder: Model,
 	pieces: { Piece },
-	teeth: { BasePart },
-	glows: { SurfaceAppearance },
+	cells: { SurfaceAppearance }, -- a tooth's own
+	glows: { SurfaceAppearance }, -- every other part that has a light in it
 	light: PointLight,
 	trail: Trail,
 	sparks: ParticleEmitter,
@@ -141,7 +142,7 @@ local function buildRig(model: Model, kit: Instance): Rig
 	local folder = Instance.new("Model")
 	folder.Name = "Ratchet_" .. model.Name
 	local pieces: { Piece } = {}
-	local teeth: { BasePart } = {}
+	local cells: { SurfaceAppearance } = {}
 	local glows: { SurfaceAppearance } = {}
 	local named: { [string]: BasePart } = {}
 	local function copy(tpl: BasePart, index: number)
@@ -153,11 +154,10 @@ local function buildRig(model: Model, kit: Instance): Rig
 			offset = CFrame.new(tpl:GetAttribute("Center") :: Vector3) * (if typeof(turn) == "CFrame" then turn else CFrame.identity),
 		})
 		named[tpl.Name] = p
-		if tpl.Name == "Tooth" then
-			teeth[index] = p
-		end
 		local sa = p:FindFirstChildOfClass("SurfaceAppearance")
-		if sa then
+		if sa and tpl.Name == "Tooth" then
+			cells[index] = sa
+		elseif sa and (tpl.Name == "Grip" or tpl.Name == "BladeA" or tpl.Name == "BladeB") then
 			table.insert(glows, sa)
 		end
 	end
@@ -183,7 +183,7 @@ local function buildRig(model: Model, kit: Instance): Rig
 		return a
 	end
 	local trail = Instance.new("Trail")
-	trail.Attachment0, trail.Attachment1 = at(blade, Vector3.new(0.5, 2.3, 0)), at(blade, Vector3.new(0.35, 5.05, 0))
+	trail.Attachment0, trail.Attachment1 = at(blade, Vector3.new(1.05, 2.4, 0)), at(blade, Vector3.new(0.1, 6.1, 0))
 	trail.Color = ColorSequence.new(Color3.fromRGB(222, 236, 246), Color3.fromRGB(118, 146, 168))
 	trail.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.45), NumberSequenceKeypoint.new(0.5, 0.8), NumberSequenceKeypoint.new(1, 1) })
 	trail.WidthScale = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(1, 0.5) })
@@ -219,15 +219,15 @@ local function buildRig(model: Model, kit: Instance): Rig
 	steam.LightInfluence = 0.8
 	steam.Rate = 26
 	steam.Enabled = false
-	steam.Parent = at(housing, DRUM + Vector3.new(-0.5, -0.1, 0))
+	steam.Parent = at(housing, Vector3.new(-0.95, 2.26, 0)) -- out of its pipes
 
 	model.Destroying:Once(function()
 		folder:Destroy()
 		rigs[model] = nil
 	end)
 	return {
-		model = model, folder = folder, pieces = pieces, teeth = teeth, glows = glows,
-		light = light, trail = trail, sparks = sparkler(at(blade, Vector3.new(0.55, 3.6, 0))), steam = steam,
+		model = model, folder = folder, pieces = pieces, cells = cells, glows = glows,
+		light = light, trail = trail, sparks = sparkler(at(blade, Vector3.new(1, 4, 0))), steam = steam,
 		phase = "back", t = 0, wantOut = false, predictedUntil = 0, held = 0, fold = 1,
 		rev = 0, chain = 0, spin = 0, kick = 0, heat = 0, shown = -1, hot = false,
 		strike = nil, posed = false, tip = nil, steamUntil = 0,
@@ -342,21 +342,22 @@ local function light(rig: Rig, clock: number, now: number, dt: number)
 			rig.kick += math.rad(72) * (teeth - rig.shown)
 		end
 		rig.shown, rig.hot = teeth, hot
-		for i, p in rig.teeth do
+		for i, sa in rig.cells do
 			local lit = i <= teeth
-			p.Material = if lit then Enum.Material.Neon else Enum.Material.Metal
-			p.Color = if lit then (if hot then HOT else COLD) else DULL
+			sa.EmissiveTint = if hot then EMBER else COLD
+			sa.Color = if lit then sa.EmissiveTint else DULL
+			sa.EmissiveStrength = if not lit then 0 elseif hot then TOOTH * 0.6 else TOOTH
 		end
 		rig.light.Color = if hot then HOT else COLD
 		for _, sa in rig.glows do
-			sa.EmissiveTint = rig.light.Color
+			sa.EmissiveTint = if hot then EMBER else COLD
 		end
 	end
 	-- the last seconds before the teeth slip
 	local left = Gears.left(rig.model, now)
 	local waver = if redline <= 0 and teeth > 0 and left < 3 then 0.6 + 0.4 * math.cos(clock * 11) else 1
 	rig.light.Brightness = (0.22 * teeth + 0.9 * rig.heat) * waver * rig.held
-	local strength = (0.4 + 0.5 * teeth + 4 * rig.rev + 3 * rig.heat) * (1 - 0.8 * rig.fold)
+	local strength = (0.4 + 0.5 * teeth + 4 * rig.rev) * (1 - 0.8 * rig.fold) * (1 - 0.45 * rig.heat)
 	strength = math.round(strength * 4) / 4
 	for _, sa in rig.glows do
 		if sa.EmissiveStrength ~= strength then

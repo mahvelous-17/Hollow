@@ -43,7 +43,13 @@ Missions for Wardens, ranks and pay, a headquarters, uniforms, more weapons, sav
 
 ## Ratchet, as built (Jan 1)
 
+Rebuilt the same day as a heavy sword, because the first model was thinner and plainer than the kagune. It is now a folding greatsword, 8 studs from pommel ring to point and 2 wide: folded steel with a ground edge, hammered flats, chipped white armour on brass, a chain up the middle and a five-toothed drum in the hilt. Every part has its own texture, the chain and the teeth included (four sets of 1024 maps).
+
 ![[ratchet_drawn.jpg]]
+
+![[ratchet_blender.jpg]]
+
+![[ratchet_back.jpg]]
 
 ![[ratchet_redline.jpg]]
 
@@ -51,8 +57,8 @@ Every number is in `Gears` and `RatchetMoves` and is Claude's first guess. Tune 
 
 | Key | Move | What it does |
 |---|---|---|
-| M1 | Notch, Backspin, Crank, Deadfall | 6, 6, 8 and 13 damage. Each clean hit winds one tooth |
-| M1 with Space held | Jackup, Piledrive | Up and back down, 6 and 14 damage |
+| M1 | Notch, Backspin, Crank, Deadfall | 7, 7, 10 and 15 damage, each about 15% slower than the first version. Each clean hit winds one tooth |
+| M1 with Space held | Jackup, Piledrive | Up and back down, 7 and 16 damage |
 | E | Drive | A thrust that cuts three times, 13 in all. Every 6 s |
 | R | Brace | Parries for a third of a second. Catching a hit winds two teeth and frees you at once; catching nothing leaves you open. Every 7 s |
 | X | Overwind | Breaks a block. 8 damage, and 2.4 more for each tooth: 20 with all five. Every 9 s |
@@ -61,7 +67,7 @@ Every number is in `Gears` and `RatchetMoves` and is Claude's first guess. Tune 
 
 Teeth slip 12 s after the last one was wound. They show on the drum itself and as five diamonds over the ability bar: blue, and orange in Redline.
 
-![[ratchet_teeth.jpg]]
+![[ratchet_deadfall.jpg]]
 
 ![[ratchet_finish.jpg]]
 
@@ -71,12 +77,15 @@ Teeth slip 12 s after the last one was wound. They show on the drum itself and a
 
 - Scripts: `src/sides/ratchet/`. `Gears`, `RatchetMoves` and `RatchetPoses` go in `ReplicatedStorage.Hollow.Combat`, `Gear` under the server's CombatService, `Ratchet` and `GearBar` under the client's CombatController.
 - Model: `blender/warden/ratchet.py` builds the seven parts and bakes their maps, `ratchet_icons.py` paints the icons from them. In Studio they are `ReplicatedStorage.Hollow.Combat.RatchetKit`.
-- Uploaded: model 127088450334137; maps 82481929448155 (colour), 135033762773888 (normal), 86218920136672 (metal), 134554969525757 (rough), 113792064328761 (glow); icons 73619460818145; menu picture 124524605694203.
+- Uploaded: model 72377987358611. Maps as colour, normal, metal, rough, glow: near half of the blade 96747150759773, 115974497040147, 100616956214717, 84253688806120, 134404971547022; outer half 102358066926673, 112215805136161, 87694918223374, 117311680965950, 88850379958128; hilt 137436918065081, 109034782312822, 73640645153411, 74494382993407 (no glow); grip, drum, teeth and chain 84367569962544, 112776021466945, 109903892673132, 135465077833279, 118314633244457. Icons 92252848794291, menu picture 105308429721397.
+- The first, thin version is kept in `ServerStorage.Ratchet_v1`. Nothing uses it.
 - Edited in Studio only, as the repo has no copy of them: AristocratPoses (now shared by any held blade), Poses, MarrowLash, Kits, Devours, Downed, CombatService, DownService, CombatController and its Hud, KaguneVoice, KaguneVoices, PromptController, DownController, PvPController, MenuController and its Pages, Ui.Theme, Ui.Art. Most are kept as they were in `ServerStorage.Combat_before_Ratchet`.
 
 ### Checked
 
 In a Studio playtest with one player against the sparring partner: drawing, the whole combo, the air combo, Drive, Brace catching a hit, Overwind with five teeth, Redline, block, finishing, the menu pages, changing side both ways (a ghoul gets the same kagune back), and Aristocrat's stance and combo after its poses were shared.
+
+With the heavy sword, everything there was played again except Brace catching a hit, changing side and Aristocrat, whose code did not change.
 
 Not checked: two real players, phone, gamepad, and how the motor sounds. The clips load, but nobody has listened to them in a fight.
 
