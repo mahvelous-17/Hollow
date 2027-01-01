@@ -1,10 +1,10 @@
 --!strict
 --[[
-	Ratchet: the Wardens' folding motor greatsword (client only, purely visual).
+	Ratchet: the Wardens' motor greatsword (client only, purely visual).
 
-	Put away it hangs folded across the back. Drawn, it is carried over the shoulder and the outer half
-	swings open. A chain runs up the fuller, and the drum in the hilt has five teeth: as many
-	are lit as the wearer has wound (Combat/Gears). Cold light, until Redline.
+	Five curved fangs on one spine, over an open saw wheel. It never folds: put away it hangs whole across the
+	back from a steel claw. Every tooth the wearer winds (Combat/Gears) drives one fang out, lights it, and bares
+	the light behind it. Four pipes down its back fire with each cut. Cold light, until Redline.
 
 	The parts are templates in ReplicatedStorage.Hollow.Combat.RatchetKit, built by blender/warden/ratchet.py.
 	Weapon space (studs): the grip at the origin, +Y up the blade, +X the cutting edge. A template's
@@ -38,18 +38,25 @@ local SPARK = Color3.fromRGB(255, 196, 120)
 Ratchet.GLOW = COLD
 
 -- seconds on the clock of Unsling and Sling (RatchetPoses)
-local DRAW = { length = 1.5, grab = 0.3, open = 0.76, opened = 0.96 }
-local STOW = { length = 0.9, fold = 0.14, folded = 0.4, hang = 0.58 }
+local DRAW = { length = 1.5, grab = 0.3, open = 0.76, each = 0.06 } -- each: between one fang and the next
+local STOW = { length = 0.9, shut = 0.06, each = 0.05, hang = 0.58 }
 
-local DRUM = Vector3.new(0, 1.24, 0)
-local HINGE = Vector3.new(0, 3.6, -0.34)
-local TIP = Vector3.new(0.1, 7.35, 0)
-local LINKS, LINK_X, LINK_FROM, LINK_STEP = 17, 0, 1.72, 0.21
+local DRUM = Vector3.new(0, 1.5, 0)
+local TIP = Vector3.new(0.06, 7.7, 0)
+local LINKS, LINK_X, LINK_FROM, LINK_STEP = 14, -0.33, 2.62, 0.21
+-- the five fangs: where each slides when it is wound, and its point
+local SLIDE = { Vector3.new(0.13, 0.05, 0), Vector3.new(0.13, 0.06, 0), Vector3.new(0.12, 0.07, 0), Vector3.new(0.11, 0.09, 0), Vector3.new(0.05, 0.16, 0) }
+local POINTS = { Vector3.new(1.5, 3.88, 0), Vector3.new(1.44, 4.64, 0), Vector3.new(1.34, 5.36, 0), Vector3.new(1.2, 6.06, 0), TIP }
+local AJAR = 0.3 -- how far one stands out that is not wound, while the blade is drawn
+local STIFF, DAMP = 1500, 44 -- the spring that throws them out
+-- the four pipes, and which way they blow
+local PIPES = { Vector3.new(-1.25, 2.84, 0), Vector3.new(-1.1, 3.52, 0), Vector3.new(-1.02, 4.2, 0), Vector3.new(-0.96, 4.88, 0) }
+local BLOW = CFrame.fromMatrix(Vector3.zero, Vector3.new(0.34, -0.94, 0), Vector3.new(-0.94, -0.34, 0))
 local CHAIN_SPEED = 15 -- studs a second, flat out
 local DRUM_SPEED = 26 -- radians
 
--- where it hangs on the back (UpperTorso space), the folded half outward
-local BACK = CFrame.fromMatrix(Vector3.new(0.75, 0.95, 0.88), Vector3.new(0.8, -0.6, 0), Vector3.new(-0.6, -0.8, 0))
+-- where it hangs on the back (UpperTorso space): hilt over the right shoulder, the fangs down and away from him
+local BACK = CFrame.fromMatrix(Vector3.new(1.9, 2.1, 0.97), Vector3.new(0.69, -0.724, 0), Vector3.new(-0.724, -0.69, 0))
 -- and how a hand holds it
 local DIAGONAL = math.sqrt(0.5)
 local HAND = CFrame.fromMatrix(Vector3.zero, Vector3.new(0, -DIAGONAL, DIAGONAL), Vector3.new(0, -DIAGONAL, -DIAGONAL))
@@ -62,9 +69,13 @@ type Rig = {
 	folder: Model,
 	pieces: { Piece },
 	cells: { SurfaceAppearance }, -- a tooth's own
+	fangs: { SurfaceAppearance }, -- a fang's own
+	out: { number }, -- how far each stands out, and how fast it moves
+	speed: { number },
 	glows: { SurfaceAppearance }, -- every other part that has a light in it
 	light: PointLight,
-	trail: Trail,
+	trails: { Trail },
+	jets: { ParticleEmitter },
 	sparks: ParticleEmitter,
 	steam: ParticleEmitter,
 	phase: string, -- back, drawing, out, stowing
@@ -72,7 +83,7 @@ type Rig = {
 	wantOut: boolean,
 	predictedUntil: number,
 	held: number, -- 0 on the back, 1 in the hand
-	fold: number, -- 1 folded
+	shut: number, -- 1 on the back, 0 drawn
 	rev: number, -- how hard the motor runs, 0..1
 	chain: number,
 	spin: number,
@@ -99,12 +110,6 @@ local bulkCFrames: { CFrame } = {}
 local function smooth(x: number): number
 	x = math.clamp(x, 0, 1)
 	return x * x * (3 - 2 * x)
-end
-
---- 0 to 1 with a small overshoot: the half blade slams into its catch.
-local function snap(x: number): number
-	x = math.clamp(x, 0, 1) - 1
-	return 1 + 2.4 * x * x * x + 1.4 * x * x
 end
 
 local function near(at: number, goal: number, rate: number, dt: number): number
@@ -144,20 +149,25 @@ local function buildRig(model: Model, kit: Instance): Rig
 	local pieces: { Piece } = {}
 	local cells: { SurfaceAppearance } = {}
 	local glows: { SurfaceAppearance } = {}
+	local fangs: { SurfaceAppearance } = {}
 	local named: { [string]: BasePart } = {}
 	local function copy(tpl: BasePart, index: number)
+		local fang = tonumber(tpl.Name:match("^Fang(%d)$"))
+		index = fang or index
 		local p = tpl:Clone()
 		p.Parent = folder
 		local turn = tpl:GetAttribute("Turn")
 		table.insert(pieces, {
-			part = p, kind = tpl.Name, index = index,
+			part = p, kind = if fang then "Fang" else tpl.Name, index = index,
 			offset = CFrame.new(tpl:GetAttribute("Center") :: Vector3) * (if typeof(turn) == "CFrame" then turn else CFrame.identity),
 		})
 		named[tpl.Name] = p
 		local sa = p:FindFirstChildOfClass("SurfaceAppearance")
 		if sa and tpl.Name == "Tooth" then
 			cells[index] = sa
-		elseif sa and (tpl.Name == "Grip" or tpl.Name == "BladeA" or tpl.Name == "BladeB") then
+		elseif sa and fang then
+			fangs[fang] = sa
+		elseif sa and (tpl.Name == "Grip" or tpl.Name == "Spine") then
 			table.insert(glows, sa)
 		end
 	end
@@ -169,8 +179,8 @@ local function buildRig(model: Model, kit: Instance): Rig
 		end
 	end
 
-	local blade, housing = named.BladeB, named.Housing
-	local function at(host: BasePart, pos: Vector3): Attachment
+	local spine, hub, point = named.Spine, named.Hub, named.Fang5
+	local function at(host: BasePart, pos: Vector3, turn: CFrame?): Attachment
 		local offset = CFrame.identity
 		for _, p in pieces do
 			if p.part == host then
@@ -178,14 +188,15 @@ local function buildRig(model: Model, kit: Instance): Rig
 			end
 		end
 		local a = Instance.new("Attachment")
-		a.CFrame = offset:Inverse() * CFrame.new(pos)
+		a.CFrame = offset:Inverse() * CFrame.new(pos) * (turn or CFrame.identity)
 		a.Parent = host
 		return a
 	end
+	-- a pale sheet behind the whole blade, and a bright scratch behind each of the five points
 	local trail = Instance.new("Trail")
-	trail.Attachment0, trail.Attachment1 = at(blade, Vector3.new(1.05, 2.4, 0)), at(blade, Vector3.new(0.2, 7.2, 0))
+	trail.Attachment0, trail.Attachment1 = at(spine, Vector3.new(1.2, 3.4, 0)), at(point, Vector3.new(0.1, 7.5, 0))
 	trail.Color = ColorSequence.new(Color3.fromRGB(222, 236, 246), Color3.fromRGB(118, 146, 168))
-	trail.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.45), NumberSequenceKeypoint.new(0.5, 0.8), NumberSequenceKeypoint.new(1, 1) })
+	trail.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.66), NumberSequenceKeypoint.new(0.5, 0.88), NumberSequenceKeypoint.new(1, 1) })
 	trail.WidthScale = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(1, 0.5) })
 	trail.Lifetime = 0.14
 	trail.MinLength = 0.05
@@ -193,7 +204,22 @@ local function buildRig(model: Model, kit: Instance): Rig
 	trail.LightInfluence = 0.3
 	trail.FaceCamera = false
 	trail.Enabled = false
-	trail.Parent = blade
+	trail.Parent = spine
+	local trails = { trail }
+	for i, p in POINTS do
+		local scratch = trail:Clone()
+		local host = named["Fang" .. i]
+		scratch.Attachment0 = at(host, p)
+		scratch.Attachment1 = at(host, p + (if i == 5 then Vector3.new(0, -0.2, 0) else Vector3.new(-0.07, -0.09, 0)))
+		scratch.Color = ColorSequence.new(Color3.fromRGB(236, 248, 255), COLD)
+		scratch.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.45), NumberSequenceKeypoint.new(0.5, 0.75), NumberSequenceKeypoint.new(1, 1) })
+		scratch.WidthScale = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(1, 0.15) })
+		scratch.Lifetime = 0.2
+		scratch.LightEmission, scratch.LightInfluence, scratch.Brightness = 0.7, 0, 0.9 -- over 1 the bloom turns them to white bars
+		scratch.FaceCamera = true
+		scratch.Parent = host
+		table.insert(trails, scratch)
+	end
 
 	local light = Instance.new("PointLight")
 	light.Name = "Gear"
@@ -201,7 +227,27 @@ local function buildRig(model: Model, kit: Instance): Rig
 	light.Range = 7
 	light.Brightness = 0
 	light.Shadows = false
-	light.Parent = at(housing, DRUM)
+	light.Parent = at(hub, DRUM)
+
+	local jets: { ParticleEmitter } = {}
+	for _, p in PIPES do
+		local jet = Instance.new("ParticleEmitter")
+		jet.Name = "Jet"
+		jet.Texture = "rbxasset://textures/particles/smoke_main.dds"
+		jet.Color = ColorSequence.new(Color3.fromRGB(226, 246, 255), COLD)
+		jet.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.22), NumberSequenceKeypoint.new(0.4, 0.42), NumberSequenceKeypoint.new(1, 0.1) })
+		jet.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.15), NumberSequenceKeypoint.new(0.5, 0.5), NumberSequenceKeypoint.new(1, 1) })
+		jet.Lifetime = NumberRange.new(0.06, 0.13)
+		jet.Speed = NumberRange.new(9, 17)
+		jet.SpreadAngle = Vector2.new(7, 7)
+		jet.Rotation = NumberRange.new(0, 360)
+		jet.LightEmission, jet.LightInfluence, jet.Brightness = 1, 0, 3
+		jet.Rate = 90
+		jet.LockedToPart = true
+		jet.Enabled = false
+		jet.Parent = at(spine, p, BLOW)
+		table.insert(jets, jet)
+	end
 
 	local steam = Instance.new("ParticleEmitter")
 	steam.Name = "Steam"
@@ -219,16 +265,17 @@ local function buildRig(model: Model, kit: Instance): Rig
 	steam.LightInfluence = 0.8
 	steam.Rate = 26
 	steam.Enabled = false
-	steam.Parent = at(housing, Vector3.new(-0.95, 2.26, 0)) -- out of its pipes
+	steam.Parent = at(spine, PIPES[2], BLOW)
 
 	model.Destroying:Once(function()
 		folder:Destroy()
 		rigs[model] = nil
 	end)
 	return {
-		model = model, folder = folder, pieces = pieces, cells = cells, glows = glows,
-		light = light, trail = trail, sparks = sparkler(at(blade, Vector3.new(1, 4, 0))), steam = steam,
-		phase = "back", t = 0, wantOut = false, predictedUntil = 0, held = 0, fold = 1,
+		model = model, folder = folder, pieces = pieces, cells = cells, glows = glows, fangs = fangs,
+		out = { 0, 0, 0, 0, 0 }, speed = { 0, 0, 0, 0, 0 },
+		light = light, trails = trails, jets = jets, sparks = sparkler(at(hub, Vector3.new(0.95, 1.7, 0))), steam = steam,
+		phase = "back", t = 0, wantOut = false, predictedUntil = 0, held = 0, shut = 1,
 		rev = 0, chain = 0, spin = 0, kick = 0, heat = 0, shown = -1, hot = false,
 		strike = nil, posed = false, tip = nil, steamUntil = 0,
 	}
@@ -238,7 +285,7 @@ local function getRig(model: Model): Rig?
 	local rig = rigs[model]
 	if not rig then
 		local kit = Shared:FindFirstChild("RatchetKit")
-		if not kit or not kit:FindFirstChild("BladeB") or not kit:FindFirstChild("Housing") then
+		if not kit or not kit:FindFirstChild("Spine") or not kit:FindFirstChild("Fang5") then
 			warn("[Ratchet] RatchetKit is missing")
 			return nil
 		end
@@ -256,7 +303,7 @@ local function tell(rig: Rig, event: Event, quick: boolean)
 	end
 end
 
---- Where it is between the back and the hand, and how far it is folded.
+--- Where it is between the back and the hand.
 local function carry(rig: Rig, want: boolean, alive: boolean, dt: number)
 	if want and (rig.phase == "back" or rig.phase == "stowing") then
 		local quick = rig.strike ~= nil
@@ -274,18 +321,22 @@ local function carry(rig: Rig, want: boolean, alive: boolean, dt: number)
 		end
 		tell(rig, "retract", false)
 	end
-	local held, fold
+	local held
 	if rig.phase == "drawing" then
 		local before = rig.t
 		rig.t += dt
 		held = smooth((rig.t - DRAW.grab) / 0.07)
-		fold = 1 - snap((rig.t - DRAW.open) / (DRAW.opened - DRAW.open))
+		rig.shut = if rig.t < DRAW.open then 1 else 0
 		if before < DRAW.open and rig.t >= DRAW.open then
 			tell(rig, "spread", false)
 		end
-		if before < DRAW.opened and rig.t >= DRAW.opened then
-			rig.sparks:Emit(10) -- into the catch
-			rig.kick += math.rad(72)
+		for i = 1, 5 do -- one after another they slam out, and the wheel jumps a tooth with each
+			local at = DRAW.open + (i - 1) * DRAW.each
+			if before < at and rig.t >= at then
+				rig.speed[i] = 34
+				rig.kick += math.rad(24)
+				rig.sparks:Emit(3)
+			end
 		end
 		if rig.t >= DRAW.length then
 			rig.phase = "out"
@@ -293,17 +344,16 @@ local function carry(rig: Rig, want: boolean, alive: boolean, dt: number)
 	elseif rig.phase == "stowing" then
 		rig.t += dt
 		held = 1 - smooth((rig.t - STOW.hang) / 0.1)
-		fold = smooth((rig.t - STOW.fold) / (STOW.folded - STOW.fold))
+		rig.shut = 1
 		if rig.t >= STOW.length then
 			rig.phase = "back"
 		end
 	elseif rig.phase == "out" then
-		held, fold = 1, 0
+		held, rig.shut = 1, 0
 	else
-		held, fold = 0, 1
+		held, rig.shut = 0, 1
 	end
 	rig.held = near(rig.held, held, 45, dt)
-	rig.fold = near(rig.fold, fold, 45, dt)
 end
 
 --- How hard the motor should be running.
@@ -327,7 +377,7 @@ local function revs(rig: Rig, clock: number): number
 		end
 	end
 	if rig.phase ~= "out" then
-		return if rig.phase == "drawing" and rig.t > DRAW.opened then 0.5 else 0
+		return if rig.phase == "drawing" and rig.t > DRAW.open then 0.5 else 0
 	end
 	return if rig.heat > 0.5 then 0.45 else 0.035
 end
@@ -335,7 +385,7 @@ end
 local function light(rig: Rig, clock: number, now: number, dt: number)
 	local redline = Gears.redline(rig.model, now)
 	rig.heat = near(rig.heat, if redline > 0 then 1 else 0, if redline > 0 then 14 else 3, dt)
-	local teeth = if rig.fold < 0.5 then Gears.teeth(rig.model, now) else 0
+	local teeth = if rig.shut < 0.5 then Gears.teeth(rig.model, now) else 0
 	local hot = rig.heat > 0.5
 	if teeth ~= rig.shown or hot ~= rig.hot then
 		if teeth > rig.shown and rig.shown >= 0 then
@@ -352,13 +402,30 @@ local function light(rig: Rig, clock: number, now: number, dt: number)
 		for _, sa in rig.glows do
 			sa.EmissiveTint = if hot then EMBER else COLD
 		end
+		for _, sa in rig.fangs do
+			sa.EmissiveTint = if hot then EMBER else COLD
+		end
+		local pale, full = if hot then Color3.fromRGB(255, 170, 120) else Color3.fromRGB(176, 228, 255), if hot then HOT else COLD
+		for i, t in rig.trails do
+			t.Color = if i == 1 then ColorSequence.new(pale:Lerp(Color3.new(0.8, 0.8, 0.8), 0.4), full) else ColorSequence.new(pale, full)
+		end
+		for _, jet in rig.jets do
+			jet.Color = ColorSequence.new(pale, full)
+		end
 	end
 	-- the last seconds before the teeth slip
 	local left = Gears.left(rig.model, now)
 	local waver = if redline <= 0 and teeth > 0 and left < 3 then 0.6 + 0.4 * math.cos(clock * 11) else 1
 	rig.light.Brightness = (0.22 * teeth + 0.9 * rig.heat) * waver * rig.held
-	local strength = (1.5 + 0.5 * teeth + 4 * rig.rev) * (1 - 0.8 * rig.fold) * (1 - 0.45 * rig.heat)
+	local strength = (1.5 + 0.5 * teeth + 4 * rig.rev) * (1 - 0.8 * rig.shut) * (1 - 0.45 * rig.heat)
 	strength = math.round(strength * 4) / 4
+	for i, sa in rig.fangs do
+		local s = if rig.shut > 0.5 then 0.25 elseif i <= teeth then 4 * waver + 2 * rig.rev else 0.75 + 2 * rig.rev
+		s = math.round(s * (1 - 0.4 * rig.heat) * 4) / 4
+		if sa.EmissiveStrength ~= s then
+			sa.EmissiveStrength = s
+		end
+	end
 	for _, sa in rig.glows do
 		if sa.EmissiveStrength ~= strength then
 			sa.EmissiveStrength = strength
@@ -383,8 +450,21 @@ local function draw(rig: Rig, torso: BasePart, dt: number)
 		local a = 0.012 * rig.rev
 		weapon *= CFrame.Angles((math.random() - 0.5) * a, (math.random() - 0.5) * a, (math.random() - 0.5) * a)
 	end
-	local folded = CFrame.new(HINGE) * CFrame.Angles(-math.pi * rig.fold, 0, 0) * CFrame.new(-HINGE)
-	local outer = weapon * folded
+	for i = 1, 5 do
+		-- shut on the back, ajar in the hand, out when its tooth is wound; on the way out of the back each waits its turn
+		local goal = if i <= rig.shown then 1 + 0.25 * rig.heat else AJAR
+		if rig.phase == "stowing" then
+			goal = if rig.t > STOW.shut + (5 - i) * STOW.each then 0 else AJAR
+		elseif rig.phase == "drawing" then
+			goal = if rig.t < DRAW.open + (i - 1) * DRAW.each then 0 elseif rig.t < DRAW.open + 0.5 then 1 else goal
+		elseif rig.shut > 0.5 then
+			goal = 0
+		end
+		local d = math.min(dt, 1 / 45) -- a stiff spring runs away on a long frame
+		local v = rig.speed[i] + ((goal - rig.out[i]) * STIFF - rig.speed[i] * DAMP) * d
+		rig.speed[i] = math.clamp(v, -60, 60)
+		rig.out[i] = math.clamp(rig.out[i] + rig.speed[i] * d, 0, 1.7)
+	end
 
 	rig.chain = (rig.chain + rig.rev * CHAIN_SPEED * dt) % LINK_STEP
 	local step = rig.kick * (1 - math.exp(-18 * dt))
@@ -393,22 +473,24 @@ local function draw(rig: Rig, torso: BasePart, dt: number)
 	local drum = weapon * CFrame.new(DRUM) * CFrame.Angles(0, 0, rig.spin) * CFrame.new(-DRUM)
 	for _, p in rig.pieces do
 		local cf
-		if p.kind == "BladeB" then
-			cf = outer * p.offset
-		elseif p.kind == "Drum" then
+		if p.kind == "Fang" then
+			cf = weapon * CFrame.new(SLIDE[p.index] * rig.out[p.index]) * p.offset
+		elseif p.kind == "Clasp" then
+			cf = back * p.offset -- it stays on him
+		elseif p.kind == "Wheel" then
 			cf = drum * p.offset
 		elseif p.kind == "Tooth" then
 			cf = drum * CFrame.new(DRUM) * CFrame.Angles(0, 0, p.index * math.rad(72)) * CFrame.new(-DRUM) * p.offset
 		elseif p.kind == "Link" then
 			local y = LINK_FROM + (p.index - 1) * LINK_STEP + rig.chain
-			cf = (if y > HINGE.Y then outer else weapon) * CFrame.new(LINK_X, y, 0) * p.offset
+			cf = weapon * CFrame.new(LINK_X, y, 0) * p.offset
 		else
 			cf = weapon * p.offset
 		end
 		table.insert(bulkParts, p.part)
 		table.insert(bulkCFrames, cf)
 	end
-	rig.tip = outer * TIP
+	rig.tip = weapon * TIP
 end
 
 local lastClock = os.clock()
@@ -456,8 +538,16 @@ local function step()
 			Poses.stance(model, nil)
 		end
 		rig.rev = near(rig.rev, revs(rig, clock), 16, dt)
-		if rig.trail.Enabled ~= cutting then
-			rig.trail.Enabled = cutting
+		if rig.trails[1].Enabled ~= cutting then
+			for _, trail in rig.trails do
+				trail.Enabled = cutting
+			end
+		end
+		local firing = rig.rev > 0.6
+		if rig.jets[1].Enabled ~= firing then
+			for _, jet in rig.jets do
+				jet.Enabled = firing
+			end
 		end
 		light(rig, clock, now, dt)
 		draw(rig, torso, dt)

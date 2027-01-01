@@ -29,7 +29,7 @@ Nothing in the game is saved between visits yet, so the choice is asked again ea
 
 ### A in short: Ratchet
 
-A heavy folding blade with a gear drum in the hilt. It rides on the back as a closed steel case and unfolds when drawn.
+A heavy blade of five steel fangs on one spine, driven by a saw wheel in the hilt. It hangs whole across the back and never folds.
 
 - The drum has five teeth. Each M1 that lands winds one.
 - **E, Drive:** the motor pulls you forward into a thrust.
@@ -43,9 +43,13 @@ Missions for Wardens, ranks and pay, a headquarters, uniforms, more weapons, sav
 
 ## Ratchet, as built (Jan 1)
 
-Rebuilt the same day as a heavy sword, because the first model was thinner and plainer than the kagune. It is now a folding greatsword, about 9 studs from pommel ring to point and 2 wide: folded steel with a ground edge, hammered flats, chipped white armour on brass, a chain up the middle and a five-toothed drum in the hilt. Every part has its own texture, the chain and the teeth included (four sets of 1024 maps).
+This is the fourth shape. The first was too thin, the second too dull, and the third folded on the back and looked like a default sword. Aaron asked for something more unique that does not fold.
 
-It was then sharpened and brightened, because the tip looked blunt and the whole sword looked dull. The edge now sweeps into one long point, the ground edge is pale polished steel, a thin line of light runs beside it, and the armour, brass and rails are all lighter. At night there is little for metal to reflect, so the metal maps stay at about 0.55 to 0.75. That lets street light show on the steel.
+It is now about 9 studs long: five curved steel fangs on a spine that is open like a bridge, with the chain running inside it. A saw wheel sits at the hilt in a blue lacquer and brass crescent, four exhaust pipes run down the back, and the pommel is a claw. Each clean hit slides one fang out and lights it. A swing leaves five scratch lines, one for each fang. Every part has its own texture (five sets of 1024 maps).
+
+At night there is little for metal to reflect, so the metal maps stay at about 0.55 to 0.75. That lets street light show on the steel.
+
+The sounds are new too: cleaves, jets, a saw bite, a lock click for each of the five teeth, a toll when the last tooth goes in, and a scream for Redline. They are made from scratch in `ratchet_sounds.py`, as one recording with the takes laid end to end.
 
 ![[ratchet_drawn.jpg]]
 
@@ -71,7 +75,6 @@ Every number is in `Gears` and `RatchetMoves` and is Claude's first guess. Tune 
 
 Teeth slip 12 s after the last one was wound. They show on the drum itself and as five diamonds over the ability bar: blue, and orange in Redline.
 
-![[ratchet_deadfall.jpg]]
 
 ![[ratchet_finish.jpg]]
 
@@ -80,18 +83,18 @@ Teeth slip 12 s after the last one was wound. They show on the drum itself and a
 ### Where it is
 
 - Scripts: `src/sides/ratchet/`. `Gears`, `RatchetMoves` and `RatchetPoses` go in `ReplicatedStorage.Hollow.Combat`, `Gear` under the server's CombatService, `Ratchet` and `GearBar` under the client's CombatController.
-- Model: `blender/warden/ratchet.py` builds the seven parts and bakes their maps, `ratchet_icons.py` paints the icons from them. In Studio they are `ReplicatedStorage.Hollow.Combat.RatchetKit`.
-- Uploaded: model 119638518972580. Maps as colour, normal, metal, rough, glow: near half of the blade 120906678759260, 78994636078578, 119239366262775, 126574074742762, 100351333866853; outer half 104378123011427, 137829533662239, 132515637335119, 93084775442061, 105110384021689; hilt 84025486702905, 80117072784674, 121009905984667, 132092864912711 (no glow); grip, drum, teeth and chain 132999783478625, 80458576784244, 93061670120032, 105149417185127, 81329825387114. Icons 82390796155986, menu picture 87196496047076.
-- The first, thin version is kept in `ServerStorage.Ratchet_v1`, with the darker, blunter heavy sword beside it as `RatchetKit_v2`. Nothing uses either.
+- Model: `blender/warden/ratchet.py` builds the twelve parts and bakes their maps, `ratchet_icons.py` paints the icons from them, `ratchet_sounds.py` makes the sounds. In Studio the parts are `ReplicatedStorage.Hollow.Combat.RatchetKit`. Which sound plays when is in `KaguneVoices` and `Devours`, in Studio only.
+- Uploaded: model 122589249980600, sound 86396887363349. Maps as colour, normal, metal, rough, glow: fangs 1 to 3 120750888534630, 74296388237714, 130429097769648, 131957359000557, 85819510951009; fangs 4 and 5 80305946188988, 96013859939506, 126010086448987, 95389046509464, 123902891794884; spine 108115537644097, 73860967123961, 107019658490979, 124607149972390, 134498501030117; hub, grip and back plate 71007519397157, 98846375531834, 94943914896552, 84867606169777, 78092496145994; wheel, teeth and chain 74866068299300, 120037952264037, 123577178717140, 112562961808584, 80895949187426. Icons 110174407099631, menu picture 89448786345721.
+- The older versions are kept in `ServerStorage.Ratchet_v1`: the first thin blade, `RatchetKit_v2`, `RatchetKit_v3` and the old sounds as `KaguneVoices_v3`. Nothing uses them.
 - Edited in Studio only, as the repo has no copy of them: AristocratPoses (now shared by any held blade), Poses, MarrowLash, Kits, Devours, Downed, CombatService, DownService, CombatController and its Hud, KaguneVoice, KaguneVoices, PromptController, DownController, PvPController, MenuController and its Pages, Ui.Theme, Ui.Art. Most are kept as they were in `ServerStorage.Combat_before_Ratchet`.
 
 ### Checked
 
 In a Studio playtest with one player against the sparring partner: drawing, the whole combo, the air combo, Drive, Brace catching a hit, Overwind with five teeth, Redline, block, finishing, the menu pages, changing side both ways (a ghoul gets the same kagune back), and Aristocrat's stance and combo after its poses were shared.
 
-With the heavy sword, everything there was played again except Brace catching a hit, changing side and Aristocrat, whose code did not change. With the sharper blade, drawing, the four-hit combo, Redline and carrying it on the back were played again. The deadfall, finisher and menu pictures in this note still show the blade before it was sharpened.
+With the fanged sword, these were played again: drawing, the four-hit combo (7, 7, 10, 15), Drive, Brace with nothing to catch, Overwind, Redline, finishing, sheathing and the menu pages. Not played again: the air combo, Brace catching a hit, block, changing side and Aristocrat.
 
-Not checked: two real players, phone, gamepad, and how the motor sounds. The clips load, but nobody has listened to them in a fight.
+Not checked: two real players, phone, gamepad, and how the sounds come across. The clips load and start with each move, but nobody has listened to them in a fight.
 
 ## The choice of side
 

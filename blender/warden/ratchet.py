@@ -1,4 +1,4 @@
-"""Ratchet, the Wardens' first weapon: a folding greatsword with a motor in its hilt.
+"""Ratchet, the Wardens' first weapon: five blades on one spine, over an open saw wheel.
 
     python blender/warden/ratchet.py OUT_DIR FONT [--size 1024] [--preview] [--set=NAME]     (needs bpy, numpy, Pillow)
 
@@ -6,8 +6,9 @@ Writes ratchet.glb (one mesh for each moving part), parts.json and, for each set
 draws pictures. --set bakes one set, so that four processes can share the work. FONT: Shippori Mincho B1 (OFL).
 
 Weapon space, 1 unit = 1 stud: the grip is at the origin, +Z runs up the blade, +X is the cutting edge, Y is
-thickness. Moving parts: Drum and Tooth turn about Y at DRUM; BladeB folds about X at HINGE on to BladeA; Link is
-one link of the chain and runs up the fuller. Numbers here are repeated in CombatController.Ratchet.
+thickness. Nothing folds. Moving parts: Wheel and Tooth turn about Y at DRUM; Fang1 to Fang5 slide out along SLIDE, one
+for each tooth wound, and bare the light behind them; Link is one link of the chain inside the spine. Clasp is what it
+hangs from on the back. Numbers here are repeated in CombatController.Ratchet.
 """
 import json
 import math
@@ -25,11 +26,11 @@ SIZE = int(sys.argv[sys.argv.index("--size") + 1]) if "--size" in sys.argv else 
 ONLY = next((a[6:] for a in sys.argv if a.startswith("--set=")), None)
 os.makedirs(OUT, exist_ok=True)
 
-DRUM = V((0.0, 0, 1.24))
-HINGE = V((0, 0.34, 3.6))
-TIP = V((0.1, 0, 7.35))
-LINK_X, LINK_FROM, LINK_STEP, LINKS = 0.0, 1.72, 0.21, 17
-SETS = {"blade": ["BladeA"], "point": ["BladeB"], "hilt": ["Housing"], "gear": ["Grip", "Drum", "Tooth", "Link"]}
+DRUM = V((0.0, 0, 1.5))
+TIP = V((0.06, 0, 7.7))
+SLIDE = {1: (0.13, 0.05), 2: (0.13, 0.06), 3: (0.12, 0.07), 4: (0.11, 0.09), 5: (0.05, 0.16)}
+LINK_X, LINK_FROM, LINK_STEP, LINKS = -0.33, 2.62, 0.21, 14
+SETS = {"fangs": ["Fang1", "Fang2", "Fang3"], "point": ["Fang4", "Fang5"], "spine": ["Spine"], "hub": ["Hub", "Grip", "Clasp"], "gear": ["Wheel", "Tooth", "Link"]}
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
@@ -202,7 +203,7 @@ def material(name, base, rough, metal, wear, under=None, glow=0.0, dirt=0.5, ham
 material("Steel", (0.085, 0.095, 0.118), 0.36, 0.75, (0.55, 0.58, 0.64), hammer=0.02, grain=0.0012, pits=0.004, rust=0.1, dirt=0.6)
 material("Folded", (0.25, 0.27, 0.315), 0.27, 0.65, (0.66, 0.7, 0.76), folds=0.0013, grain=0.0005, pits=0.002, dirt=0.3)
 material("Edge", (0.8, 0.84, 0.9), 0.15, 0.55, (0.95, 0.97, 1.0), brush=0.0005, pits=0.0006, glow=0.06, dirt=0.08)
-material("Plate", (0.8, 0.79, 0.76), 0.3, 0.0, (0.36, 0.38, 0.42), under=(0.17, 0.045, 0.02), grain=0.0008, dirt=0.65, chip=0.97)
+material("Lacquer", (0.019, 0.042, 0.26), 0.2, 0.0, (0.82, 0.5, 0.15), under=(0.42, 0.2, 0.05), grain=0.0004, dirt=0.35, chip=0.9)
 material("Brass", (0.78, 0.44, 0.11), 0.26, 0.7, (1.0, 0.76, 0.36), brush=0.0006, pits=0.002, dirt=0.7)
 material("Dark", (0.026, 0.028, 0.033), 0.56, 0.7, (0.28, 0.3, 0.33), grain=0.0035, pits=0.004, rust=0.2)
 material("Leather", (0.062, 0.026, 0.014), 0.66, 0.0, (0.17, 0.085, 0.045), grain=0.006, pits=0.004, dirt=0.9, chip=0.97)
@@ -210,9 +211,13 @@ material("Glow", (0.5, 0.56, 0.62), 0.3, 0.0, (0.5, 0.56, 0.62), glow=1.0, dirt=
 
 
 # ---------------------------------------------------------------- shapes
-def obj(bm, mat, soft=0.0, seg=1):
+def obj(bm, mat, soft=0.0, seg=1, hidden=()):
     me = bpy.data.meshes.new("m")
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    if bm.calc_volume(signed=True) < 0:  # it guesses wrong on thin shapes that end in a point
+        bmesh.ops.reverse_faces(bm, faces=bm.faces)
+    for f in hidden:
+        bm.faces.remove(f)
     bm.to_mesh(me)
     bm.free()
     me.materials.append(MATS[mat]["m"])
@@ -456,8 +461,8 @@ def inset(points, d):
 
 
 def armour(points, s, y0, y1, trim=True, bolts=(), rim=0.055):
-    """A shell of white enamel on a brass bed that shows all round it, with a raised middle."""
-    got = [slab(points, *sorted((s * y0, s * y1)), "Plate", 0.02), slab(inset(points, rim), *sorted((s * (y1 - 0.01), s * (y1 + 0.022))), "Plate", 0.012)]
+    """A shell of blue lacquer on a brass bed that shows all round it, with a raised middle."""
+    got = [slab(points, *sorted((s * y0, s * y1)), "Lacquer", 0.02), slab(inset(points, rim), *sorted((s * (y1 - 0.01), s * (y1 + 0.022))), "Lacquer", 0.012)]
     if trim:
         got.append(slab(inset(points, -0.022), *sorted((s * (y0 - 0.02), s * (y0 + (y1 - y0) * 0.45))), "Brass", 0.008))
     for x, z in bolts:
@@ -467,13 +472,71 @@ def armour(points, s, y0, y1, trim=True, bolts=(), rim=0.055):
 
 SIDES = (1, -1)
 
-# ---------------------------------------------------------------- the grip: leather over steel, and a pommel to balance it
+def bez(points, n=22):
+    """A Bezier curve through its control points."""
+    def at(t):
+        q = [V(p) for p in points]
+        while len(q) > 1:
+            q = [u.lerp(v, t) for u, v in zip(q, q[1:])]
+        return tuple(q[0])
+    return [at(i / n) for i in range(n + 1)]
+
+
+def band(a, b, ya, yb, mat, lift=(0, 1), walls=()):
+    """As strip, but the half thickness is given row by row: a leaf thins toward its point. walls: the sides
+    (0 for `a`, 2 for `b`) that another band covers; they are left out."""
+    hidden = []
+    bm = bmesh.new()
+    e = bm.verts.layers.float.new("e")
+    rows = []
+    for (ax, az), (bx, bz), p, q in zip(a, b, ya, yb):
+        row = [bm.verts.new(c) for c in ((ax, -p, az), (ax, p, az), (bx, q, bz), (bx, -q, bz))]
+        for v, x in zip(row, (lift[0], lift[0], lift[1], lift[1])):
+            v[e] = x
+        rows.append(row)
+    for p, q in zip(rows, rows[1:]):
+        for i in range(4):
+            j = (i + 1) % 4
+            f = bm.faces.new((p[i], p[j], q[j], q[i]))
+            if i in walls:
+                hidden.append(f)
+    bm.faces.new(rows[0][::-1])
+    bm.faces.new(rows[-1])
+    return obj(bm, mat, hidden=hidden)
+
+
+def leaf(edge, ridge, back, half, seed, thread=True):
+    """One curved blade: a ridge, ground down to an edge on both sides, all three meeting in a point."""
+    rnd = random.Random(seed)
+    n = len(edge)
+    fat = [half * max(0.0, 1 - i / (n - 1)) ** 0.6 + 0.002 for i in range(n)]
+    nicked = []
+    for i, (p, r) in enumerate(zip(edge, ridge)):
+        cut = 0.012 * rnd.random() ** 4 if 2 < i < n - 3 else 0
+        nicked.append(tuple(V(p) + (V(r) - V(p)) * cut))
+    f, g = 0.56, 0.5
+    mid = [0.5 * y for y in fat]
+    got = [
+        band(ridge, between(ridge, edge, f), fat, mid, "Folded", (0, 0.92), (0, 2)),
+        band(between(ridge, edge, f), nicked, mid, [0.0025] * n, "Edge", walls=(0,)),
+        band(ridge, between(ridge, back, g), fat, mid, "Folded", (0, 0.92), (0, 2)),
+        band(between(ridge, back, g), back, mid, [0.0025] * n, "Edge", walls=(0,)),
+    ]
+    if thread:
+        at = lambda q: [y * (1 - 0.5 * q / f) + 0.006 for y in fat]
+        got.append(band(between(ridge, edge, f - 0.035), between(ridge, edge, f + 0.03), at(f - 0.035), at(f + 0.03), "Glow"))
+    return got
+
+
+SIDES = (1, -1)
+
+# ---------------------------------------------------------------- the grip: leather over steel, and a claw to balance it
 g = [lathe([(-1.02, 0.115), (0.46, 0.125)], "Dark", 12)]
 for i in range(13):
     z = -0.93 + i * 0.1
     r = 0.15 + 0.012 * math.sin(i / 12 * math.pi)
     g.append(lathe([(z, r - 0.02), (z + 0.018, r), (z + 0.075, r + 0.004), (z + 0.1, r - 0.022)], "Leather", 14, tilt=0.045))
-for z in (-1.1, 0.36):  # collars, milled round the rim
+for z in (-1.1, 0.34):  # collars, milled round the rim
     bm_pts = [(0.205 if k % 2 else 0.188) for k in range(28)]
     c = rod((0, 0, z), (0, 0, z + 0.1), 0.2, "Brass", 28, 0)
     for v in c.data.vertices:
@@ -481,182 +544,160 @@ for z in (-1.1, 0.36):  # collars, milled round the rim
         f = bm_pts[k] / 0.2
         v.co.x, v.co.y = v.co.x * f, v.co.y * f
     g += [c, lathe([(z - 0.03, 0.15), (z - 0.03, 0.18), (z + 0.13, 0.18), (z + 0.13, 0.15)], "Steel", 18)]
-# the pommel: eight faces, a band of light, a ring
 g += [
-    lathe([(-1.64, 0.13), (-1.58, 0.21), (-1.4, 0.275), (-1.36, 0.275)], "Steel", 8, math.pi / 8),
-    lathe([(-1.36, 0.235), (-1.31, 0.235)], "Glow", 16),
-    lathe([(-1.31, 0.275), (-1.25, 0.275), (-1.13, 0.2)], "Steel", 8, math.pi / 8),
-    lathe([(-1.72, 0.07), (-1.7, 0.1), (-1.63, 0.15), (-1.6, 0.15)], "Brass", 8, math.pi / 8),
+    lathe([(-1.56, 0.12), (-1.5, 0.2), (-1.38, 0.25), (-1.34, 0.25)], "Lacquer", 8, math.pi / 8),
+    lathe([(-1.34, 0.215), (-1.29, 0.215)], "Glow", 16),
+    lathe([(-1.29, 0.25), (-1.24, 0.25), (-1.13, 0.19)], "Lacquer", 8, math.pi / 8),
+    lathe([(-1.6, 0.14), (-1.58, 0.17), (-1.53, 0.17), (-1.51, 0.14)], "Brass", 8, math.pi / 8),
+    *leaf(bez([(0.17, -1.5), (0.3, -1.8), (0.1, -2.1), (-0.28, -2.28)], 12), bez([(0.0, -1.5), (0.1, -1.8), (-0.02, -2.05), (-0.28, -2.28)], 12), bez([(-0.15, -1.5), (-0.06, -1.75), (-0.1, -2.0), (-0.28, -2.28)], 12), 0.1, 9, False),
 ]
-for k in range(4):
-    a = k * math.pi / 2 + math.pi / 4
-    g.append(rod((0.25 * math.cos(a) * 1.1, 0.24 * math.sin(a), -1.49), (0.3 * math.cos(a) * 1.1, 0.29 * math.sin(a), -1.47), 0.04, "Brass", 6, 0.006))
-bm = bmesh.new()
-rows = []
-for i in range(20):
-    a = math.tau * i / 20
-    c, d = V((math.cos(a) * 0.12, 0, math.sin(a) * 0.12 - 1.82)), V((math.cos(a), 0, math.sin(a)))
-    rows.append([bm.verts.new(c + d * 0.032 * math.cos(b) + V((0, 1, 0)) * 0.032 * math.sin(b)) for b in (math.tau * k / 8 for k in range(8))])
-for i in range(20):
-    for k in range(8):
-        p, q, j = rows[i], rows[(i + 1) % 20], (k + 1) % 8
-        bm.faces.new((p[k], p[j], q[j], q[k]))
-g.append(obj(bm, "Edge"))
 part("Grip", g)
 
-# ---------------------------------------------------------------- the hilt: a guard like an anvil, and the motor over it
-h = []
-core = [(-0.62, 0.62), (0.62, 0.62), (0.74, 1.0), (0.72, 1.5), (0.56, 1.84), (-0.62, 1.84), (-0.76, 1.5), (-0.76, 1.0)]
-for s in SIDES:
-    h.append(slab(core, *sorted((s * 0.2, s * 0.275)), "Steel", 0.02, [ngon(DRUM.x, DRUM.z, 0.5, 32)]))
-    h.append(ring(DRUM.x, DRUM.z, 0.47, 0.585, *sorted((s * 0.25, s * 0.325)), "Brass", 64, 0.008, teeth=1))
-    h.append(ring(DRUM.x, DRUM.z, 0.455, 0.5, *sorted((s * 0.2, s * 0.34)), "Dark", 32, 0.006))
-    # four shells round the opening
-    h += armour([(0.4, 0.74), (0.66, 0.86), (0.76, 1.04), (0.76, 1.24), (0.655, 1.24), (0.58, 0.96)], s, 0.26, 0.315, rim=0.03)
-    h += armour([(0.655, 1.3), (0.74, 1.3), (0.72, 1.52), (0.57, 1.86), (0.3, 1.86), (0.3, 1.76), (0.5, 1.6)], s, 0.26, 0.315, bolts=[(0.5, 1.765)], rim=0.03)
-    h += armour([(-0.655, 1.3), (-0.79, 1.3), (-0.78, 1.54), (-0.66, 1.86), (-0.3, 1.86), (-0.3, 1.76), (-0.5, 1.6)], s, 0.26, 0.315, bolts=[(-0.56, 1.765)], rim=0.03)
-    h += armour([(-0.4, 0.74), (-0.68, 0.86), (-0.79, 1.04), (-0.79, 1.24), (-0.655, 1.24), (-0.58, 0.96)], s, 0.26, 0.315, rim=0.03)
-    # the bridge that carries the axle
-    h.append(slab([(-0.6, 1.3), (-0.6, 1.18), (-0.14, 1.12), (0.0, 1.08), (0.12, 1.14), (0.16, 1.24), (0.12, 1.34), (0.0, 1.4), (-0.14, 1.36)], *sorted((s * 0.3, s * 0.365)), "Steel", 0.016))
-    h.append(rod((DRUM.x, s * 0.2, DRUM.z), (DRUM.x, s * 0.4, DRUM.z), 0.105, "Brass", 6, 0.014))
-    h.append(rod((DRUM.x, s * 0.38, DRUM.z), (DRUM.x, s * 0.42, DRUM.z), 0.05, "Edge", 12, 0.01))
-    h += nut(-0.5, 1.24, s * 0.365, 0.04)
-    # the guard
-    guard = [(-1.08, 0.6), (-0.98, 0.46), (-0.3, 0.38), (0.3, 0.38), (1.0, 0.5), (1.3, 0.78), (1.22, 0.86), (0.96, 0.78), (0.62, 0.8), (-0.62, 0.8), (-1.0, 0.76)]
-    h += armour([(-0.94, 0.62), (-0.9, 0.53), (-0.34, 0.46), (-0.28, 0.55), (-0.3, 0.72), (-0.86, 0.7)], s, 0.3, 0.36, bolts=[(-0.8, 0.62)])
-    h += armour([(0.94, 0.56), (1.1, 0.68), (1.0, 0.71), (0.62, 0.73), (0.3, 0.72), (0.28, 0.55), (0.34, 0.46)], s, 0.3, 0.36, bolts=[(0.84, 0.64)])
-    h.append(slab([(-0.24, 0.42), (0.24, 0.42), (0.28, 0.6), (0.2, 0.78), (-0.2, 0.78), (-0.28, 0.6)], *sorted((s * 0.3, s * 0.37)), "Dark", 0.016))
-    h.append(glyph("\u5b88", 0, 0.6, 0.27, s * 0.375, fine=3))
-h += [
-    slab(guard, -0.31, 0.31, "Steel", 0.03),
-    slab([(1.06, 0.58), (1.2, 0.6), (1.5, 1.02), (1.28, 0.9), (1.02, 0.76)], -0.17, 0.17, "Edge", 0.02),
-    slab([(-1.02, 0.5), (-1.16, 0.54), (-1.2, 0.68), (-1.12, 0.8), (-0.98, 0.76)], -0.25, 0.25, "Brass", 0.024),
-    slab([(-0.3, 0.3), (0.3, 0.3), (0.4, 0.42), (-0.4, 0.42)], -0.25, 0.25, "Brass", 0.02),
-    # between the cheeks, in the dark behind the drum
-    slab([(-0.7, 0.7), (-0.54, 0.7), (-0.56, 1.8), (-0.7, 1.8)], -0.22, 0.22, "Dark", 0.01),
-    slab([(0.56, 0.74), (0.68, 0.84), (0.68, 1.5), (0.56, 1.6)], -0.22, 0.22, "Dark", 0.01),
-    slab([(-0.6, 1.76), (0.56, 1.76), (0.5, 1.95), (-0.56, 1.95)], -0.235, 0.235, "Steel", 0.02, [[(-0.15, 1.6), (0.15, 1.6), (0.15, 2.1), (-0.15, 2.1)]]),
-    # the pawl
-    slab([(0.66, 1.42), (0.96, 1.66), (0.94, 1.86), (0.84, 1.88), (0.8, 1.72), (0.58, 1.56)], -0.09, 0.09, "Brass", 0.016),
-]
-# fins that cool the motor, and its two pipes
-for i in range(7):
-    z = 0.92 + i * 0.085
-    h.append(slab([(-0.74, z), (-0.92 + 0.012 * abs(i - 3), z + 0.02), (-0.92 + 0.012 * abs(i - 3), z + 0.058), (-0.74, z + 0.045)], -0.19, 0.19, "Dark", 0.006))
-for s in SIDES:
-    h.append(tube([(-0.72, s * 0.1, 1.62), (-0.9, s * 0.12, 1.66), (-0.98, s * 0.12, 1.86), (-0.96, s * 0.11, 2.12)], 0.062, "Brass", 10))
-    h.append(rod((-0.962, s * 0.11, 2.1), (-0.95, s * 0.11, 2.26), 0.062, "Dark", 12, 0.01, 0.088))
-part("Housing", h)
-
-# ---------------------------------------------------------------- the drum: a ratchet wheel with five seats
+# ---------------------------------------------------------------- the wheel: saw teeth, a brass rim, five bent spokes, and light between them
+CX, CZ = DRUM.x, DRUM.z
+polar = lambda r, a: (CX + r * math.cos(a), CZ + r * math.sin(a))
 w = []
-k = 20
-pts = []
-for i in range(k):
-    a = math.tau * i / k
-    pts += [(DRUM.x + 0.455 * math.cos(a), DRUM.z + 0.455 * math.sin(a)), (DRUM.x + 0.395 * math.cos(a + 0.04), DRUM.z + 0.395 * math.sin(a + 0.04)), (DRUM.x + 0.415 * math.cos(a + math.tau / k * 0.5), DRUM.z + 0.415 * math.sin(a + math.tau / k * 0.5))]
-seat = lambda i: (DRUM.x + 0.275 * math.cos(math.tau * i / 5 + math.pi / 2), DRUM.z + 0.275 * math.sin(math.tau * i / 5 + math.pi / 2))
-w.append(slab(pts, -0.16, 0.16, "Steel", 0.01, [ngon(*seat(i), 0.096, 14) for i in range(5)]))
+k = 15
+for y0, y1, lo, hi, mat in ((-0.055, 0.055, 0.8, 1.02, "Edge"), (-0.085, 0.085, 0.78, 0.9, "Steel")):
+    pts = []
+    for i in range(k):
+        a = math.tau * i / k
+        pts += [polar(hi, a), polar(hi - 0.1, a + 0.022), polar(lo, a + 0.07), polar(lo + 0.03, a + 0.2), polar(lo + (hi - lo) * 0.55, a + 0.31)]
+    w.append(slab(pts, y0, y1, mat, 0.01, [ngon(CX, CZ, 0.72, 40)]))
 for s in SIDES:
-    for i in range(5):
-        w.append(ring(*seat(i), 0.092, 0.122, *sorted((s * 0.14, s * 0.19)), "Brass", 20, 0.006))
-        a = math.tau * (i + 0.5) / 5 + math.pi / 2
-        w.append(rod((DRUM.x + 0.3 * math.cos(a), s * 0.15, DRUM.z + 0.3 * math.sin(a)), (DRUM.x + 0.3 * math.cos(a), s * 0.18, DRUM.z + 0.3 * math.sin(a)), 0.038, "Dark", 6, 0.006))
-    w.append(ring(DRUM.x, DRUM.z, 0.1, 0.165, *sorted((s * 0.14, s * 0.205)), "Edge", 24, 0.01))
-w.append(rod((DRUM.x, -0.17, DRUM.z), (DRUM.x, 0.17, DRUM.z), 0.13, "Dark", 16))
-part("Drum", w)
+    w.append(ring(CX, CZ, 0.66, 0.79, *sorted((s * 0.02, s * 0.115)), "Brass", 60, 0.012, teeth=1))
+    w += [o for i in range(k) for o in [rod((*polar(0.725, math.tau * (i + 0.3) / k)[:1], s * 0.1, polar(0.725, math.tau * (i + 0.3) / k)[1]), (polar(0.725, math.tau * (i + 0.3) / k)[0], s * 0.128, polar(0.725, math.tau * (i + 0.3) / k)[1]), 0.022, "Dark", 6)]]
+    w.append(ring(CX, CZ, 0.13, 0.24, *sorted((s * 0.02, s * 0.13)), "Brass", 30, 0.012))
+for i in range(5):  # spokes
+    a = math.tau * i / 5
+    out_, in_ = [polar(r, a + 0.55 * (r - 0.2) ** 1.0 + 0.13 / (1 + 2 * r)) for r in (0.2, 0.34, 0.5, 0.7)], [polar(r, a + 0.55 * (r - 0.2) - 0.13 / (1 + 2 * r) - 0.06 * (r < 0.3)) for r in (0.7, 0.5, 0.34, 0.2)]
+    w.append(slab(out_ + in_, -0.08, 0.08, "Steel", 0.014))
+seat = lambda i: polar(0.47, math.tau * (i + 0.5) / 5 + 0.15)
+for i in range(5):
+    w.append(ring(*seat(i), 0.105, 0.15, -0.1, 0.1, "Brass", 20, 0.01))
+    for r in (0.3, 0.64):  # what holds the seat between hub and rim
+        q = math.tau * (i + 0.5) / 5 + 0.15
+        a0, a1 = polar(r - 0.1, q), polar(r + 0.06, q)
+        w.append(rod((a0[0], 0, a0[1]), (a1[0], 0, a1[1]), 0.045, "Dark", 8))
+part("Wheel", w)
 
-# one of the five teeth: a cell of light in a steel cage
 c = seat(0)
-t = [rod((c[0], -0.185, c[1]), (c[0], 0.185, c[1]), 0.068, "Glow", 16, 0.014)]
+t = [rod((c[0], -0.085, c[1]), (c[0], 0.085, c[1]), 0.108, "Glow", 18, 0.02)]
 for s in SIDES:
-    t.append(ring(*c, 0.058, 0.086, *sorted((s * 0.12, s * 0.2)), "Steel", 16, 0.006))
-    t.append(slab([(c[0] - 0.07, c[1] - 0.011), (c[0] + 0.07, c[1] - 0.011), (c[0] + 0.07, c[1] + 0.011), (c[0] - 0.07, c[1] + 0.011)], *sorted((s * 0.17, s * 0.205)), "Steel", 0.004))
+    for d in (-1, 1):
+        q = math.radians(45)
+        ux, uz = math.cos(q) * 0.108, math.sin(q) * 0.108 * d
+        nx, nz = -uz * 0.13, ux * 0.13
+        t.append(slab([(c[0] - ux - nx, c[1] - uz - nz), (c[0] + ux - nx, c[1] + uz - nz), (c[0] + ux + nx, c[1] + uz + nz), (c[0] - ux + nx, c[1] - uz + nz)], *sorted((s * 0.07, s * 0.1)), "Steel", 0.003))
 part("Tooth", t)
 
-# ---------------------------------------------------------------- the blade. A thick back, a fuller the chain runs in, and one long edge
-HALF, MID, SLOT, GAP = 0.2, 0.1, 0.145, 0.008
-hz = HINGE.z
+# ---------------------------------------------------------------- the frame: a crescent that carries the wheel, and a spine open like a bridge
+h, hub = [], []
 
 
-def blade(shoulder, edge, seed):
-    """From the flat to the edge: folded steel, a thread of light, then a ground edge with the nicks of use."""
-    a, b = [shoulder[0]], [edge[0]]
-    for p, q, u, w in zip(shoulder, shoulder[1:], edge, edge[1:]):
-        k = max(1, round(max(math.dist(p, q), math.dist(u, w)) / 0.12))
-        a += [tuple(x + (y - x) * i / k for x, y in zip(p, q)) for i in range(1, k + 1)]
-        b += [tuple(x + (y - x) * i / k for x, y in zip(u, w)) for i in range(1, k + 1)]
-    for _ in range(12):  # one sweep, no corners
-        b = [b[0]] + [tuple((x + 2 * y + z) / 4 for x, y, z in zip(*b[i - 1:i + 2])) for i in range(1, len(b) - 1)] + [b[-1]]
-    at = lambda f: HALF + (MID - HALF) * f / 0.6
-    return [
-        strip(a, between(a, b, 0.6), HALF, MID, "Folded", (0, 0.92)),
-        strip(between(a, b, 0.575), between(a, b, 0.625), at(0.575) + 0.007, at(0.625) + 0.007, "Glow"),
-        strip(between(a, b, 0.6), b, MID, 0.003, "Edge", nick=0.006, seed=seed),
+def arc(r, a0, a1, n):
+    return [polar(r, math.radians(a0 + (a1 - a0) * i / n)) for i in range(n + 1)]
+
+
+BACK = [(-0.94, 2.5), (-0.8, 3.2), (-0.7, 3.9), (-0.64, 4.6), (-0.6, 5.2), (-0.52, 5.62)]  # the line of its back
+back_at = lambda z: next(a[0] + (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1]) for a, b in zip(BACK, BACK[1:]) if z <= b[1])
+plate = [(-0.02, 2.5), *[(-0.02, z) for z in (5.3,)], (-0.12, 5.62), (-0.34, 5.86), *BACK[::-1]]
+# windows: a truss, so that the chain shows and the street shows past it
+win = []
+zs = [3.72, 4.06, 4.4, 4.74, 5.08, 5.42]
+for i, (z0, z1) in enumerate(zip(zs, zs[1:])):
+    l0, l1, r = back_at(z0) + 0.1, back_at(z1) + 0.1, -0.13
+    win.append([(l0, z0 + 0.045), (r, z0 + 0.045), (l1, z1 - 0.0)] if i % 2 == 0 else [(l0 + 0.0, z0 + 0.0), (r, z1 - 0.045), (l1, z1 - 0.045)])
+for s in SIDES:
+    # the crescent
+    hub.append(slab(arc(1.2, 74, 262, 30) + arc(0.6, 262, 74, 24), *sorted((s * 0.145, s * 0.235)), "Steel", 0.02))
+    for a0, a1 in ((80, 124), (129, 174), (186, 218), (223, 256)):
+        hub += armour(arc(1.15, a0, a1, 8) + arc(0.7, a1, a0, 7), s, 0.2, 0.275, bolts=[polar(1.05, math.radians(a0 + 6)), polar(1.05, math.radians(a1 - 6))], rim=0.045)
+    hub.append(slab(arc(0.64, 76, 260, 26) + arc(0.58, 260, 76, 26), *sorted((s * 0.15, s * 0.29)), "Brass", 0.008))
+    # the arm to the axle, and the axle
+    hub.append(slab([(-1.24, 1.62), (-1.24, 1.38), (-0.6, 1.4), (-0.1, 1.34), (0.12, 1.42), (0.15, 1.5), (0.12, 1.58), (-0.1, 1.66), (-0.6, 1.6)], *sorted((s * 0.15, s * 0.3)), "Steel", 0.02))
+    hub.append(ring(CX, CZ, 0.1, 0.19, *sorted((s * 0.28, s * 0.34)), "Brass", 30, 0.01))
+    hub.append(rod((CX, s * 0.28, CZ), (CX, s * 0.37, CZ), 0.095, "Edge", 6, 0.014))
+    hub += nut(-1.08, 1.5, s * 0.3, 0.045)
+    hub += nut(-0.48, 1.5, s * 0.3, 0.032)
+    # the spine's two sides
+    h.append(slab(plate, *sorted((s * 0.17, s * 0.25)), "Steel", 0.016, win))
+    h += armour([(-0.1, 2.72), (-0.1, 3.5), (-0.22, 3.62), (-0.68, 3.62), (-0.79, 3.0), (-0.82, 2.72)], s, 0.23, 0.285, bolts=[(-0.17, 2.8), (-0.18, 3.48), (-0.66, 3.52)])
+    h += [glyph(ch, -0.44, 2.98 + 0.33 * i, 0.3, s * 0.31, fine=2) for i, ch in enumerate("\u4eba\u5b88")]
+    h += armour([(-0.16, 5.5), (-0.34, 5.76), (-0.48, 5.6), (-0.52, 5.48)], s, 0.23, 0.275, rim=0.035)
+    for i, z in enumerate(zs):  # a bolt at each joint of the truss
+        h += nut(-0.075 if i % 2 else back_at(z) + 0.06, z, s * 0.25, 0.03)
+        h += nut(back_at(z) + 0.06 if i % 2 else -0.075, z, s * 0.25, 0.022, "Edge")
+# between the two sides: walls, and the light the fangs cover
+h += [
+    slab([(-0.1, 2.5), (-0.03, 2.5), (-0.03, 5.34), (-0.1, 5.4)], -0.2, 0.2, "Dark", 0.008),
+    slab([(-0.04, 2.56), (0.03, 2.56), (0.03, 5.24), (-0.04, 5.24)], -0.12, 0.12, "Glow", 0),
+    slab([(-0.12, 5.3), (0.0, 5.3), (-0.1, 5.6), (-0.33, 5.82), (-0.5, 5.6), (-0.5, 5.5), (-0.32, 5.66), (-0.16, 5.5)], -0.13, 0.13, "Glow", 0),
+    slab([*BACK, *[(x + 0.09, z) for x, z in BACK[::-1]]], -0.2, 0.2, "Dark", 0.01),
+    slab([*[(x + 0.085, z) for x, z in BACK[1:5]], *[(x + 0.115, z) for x, z in BACK[4:0:-1]]], -0.1, 0.1, "Glow", 0),
+    slab([(-0.94, 2.36), (-0.02, 2.5), (-0.02, 2.66), (-0.9, 2.66)], -0.2, 0.2, "Dark", 0.01),
+]
+hub += [
+    # the crescent's back, and where the grip goes in
+    slab(arc(1.19, 96, 250, 24) + arc(1.08, 250, 96, 24), -0.18, 0.18, "Dark", 0.01),
+    slab([(-0.28, 0.3), (0.2, 0.3), (0.24, 0.42), (0.1, 0.5), (-0.3, 0.46)], -0.24, 0.24, "Brass", 0.024),
+    # a horn over the fingers
+    slab(bez([(0.14, 0.31), (0.6, 0.26), (1.05, 0.38), (1.36, 0.86)], 10) + bez([(1.36, 0.86), (1.0, 0.6), (0.62, 0.46), (0.14, 0.47)], 10), -0.14, 0.14, "Steel", 0.03),
+    slab(bez([(0.9, 0.38), (1.12, 0.46), (1.28, 0.62), (1.42, 1.0)], 6) + bez([(1.42, 1.0), (1.2, 0.76), (1.06, 0.64), (0.9, 0.54)], 6), -0.1, 0.1, "Edge", 0.02),
+]
+# four short pipes down the back: what drives the swing
+for z, r in ((2.98, 0.125), (3.66, 0.115), (4.34, 0.105), (5.02, 0.095)):
+    x = back_at(z)
+    d = V((-0.94, 0, -0.34)).normalized()
+    p = V((x + 0.04, 0, z))
+    h += [
+        rod(p, p + d * 0.2, r * 1.15, "Steel", 12, 0.012),
+        rod(p + d * 0.16, p + d * 0.42, r * 0.86, "Dark", 14, 0.008, r * 1.1),
+        rod(p + d * 0.38, p + d * 0.46, r * 1.22, "Brass", 16, 0.014),
+        rod(p + d * 0.44, p + d * 0.468, r * 0.82, "Glow", 14),
     ]
+    h.append(slab([(x + 0.06, z + 0.16), (back_at(min(z + 0.5, 5.6)) + 0.06, z + 0.5), (x - 0.03, z + 0.4), (x - 0.08, z + 0.2)], -0.13, 0.13, "Brass", 0.016))
+part("Spine", h)
+part("Hub", hub)
+
+# ---------------------------------------------------------------- the five fangs
+def side_fang(zc, reach, up, half, seed, base=0.44):
+    tip = (reach, zc + up)
+    n = 20
+    o = leaf(
+        bez([(-0.02, zc - base * 0.84), (reach * 0.62, zc - base * 0.8), (reach, zc + up * 0.12), tip], n),
+        bez([(-0.02, zc - base * 0.1), (reach * 0.45, zc - 0.04), (reach * 0.8, zc + up * 0.3), tip], n),
+        bez([(-0.02, zc + base * 0.78), (reach * 0.35, zc + base * 0.72), (reach * 0.72, zc + up * 0.55), tip], n), half, seed)
+    # the shoe it slides on
+    o.append(slab([(-0.06, zc - 0.33), (0.1, zc - 0.33), (0.17, zc - 0.24), (0.17, zc + 0.22), (0.1, zc + 0.31), (-0.06, zc + 0.31)], -0.215, 0.215, "Steel", 0.02))
+    for z in (zc - 0.17, zc + 0.15):  # the pins it slides on
+        o.append(rod((-0.24, 0, z), (0.0, 0, z), 0.055, "Brass", 12))
+    for s in SIDES:
+        o.append(slab([(0.0, zc - 0.25), (0.09, zc - 0.25), (0.13, zc - 0.2), (0.13, zc + 0.18), (0.09, zc + 0.23), (0.0, zc + 0.23)], *sorted((s * 0.2, s * 0.24)), "Brass", 0.01))
+        o += nut(0.065, zc - 0.13, s * 0.24, 0.03, "Edge") + nut(0.065, zc + 0.11, s * 0.24, 0.03, "Edge")
+    return o
 
 
-def spine(points, seed):
-    """The thick back: stepped, darker, with a proud rib."""
-    return [slab(points, -0.225, 0.225, "Steel", 0.03)]
-
-
-a = [
-    slab([(-0.7, 1.7), (0.44, 1.7), (0.46, hz - GAP), (-0.7, hz - GAP)], -HALF, HALF, "Steel", 0.012, [[(-SLOT, 1.5), (SLOT, 1.5), (SLOT, hz + 0.2), (-SLOT, hz + 0.2)]]),
-    *blade([(0.42, 1.9), (0.42, 2.3), (0.45, hz - GAP)], [(0.84, 1.96), (1.1, 2.26), (1.14, hz - GAP)], 3),
-    *spine([(-0.84, 1.96), (-0.5, 1.9), (-0.5, hz - GAP), (-0.8, hz - GAP), (-0.86, 3.3), (-0.8, 2.7), (-0.88, 2.5)], 1),
-    # the bare root of the edge: a hook that catches another blade
-    slab([(0.3, 1.78), (0.84, 1.84), (1.1, 2.04), (1.02, 2.12), (0.8, 2.02), (0.3, 2.06)], -0.13, 0.13, "Brass", 0.016),
-]
+for i, (zc, reach, up, half) in enumerate(((2.9, 1.5, 0.98, 0.17), (3.6, 1.44, 1.04, 0.168), (4.28, 1.34, 1.08, 0.165), (4.94, 1.2, 1.12, 0.16)), 1):
+    part(f"Fang{i}", side_fang(zc, reach, up, half, i))
+TX, TZ = TIP.x, TIP.z
+o = leaf(
+    bez([(-0.04, 5.24), (1.0, 5.2), (0.92, 6.3), (TX, TZ)], 30),
+    bez([(-0.14, 5.48), (0.1, 5.7), (0.36, 6.3), (TX, TZ)], 30),
+    bez([(-0.5, 5.64), (-0.64, 5.95), (-0.3, 6.5), (TX, TZ)], 30), 0.18, 7)
+o += [rod((-0.22 + d, 0, 5.3 + d), (-0.12 + d, 0, 5.75 + d), 0.06, "Brass", 12) for d in (0.0,)]
+o.append(slab([(-0.06, 5.28), (0.06, 5.26), (0.14, 5.4), (-0.02, 5.74), (-0.3, 6.02), (-0.54, 5.78), (-0.5, 5.64), (-0.34, 5.86), (-0.12, 5.64)], -0.22, 0.22, "Steel", 0.02))
 for s in SIDES:
-    # rails of the fuller, lit from inside
-    for x in (-SLOT, SLOT):
-        o = 1 if x > 0 else -1
-        a.append(slab([(x + o * 0.005, 1.8), (x + o * 0.05, 1.8), (x + o * 0.05, hz - 0.3), (x + o * 0.005, hz - 0.3)], *sorted((s * 0.15, s * 0.218)), "Brass", 0.01))
-        a.append(slab([(x - o * 0.034, 1.9), (x + o * 0.02, 1.9), (x + o * 0.02, hz - 0.32), (x - o * 0.034, hz - 0.32)], *sorted((s * 0.03, s * 0.12)), "Glow", 0))
-    a += armour([(-0.9, 2.02), (-0.56, 1.98), (-0.44, 2.1), (-0.44, 2.44), (-0.56, 2.56), (-0.92, 2.5)], s, 0.2, 0.262, bolts=[(-0.67, 2.13), (-0.67, 2.42)])
-    a += armour([(-0.82, 2.58), (-0.56, 2.64), (-0.44, 2.54), (-0.44, 2.96), (-0.56, 3.1), (-0.84, 3.06)], s, 0.2, 0.25, bolts=[(-0.66, 2.94)])
-    # bolts through the flat, between fuller and bevel
-    a += [o for z in (2.2, 2.75, 3.16) for o in nut(0.31, z, s * HALF, 0.026, "Edge")]
-    a += [glyph(ch, -0.32, 2.2 + 0.24 * i, 0.19, s * 0.19) for i, ch in enumerate("\u4eba\u5b88\u53f0\u9727\u591c")]
-# the hinge: two knuckles of three, and a clamp behind
-for x0, x1 in ((-0.78, -0.42), (0.2, 0.44)):
-    a.append(rod((x0, HINGE.y, hz), (x1, HINGE.y, hz), 0.1, "Steel", 14, 0.014))
-    a.append(slab([(x0, hz - 0.42), (x1, hz - 0.42), (x1, hz - 0.01), (x0, hz - 0.01)], 0.16, 0.33, "Steel", 0.03))
-    a += nut((x0 + x1) / 2, hz - 0.27, 0.33, 0.045)
-    a.append(slab([(x0, hz - 0.4), (x1, hz - 0.4), (x1, hz - 0.01), (x0, hz - 0.01)], -0.3, -0.16, "Steel", 0.03))
-    a += nut((x0 + x1) / 2, hz - 0.2, -0.3, 0.05)
-a.append(rod((-0.82, HINGE.y, hz), (-0.77, HINGE.y, hz), 0.075, "Brass", 6, 0.01))
-a.append(rod((0.43, HINGE.y, hz), (0.48, HINGE.y, hz), 0.075, "Brass", 6, 0.01))
-# hoses that feed the far half
-for s in SIDES:
-    a.append(tube([(-0.9, s * 0.08, 1.9), (-0.97, s * 0.1, 2.4), (-0.95, s * 0.08, 2.9), (-0.9, s * 0.07, 3.3), (-0.8, s * 0.06, 3.5)], 0.038, "Dark", 8))
-part("BladeA", a)
+    o += nut(-0.03, 5.56, s * 0.22, 0.035) + nut(-0.34, 5.92, s * 0.22, 0.035)
+part("Fang5", o)
 
-b = [
-    slab([(-0.7, hz + GAP), (0.46, hz + GAP), (0.43, 4.7), (0.38, 5.1), (0.28, 5.45), (0.14, 5.8), (0.0, 6.1), (-0.2, 5.85), (-0.5, 5.4), (-0.7, 5.3)], -HALF, HALF, "Steel", 0.012, [[(-SLOT, hz - 0.3), (SLOT, hz - 0.3), (SLOT, 5.12), (-SLOT, 5.12)]]),
-    *blade([(0.45, hz + GAP), (0.43, 4.7), (0.38, 5.1), (0.28, 5.45), (0.14, 5.8), (0.0, 6.1)], [(1.14, hz + GAP), (1.14, 4.7), (1.09, 5.25), (0.93, 5.85), (0.63, 6.5), (TIP.x, TIP.z)], 8),
-    # the clipped back, ground to a second edge
-    *blade([(0.0, 6.1), (-0.2, 5.85), (-0.5, 5.4)], [(TIP.x, TIP.z), (-0.34, 6.38), (-0.76, 5.48)], 5),
-    *spine([(-0.8, hz + GAP), (-0.5, hz + GAP), (-0.5, 5.3), (-0.72, 5.46), (-0.86, 5.3), (-0.78, 4.7), (-0.86, 4.5)], 2),
-    rod((-0.4, HINGE.y, hz), (0.18, HINGE.y, hz), 0.098, "Brass", 14, 0.014),
-    slab([(-0.38, hz + 0.01), (0.16, hz + 0.01), (0.16, hz + 0.34), (-0.38, hz + 0.34)], 0.16, 0.33, "Steel", 0.03),
-    slab([(-0.38, hz + 0.01), (0.16, hz + 0.01), (0.16, hz + 0.34), (-0.38, hz + 0.34)], -0.3, -0.16, "Steel", 0.03),
-    *nut(-0.11, hz + 0.19, 0.33, 0.06), *nut(-0.11, hz + 0.18, -0.3, 0.06),
-]
-for s in SIDES:
-    for x in (-SLOT, SLOT):
-        o = 1 if x > 0 else -1
-        b.append(slab([(x + o * 0.005, hz + 0.3), (x + o * 0.05, hz + 0.3), (x + o * 0.05, 5.02), (x + o * 0.005, 5.02)], *sorted((s * 0.15, s * 0.218)), "Brass", 0.01))
-        b.append(slab([(x - o * 0.034, hz + 0.34), (x + o * 0.02, hz + 0.34), (x + o * 0.02, 5.0), (x - o * 0.034, 5.0)], *sorted((s * 0.03, s * 0.12)), "Glow", 0))
-    # the wheel the chain turns at
-    b.append(slab([(-0.24, 4.98), (-0.1, 4.9), (0.1, 4.9), (0.24, 4.98), (0.24, 5.2), (0.1, 5.34), (-0.1, 5.34), (-0.24, 5.2)], *sorted((s * 0.14, s * 0.26)), "Steel", 0.022))
-    b.append(ring(0, 5.12, 0.07, 0.15, *sorted((s * 0.24, s * 0.285)), "Brass", 24, 0.008))
-    b.append(rod((0, s * 0.22, 5.12), (0, s * 0.29, 5.12), 0.05, "Edge", 6, 0.008))
-    b += armour([(-0.84, 3.98), (-0.56, 3.92), (-0.44, 4.04), (-0.44, 4.36), (-0.56, 4.48), (-0.9, 4.5)], s, 0.2, 0.262, bolts=[(-0.66, 4.06), (-0.66, 4.36)])
-    b += armour([(-0.82, 4.58), (-0.56, 4.56), (-0.44, 4.46), (-0.44, 5.0), (-0.56, 5.24), (-0.74, 5.38), (-0.88, 5.26), (-0.8, 4.9)], s, 0.2, 0.25, bolts=[(-0.64, 5.1)])
-    b += [o for z in (4.05, 4.55, 4.9) for o in nut(0.31, z, s * HALF, 0.026, "Edge")]
-part("BladeB", b)
+# ---------------------------------------------------------------- what it hangs from: a plate on the back and two claws
+q = [slab([(-0.78, 2.66), (0.02, 2.66), (0.1, 2.8), (0.1, 3.42), (0.02, 3.56), (-0.66, 3.56), (-0.78, 3.4)], -0.46, -0.33, "Dark", 0.03)]
+q.append(slab([(-0.66, 2.78), (-0.06, 2.78), (-0.02, 2.86), (-0.02, 3.36), (-0.06, 3.44), (-0.58, 3.44), (-0.66, 3.34)], -0.5, -0.44, "Brass", 0.02))
+for z in (2.72, 3.42):
+    q.append(slab([(-1.0, z), (-0.7, z), (-0.7, z + 0.12), (-1.0, z + 0.12)], -0.46, -0.35, "Brass", 0.016))
+    q.append(slab([(-1.02, z), (-0.9, z), (-0.9, z + 0.12), (-1.02, z + 0.12)], -0.46, 0.1, "Brass", 0.016))
+part("Clasp", q)
 
 # one link of the chain: two plates, two pins, a cutter between
 def eight(r, waist):
@@ -736,16 +777,19 @@ if "--preview" in sys.argv:
         o = bpy.data.objects.new("k", PARTS["Link"].data)
         o.location = (LINK_X, 0, LINK_FROM + i * LINK_STEP)
         scene.collection.objects.link(o)
-    PARTS["Link"].hide_render = True
-    shots = {"side": ((0.05, -12, 2.72), (0.05, 0, 2.72), 480, 1500, 9.5), "hilt": ((1.6, -4.2, 2.3), (0.0, 0, 1.15), 1000, 900, None), "point": ((1.9, -4.6, 4.6), (0.1, 0, 5.6), 800, 900, None), "back": ((-2.6, 4.2, 2.6), (0, 0, 2.3), 800, 1000, None)}
+    PARTS["Link"].hide_render = PARTS["Clasp"].hide_render = True
+    if "--open" in sys.argv:
+        for i, (x, z) in SLIDE.items():
+            PARTS[f"Fang{i}"].location = (x, 0, z)
+    shots = {"side": ((0.1, -12, 2.72), (0.1, 0, 2.72), 500, 1200, 10.2), "hilt": ((1.8, -4.4, 2.5), (0.0, 0, 1.75), 1000, 900, None), "point": ((2.2, -5.2, 4.6), (0.3, 0, 5.3), 800, 900, None), "back": ((-3.2, -4.6, 3.4), (-0.2, 0, 3.2), 800, 1000, None)}
     for name, (eye, at, wide, high, ortho) in shots.items():
         if not ONLY or name == ONLY:
-            look(f"{OUT}/{name}.png", eye, at, wide, high, ortho, 20)
+            look(f"{OUT}/{name}.png", eye, at, wide, high, ortho, 12)
     sys.exit()
 
 # ---------------------------------------------------------------- bake
 scene.render.bake.margin = 6
-apart = {"Link": 3, "Tooth": 5, "Grip": -6, "Drum": 8}  # off one another while the shade is baked
+apart = {"Link": 3, "Tooth": 5, "Grip": -6, "Wheel": 8, "Clasp": -10, "Hub": 0, "Fang1": 3, "Fang3": -4, "Fang4": 4}  # off one another while the shade is baked
 PASSES = (("color", "EMIT", 10), ("rough", "EMIT", 5), ("metal", "EMIT", 5), ("glow", "EMIT", 1), ("normal", "NORMAL", 10))
 for which, names in SETS.items():
     if ONLY and which != ONLY:

@@ -1,6 +1,6 @@
 --!strict
 --[[
-	Ratchet: the Wardens' geared blade. A folding motor greatsword: slower than a kagune, and it hits harder.
+	Ratchet: the Wardens' geared blade. Five fangs on a motor-driven spine: slower than a kagune, and it hits harder.
 
 	  Notch      over the shoulder and down
 	  Backspin   the cut back up

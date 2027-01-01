@@ -229,13 +229,13 @@ local ACTS = {
 			lsx = -14, lsz = -24, le = 40, rh = 6, rk = -18, lh = 8, lk = -16 },
 	}),
 
-	-- Over the right shoulder, and down: the end of it unfolds on the way.
+	-- Over the right shoulder, and down: the fangs slam out at the bottom of it.
 	Unsling = act(1.55, {
 		{ t = 0.24, ease = "soft", pitch = -4, lean = 4, wz = 5, yaw = -6, wy = -10, wx = -6, ny = 10, nx = -8, leg = 0.3, left = 0.5,
-			arm = v(0.45, 0.82, 0.3), blade = v(-0.6, -0.8, 0.05), edge = v(-0.8, 0.6, 0),
+			arm = v(0.45, 0.82, 0.3), blade = v(-0.72, -0.69, 0.05), edge = v(0.69, -0.72, 0),
 			lsx = 10, lsz = -6, le = 24 },
 		{ t = 0.34, ease = "soft", pitch = -5, lean = 4, wz = 5, yaw = -7, wy = -11, wx = -7, ny = 11, nx = -8, leg = 0.3, left = 0.5,
-			arm = v(0.45, 0.82, 0.3), blade = v(-0.6, -0.8, 0.05), edge = v(-0.8, 0.6, 0),
+			arm = v(0.45, 0.82, 0.3), blade = v(-0.72, -0.69, 0.05), edge = v(0.69, -0.72, 0),
 			lsx = 12, lsz = -6, le = 26 },
 		{ t = 0.56, ease = "into", pitch = 4, lean = -3, wz = -4, yaw = -8, wy = -14, wx = 8, ny = 16, leg = 0.5,
 			arm = v(0.55, 0.75, -0.1), blade = v(0.2, 0.4, 0.9), edge = v(-0.1, 0.9, -0.4),
@@ -257,9 +257,9 @@ local ACTS = {
 		{ t = 0.4, ease = "soft", pitch = 3, wy = -12, wx = 6, ny = 14, yaw = -6, leg = 0.3, left = 0.4,
 			arm = v(0.5, 0.8, 0), blade = v(0.15, 0.3, 0.95), edge = v(-0.3, 0.9, -0.3), le = 22 },
 		{ t = 0.58, ease = "soft", pitch = -4, lean = 3, wz = 4, wy = -10, wx = -5, ny = 10, nx = -8, yaw = -5, leg = 0.3, left = 0.4,
-			arm = v(0.45, 0.82, 0.3), blade = v(-0.6, -0.8, 0.05), edge = v(0.8, -0.6, 0), le = 22 },
+			arm = v(0.45, 0.82, 0.3), blade = v(-0.72, -0.69, 0.05), edge = v(0.69, -0.72, 0), le = 22 },
 		{ t = 0.68, ease = "soft", pitch = -3, lean = 2, wz = 3, wy = -8, wx = -4, ny = 8, nx = -6, yaw = -4, leg = 0.2, left = 0.3,
-			arm = v(0.5, 0.78, 0.25), blade = v(-0.6, -0.8, 0.05), edge = v(0.8, -0.6, 0), le = 20 },
+			arm = v(0.5, 0.78, 0.25), blade = v(-0.72, -0.69, 0.05), edge = v(0.69, -0.72, 0), le = 20 },
 	}),
 
 	-- F held: the flat across him, the legs his own. Lowered when F comes up.
@@ -294,7 +294,7 @@ local STYLE: AristocratPoses.Style = {
 	guard = { arm = v(0.5, -0.72, -0.44), blade = v(0.34, 0.74, 0.58), edge = v(-0.05, 0.6, -0.8), grip = 12 },
 	-- running, it trails
 	run = { arm = v(0.42, -0.86, 0.3), blade = v(0.34, -0.1, 0.94), edge = v(0, -1, -0.1), grip = 0 },
-	reach = 7.3,
+	reach = 7.6,
 }
 
 return {
