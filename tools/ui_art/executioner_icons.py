@@ -14,8 +14,6 @@ import bpy
 from mathutils import Matrix, Vector as V
 from PIL import Image, ImageFilter
 
-WORK, OUT = sys.argv[1:3]
-
 
 def reset():
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -229,20 +227,22 @@ def sentence():
         slash((math.cos(a) * (long + 0.13), -0.5 + math.sin(a) * (long + 0.1)), a, long, 0.085, 0.03, 0.2)
 
 
-sheet = Image.new("RGBA", (1024, 256))
-for i, job in enumerate([molt, reopen, gallows, sentence]):
-    p = os.path.join(WORK, job.__name__ + ".png")
-    if os.environ.get("ONLY", job.__name__) == job.__name__:
-        random.seed(4)
-        reset()
-        job()
-        bpy.context.scene.render.filepath = p
-        bpy.ops.render.render(write_still=True)
-    im = Image.open(p).convert("RGBA").resize((256, 256), Image.LANCZOS)
-    # a dark line round it, as the others have
-    ink = Image.new("RGBA", im.size, (10, 6, 8, 0))
-    ink.putalpha(im.getchannel("A").filter(ImageFilter.MaxFilter(5)).filter(ImageFilter.GaussianBlur(1)))
-    ink.alpha_composite(im)
-    sheet.paste(ink, (256 * i, 0))
-os.makedirs(OUT, exist_ok=True)
-sheet.save(os.path.join(OUT, "HollowUiMoves5.png"))
+if __name__ == "__main__":
+    WORK, OUT = sys.argv[1:3]
+    sheet = Image.new("RGBA", (1024, 256))
+    for i, job in enumerate([molt, reopen, gallows, sentence]):
+        p = os.path.join(WORK, job.__name__ + ".png")
+        if os.environ.get("ONLY", job.__name__) == job.__name__:
+            random.seed(4)
+            reset()
+            job()
+            bpy.context.scene.render.filepath = p
+            bpy.ops.render.render(write_still=True)
+        im = Image.open(p).convert("RGBA").resize((256, 256), Image.LANCZOS)
+        # a dark line round it, as the others have
+        ink = Image.new("RGBA", im.size, (10, 6, 8, 0))
+        ink.putalpha(im.getchannel("A").filter(ImageFilter.MaxFilter(5)).filter(ImageFilter.GaussianBlur(1)))
+        ink.alpha_composite(im)
+        sheet.paste(ink, (256 * i, 0))
+    os.makedirs(OUT, exist_ok=True)
+    sheet.save(os.path.join(OUT, "HollowUiMoves5.png"))

@@ -6,7 +6,7 @@ Executioner's five abilities work on one idea: **every hit leaves a cut that sta
 
 ## The rules
 
-A target can carry 5 cuts. They close 9 s after the last one. Lashes add 1, Puncture and the Molt shell add 2. The five slanted marks above the ability row show them.
+A target can carry 5 cuts. They close 9 s after the last one. Lashes add 1, Puncture and the Molt shell add 2. The tail above the ability row shows them (see The bar).
 
 | Key | Move | What it does | Cooldown |
 |---|---|---|---|
@@ -21,6 +21,21 @@ The last lash of a string spends the cuts. So it is either finish now, or stop e
 ## Molt's drawback: Raw
 
 Each Molt leaves you Raw, and it stacks: **+15%, +35%, +60% damage taken**. One stack grows back every 20 s, and another Molt starts that wait again. The third stack also costs 10 health (it cannot kill). One Molt now and then costs little; one each time it is ready gets you killed. Armour plates go missing from the body as it stacks.
+
+## The bar
+
+Aaron did not like the first one (five thin slanted lines) and found the sounds weak, so both were made again on Jan 1.
+
+![[executioner_tail_bar.jpg]]
+
+The bar is Executioner's own tail. Each cut slashes one plate open and the flesh under it burns. At five the stinger burns too: Reopen breaks a block now. In a Death Sentence, cuts six to ten turn the slashes white hot. Spending them blows the slashes off as splinters. The three armour plates on the left are only there while you are Raw: one is stripped for each stack, and it closes again from below as the 20 s run.
+
+Sounds, all layered from the recordings the kagune already use:
+
+- **Bar** (only its owner hears it): a nick for each cut, two semitones higher every time; plates locking at five; a brighter nick for white-hot cuts; splinters when spent; armour torn off and closing again; its own sound for the full meter.
+- **Moves**: Reopen, Molt, Gallows and Death Sentence had borrowed Myriad's sounds. They now have their own in Executioner's voice, and so do the shell, the hook, the hanging stinger and its fall. Reopen adds one rip for each cut.
+
+Claude cannot hear. What was checked is that every layer plays, when, and at what pitch and level. The mix needs Aaron's ear: cues are in `KaguneVoices` (`Forms.Executioner`, `Moves`, `Hits`), and the bar's loudness is the `KaguneVoiceBar` group in `KaguneVoice.init`.
 
 ## Checked in Studio (Dec 31, one player against the sparring partner)
 
@@ -37,6 +52,8 @@ Not checked: two real players, a slow connection, phone buttons, Reopen breaking
 - Numbers: `ReplicatedStorage.Hollow.Combat.Wounds`. Server: `CombatService.Wound`. What you see: `CombatController.WoundFX` and `WoundBar`.
 - Also changed: MarrowLash, Kits, Push, Poses, ExecutionerMoves, ExecutionerPoses, MyriadSounds, CombatService, CombatController, Hud, ExecutionerTail, ExecutionerFX, Pages, Ui.Art.
 - The scripts from before are in Studio under `ServerStorage.Combat_before_ExecutionerWounds` (all but `Push`). Copies of the new ones are in the project's Library, `combat/executioner_abilities/code`. They are not in this repo yet, because they share files with unpublished work.
+- The bar and sounds (Jan 1) changed WoundBar, WoundFX, Hud, CombatController, KaguneVoice, KaguneVoices, PvPController and Ui.Art. Before: `ServerStorage.Combat_before_ExecutionerBar` (text values).
+- Bar pictures: `tools/ui_art/executioner_bar.py` makes `assets/ui/HollowUiWounds.png` (asset 86736271020593).
 - Icons: `tools/ui_art/executioner_icons.py` makes `assets/ui/HollowUiMoves5.png` (asset 110353071369173).
 
 ![[executioner_open_wounds_menu.jpg]]
