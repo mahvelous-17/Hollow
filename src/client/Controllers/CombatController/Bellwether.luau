@@ -1571,16 +1571,17 @@ local function impactAt(model: Model, rig: Rig, strike: Strike)
 			hook(hitAt - 0.11, side, -10, 5.8, 5, 8, 0.12)
 		end
 	elseif id == "Knell" then
-		pair(hitAt - 0.14, 150, -38, 6.4, 5, 0.15)
+		pair(hitAt - 0.14, 150, -38, 6.4, 4.2, 0.15)
 		at(hitAt, function(root, aim)
 			local ground = root.Position + aim * 6 - up * 2.9
-			Fire.crown(ground, 2, 9, 4.6)
-			Fire.plume(ground, 8, 13)
-			Fire.horns(ground + up * 2.4, 7.5)
+			Fire.crown(ground, 3, 10, 4)
 			Fire.embers(ground + up, up, 20, 46)
 			if mine then
 				Fx.shake(0.6, 0.4)
 			end
+		end)
+		at(hitAt + 0.15, function(root, aim) -- once the hit lets go and the strokes are burning out
+			Fire.horns(root.Position + aim * 6 - up * 0.5, 8)
 		end)
 	elseif id == "Upheave" then
 		pair(hitAt - 0.12, -75, 105, 6, 4.4, 0.15)
@@ -1601,11 +1602,10 @@ local function impactAt(model: Model, rig: Rig, strike: Strike)
 			end
 		end)
 		at(hitAt - 0.32, function(root)
-			for i, arm in rig.arms do
-				local side = if i == 1 then 1 else -1
+			for _, arm in rig.arms do
 				Fire.comet(model, function()
 					return if root.Parent then arm.tipPos + root.CFrame.LookVector * 0.8 else nil, root.CFrame.LookVector
-				end, root.CFrame.RightVector * side + up * 0.7, 10, 4.4, 0.32)
+				end, 7.5, 2.3, 0.32)
 			end
 		end)
 		for k = 0, 1 do
@@ -1624,11 +1624,6 @@ local function impactAt(model: Model, rig: Rig, strike: Strike)
 			end
 		end)
 	elseif id == "Devour" then
-		at(hitAt - 0.1, function(root)
-			Fire.comet(model, function()
-				return if rig.tail.tipPos.Magnitude > 0 and root.Parent then rig.tail.tipPos else nil, root.CFrame.LookVector
-			end, up, 9, 3, 0.12)
-		end)
 		-- a pair of burning jaws that shut on whoever it bites
 		local bite = CFrame.Angles(0, 0, math.rad(-62)) -- over one shoulder and under the other, so that both can be seen past his back
 		for _, jaw in { -1, 1 } do

@@ -6,6 +6,7 @@ The tank. A huge horned gauntlet on each of the user's own arms, and one horned 
 - Later that day he asked for the two fist tentacles to become gauntlets the user wears, each with a small stem to the back, and for the snake to be just a tail.
 - Then he found it dull next to the other kagune and the gauntlets a little too big, and asked for effects made for fire instead of the borrowed electric ones.
 - On Dec 31 he still found the effects a little odd and the snake tail too big. The fire was repainted in the style he liked on the other kagune, and the tail cut down.
+- He liked the repaint better and asked for the effects to look more 3D. Every flame is now a solid shape.
 - Whether Bellwether goes in the official game is still open.
 
 Numbers are in `Combat/BellwetherMoves`, body poses in `Combat/Poses`, sounds in `Combat/MyriadSounds`. The models come from `blender/bellwether_kit.py`.
@@ -13,10 +14,10 @@ Numbers are in `Combat/BellwetherMoves`, body poses in `Combat/Poses`, sounds in
 ![[bellwether_molten_day.jpg]]
 *Standing, under a daytime sky.*
 
-![[bellwether_painted.jpg]]
-*Toll, Knell, Stampede and Devour, from the player's camera.*
+![[bellwether_3d_fire.jpg]]
+*Toll from the player's camera, Peal from the side at night, Stampede, and Devour.*
 
-Earlier versions: [[bellwether_gauntlets.jpg]], then the simulated fire in [[bellwether_fire.jpg]].
+Earlier versions: [[bellwether_gauntlets.jpg]], the simulated fire in [[bellwether_fire.jpg]], then the flat painted fire in [[bellwether_painted.jpg]].
 
 ## The gauntlets and the tail
 
@@ -40,31 +41,30 @@ The ground M1s now reach about 13.4 studs with their step, against 14.4 with the
 ## The fire
 
 - **On the body:** light is pumped down the stems into the fists and along the tail. Small flames sit on the horn tips, the elbow spikes and in the serpent's mouth. A wind-up heats the whole gauntlet until the hit lets it go.
-- **In the attacks:** painted strokes with a white-hot edge, an orange body and charred tips. All of it is in `CombatController/BellwetherFX` and is used only by Bellwether.
-- **One clear shape for each blow.** The old fire piled arcs, rings, smoke and a fireball on one spot, which from behind the player was a shapeless ball that hid him.
-- **How it burns:** each shape has four paintings, from fresh to burnt out, so it tears into ink instead of fading. It stops with the hit-stop and is gone before the next punch lands.
-- **The paintings** come from `tools/ui_art/bellwether_paint.py`. They are drawn on Beams, which run a picture along its height, so the script saves Slash, Edge and Wall turned on their side. Keep that if they are repainted.
+- **In the attacks:** solid flames with ridges, a dark rim and painted light, from white-hot roots to charred tips. They turn, overlap and hold up from any side. All of it is in `CombatController/BellwetherFX` and is used only by Bellwether.
+- **One clear shape for each blow.** Heavy moves come in steps: Knell's strokes land first and its horns rise as they burn out.
+- **How it burns:** each shape wears four skins in turn, from fresh to burnt out, so it tears into ink instead of fading. Strokes stop with the hit-stop and are gone before the next punch lands.
+- **The shapes and skins** come from `blender/bellwether_fire_kit.py`. In Studio they are in `ReplicatedStorage.Hollow.Combat.BellwetherFireKit`, with the skins in its `Skins` folder (`EmissiveStrength` 0.42; 0.8 turned white).
+- **If a shape is rebuilt**, copy its new middle and size into `KIT` in BellwetherFX. The importer turns meshes half round, so x and z of the middle change sign.
+- Parts are made ahead and reused, at most 190 flames at once for everybody together.
 
-| Move | What it paints |
+| Move | What it shows |
 |---|---|
-| Toll, Peal | one slash along the path of the fist |
-| Maw | a slash closing in from each side |
-| Knell | two overhead slashes, then a ring and a pillar of flame and a pair of ram's horns |
-| Upheave | two rising slashes and a small pillar |
-| Felling | two falling slashes and the horns |
-| Stampede | a ring at the start, a stroke behind each fist, the horns and a second ring where it lands |
+| Toll, Peal | a blade along the path of the fist, with two rows of flames standing up off it |
+| Maw | the same, closing in from each side |
+| Knell | two overhead strokes, a ring of flames, then a pair of ram's horns |
+| Upheave | two rising strokes and a pillar that turns |
+| Felling | two falling strokes and the horns |
+| Stampede | a ring at the start, flames streaming off each fist, the horns and a second ring where it lands |
 | Devour | two burning jaws that shut on the target |
-| Every hit | flames thrown out of the target, and embers |
+| Every hit | flames thrown out of the target, half of them toward the camera, and embers |
 
-| Painting | Ids, fresh to burnt out |
+| Asset | Id |
 |---|---|
-| Slash | 133071863989942, 91977894237919, 128410982625794, 84475482902075 |
-| Wall (ring) | 73894699133714, 125376646809633, 71851179430159, 105036164118055 |
-| Bloom (hit) | 121375475930557, 93382665124009, 94413420744626, 137611787768324 |
-| Plume (pillar) | 125450641289698, 127713043985819, 81421772928376, 94587792878336 |
-| Horn | 114807391167456, 85290554982645, 97831019281528, 135858270438192 |
-| Hot edge | 114557957612433 |
-| Small flames on the body | 86921538826781 |
+| Shapes (model): three flames, the blade, two horns | 121056488137260 |
+| Skins, fresh to burnt out | 114694693328960, 115969801189459, 112726722993784, 104581862946872 |
+| What lights itself, same order | 112780754053849, 133836164245155, 112200413274627, 136890941006627 |
+| Small flames on the body (`tools/ui_art/bellwether_paint.py`) | 86921538826781 |
 
 ## Speed and damage
 
@@ -101,8 +101,8 @@ Worked out from the move data with the PvP rules (80% damage, 8% less per attack
 
 ## Checked and not checked
 
-- Checked in Studio with the painted fire, one player against a standing NPC, by day and by night: the M1 string (12, 12, 10, 20), Stampede (16), Devour (7), the block pose, 60 fps with no stalls during M1s on Aaron's Mac, no new script errors.
-- The air combo was only looked at. The test clicks came too late for the server to count its two hits, so its damage (6, 17) was last confirmed with the version before. Nothing in it changed but the fire.
+- Checked in Studio with the solid fire, one player against a standing NPC: the M1 string (12, 12, 10, 20), the air combo (12, 12, 10, then 6 and 17), Stampede (16), about 60 fps with no stalls during M1s or the air combo on Aaron's Mac, no new script errors. M1s were viewed by day, by night and from the side.
+- Devour was viewed with the solid fire; its damage (7) was last counted with the painted fire. Nothing in it changed but the fire.
 - The repo's `BellwetherMoves` and the shared combat scripts are behind the ones in the open Studio place, which other work has changed.
 - Checked before the redesign and not again: four M1s into a block break the guard on the fourth.
 - Not checked: two real players, real network lag, phones, being parried, the sparring partner.

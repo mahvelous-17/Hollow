@@ -1,3 +1,5 @@
+# Only Lick is still in the game: the attacks use solid flames (blender/bellwether_fire_kit.py).
+#
 # Paints Bellwether's fire: brush-stroke flames with a white-hot edge, an orange and red body and
 # charred black tips, each in four stages from fresh to burnt out. Original art for Hollow.
 #
