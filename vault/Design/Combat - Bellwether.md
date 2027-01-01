@@ -9,6 +9,7 @@ The tank. A huge horned gauntlet on each of the user's own arms, and one horned 
 - He liked the repaint better and asked for the effects to look more 3D. Every flame became a solid shape.
 - The solid shapes felt like making 3D models with each punch. He asked for 3D flames, not solid objects, so each blow threw single moving flames.
 - Those still did not look like flames: they were smooth, separate and followed the swing, and read as orange feathers. The fire now comes from a real fluid simulation.
+- He liked that better, but it took up too much of the screen and parts still looked like PNGs. It is now a little over half the size, with soft edges.
 - Whether Bellwether goes in the official game is still open.
 
 Numbers are in `Combat/BellwetherMoves`, body poses in `Combat/Poses`, sounds in `Combat/MyriadSounds`. The models come from `blender/bellwether_kit.py`.
@@ -16,10 +17,10 @@ Numbers are in `Combat/BellwetherMoves`, body poses in `Combat/Poses`, sounds in
 ![[bellwether_molten_day.jpg]]
 *Standing, under a daytime sky.*
 
-![[bellwether_real_fire.jpg]]
-*One Toll from the player's camera, from the hit to burning out.*
+![[bellwether_small_fire.jpg]]
+*One Toll from the player's camera.*
 
-Earlier versions: [[bellwether_gauntlets.jpg]], the simulated fire in [[bellwether_fire.jpg]], the flat painted fire in [[bellwether_painted.jpg]], the solid flames in [[bellwether_3d_fire.jpg]], then the single flames in [[bellwether_live_fire.jpg]].
+Earlier versions: [[bellwether_gauntlets.jpg]], the simulated fire in [[bellwether_fire.jpg]], the flat painted fire in [[bellwether_painted.jpg]], the solid flames in [[bellwether_3d_fire.jpg]], the single flames in [[bellwether_live_fire.jpg]], then the large fire in [[bellwether_real_fire.jpg]].
 
 ## The gauntlets and the tail
 
@@ -45,11 +46,13 @@ The ground M1s now reach about 13.4 studs with their step, against 14.4 with the
 - **On the body:** light is pumped down the stems into the fists and along the tail. Small flames sit on the horn tips, the elbow spikes and in the serpent's mouth. A wind-up heats the whole gauntlet until the hit lets it go.
 - **In the attacks:** simulated burning gas. Fuel burns to heat, the heat makes it swell and rise, its swirls tear the edges, and it cools through yellow, orange and red to smoke. All of it is in `CombatController/BellwetherFX` and is used only by Bellwether.
 - **What makes it read as fire and not feathers:** a few large pictures that overlap into one body, edges that are ragged at every size, and flames that leave the fist and then climb. Never stretch a flame thin, and never space flames out evenly.
-- **Two kinds of picture:** a *lick* burns from a root and has a direction, a *billow* rolls out from a point. Hits are mostly billows, everything else mostly licks.
+- **Two kinds of picture:** a *lick* burns from a root and has a direction, a *billow* rolls out from a point. Billows are for hits and the heart of a heavy blow, everything else is licks.
+- **What makes it look like a pasted picture:** a hard outline, a flat foot, appearing at full size, and standing still. So the edges go thin and orange (`soften` in the script), roots fade out, flames flare up from under half size, and fire keeps moving at 35% speed during the hit-stop (`HELD`).
+- **Size:** flames along a punch are about 3 to 4 studs. Keep them under the height of the player, so that the target and the street stay in view.
 - **Brightness:** `GLOW` 0.16 and `BRIGHT` 1.2. At 0.3 and 1.25 the middle washed out to white. At 0.06 and 0.95 it looked painted.
 - **The player stays visible.** Flames on the near side of a ring are lower, and the Stampede streams go past the shoulders.
 - **One clear shape for each blow.** Heavy moves come in steps: Knell's strokes land first and its horns rise as they burn out.
-- Strokes all but stop with the hit-stop and are gone before the next punch lands.
+- Strokes slow down with the hit-stop and are gone before the next punch lands.
 - Emitters are made ahead and reused, at most 420 flames at once for everybody together.
 
 | Move | What it shows |
@@ -65,8 +68,8 @@ The ground M1s now reach about 13.4 studs with their step, against 14.4 with the
 
 | Asset | Id |
 |---|---|
-| Licks (`tools/ui_art/bellwether_fire_sim.py`, drawn with `Q=0.85`), 4 x 4 frames each. The second is also on the body | 134847832903728, 135811998790935, 100414806413782 |
-| Billows, same script | 140550957198433, 73141527025060, 86713835916072 |
+| Licks (`tools/ui_art/bellwether_fire_sim.py`, drawn with `Q=0.85`), 4 x 4 frames each. The first and third are also on the body | 100988611642958, 104381971085741, 97480092493551 |
+| Billows, same script | 118661317615906, 111382889915369, 119414060654621 |
 
 ## Speed and damage
 
@@ -103,8 +106,9 @@ Worked out from the move data with the PvP rules (80% damage, 8% less per attack
 
 ## Checked and not checked
 
-- Checked in Studio with the simulated fire, one player against a standing NPC: the M1 string (12, 12, 10, 20), the air combo (12, 12, 10, then 6 and 17), Devour (7), 60 fps during the M1 string on Aaron's Mac, no new script errors. Stampede's damage (16) was last counted with the version before; only the fire changed. Every move was viewed by day from behind the player, and the M1s also from the side at night.
-- The console says "No asset content representation found" for the three billow pictures, which were minutes old. They load and show all the same; look again later whether the lines are gone.
+- Checked in Studio with the simulated fire, one player against a standing NPC: the M1 string (12, 12, 10, 20), the air combo (12, 12, 10, then 6 and 17), Stampede (16), Devour (7), no new script errors. Every move was viewed by day from behind the player. The larger fire ran at 60 fps during the M1 string on Aaron's Mac, and it was also viewed from the side at night; the smaller one was not checked again for either.
+- Measured on the clips: at its biggest the fire covers about 7% of the screen, against 28% before.
+- The console says "No asset content representation found" for the six fire pictures, which were minutes old. They show all the same; look again later whether the lines are gone.
 - The repo's `BellwetherMoves` and the shared combat scripts are behind the ones in the open Studio place, which other work has changed.
 - Checked before the redesign and not again: four M1s into a block break the guard on the fourth.
 - Not checked: two real players, real network lag, phones, being parried, the sparring partner.

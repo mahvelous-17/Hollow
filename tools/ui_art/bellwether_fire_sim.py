@@ -135,10 +135,22 @@ def burn(name, seed, kind):
         u, v, w, T, Y_, S = (back(q.astype(F), *vel, dt, H) for q in (*vel, T, Y_, S)); T *= WALL; S *= WALL
         while len(frames) < shots and when[len(frames)] == n:
             frames.append(look(T, S * .5, thick))
-    sheet(name, frames)
+    sheet(name, frames, kind == "lick")
 
 
-def sheet(name, frames):
+def soften(col, a, root):
+    """Real fire has no outline: toward its edge it gets thin, and thin fire is see-through and orange."""
+    deep = np.clip((gaussian_filter(a, 15) * .6 + gaussian_filter(a, 5) * .4 - .14) / .72, 0, 1); deep = deep * deep * (3 - 2 * deep)
+    light = col.max(-1); light = np.clip(light + .8 * (light - gaussian_filter(light, 7)), 0, 1)  # its folds show
+    grain = col.mean(-1); grain = np.clip(.5 + 3.2 * (grain - gaussian_filter(grain, 8)), 0, 1)
+    warm = np.clip(deep * (.55 + .6 * grain), 0, 1)[..., None]
+    if root:  # a flame has no flat foot
+        foot = np.clip(((255.5 - np.arange(256)) / 256 - .03) / .2, 0, 1)[:, None]; a = a * foot ** 1.3; warm = warm * foot[..., None]
+    col = light[..., None] * (col * [1, .93, .7] * warm + np.array([1., .36, .03]) * (1 - warm))
+    return col.clip(0, 1), a * (.06 + .84 * deep)
+
+
+def sheet(name, frames, root):
     im = np.zeros((1024, 1024, 4)); c = (np.arange(256) + .5) / 256
     edge = np.clip(np.minimum(c, 1 - c) / .07, 0, 1); edge = edge * edge * (3 - 2 * edge); edge = edge[:, None] * edge  # nothing is cut off straight
     for i, (rgb, a) in enumerate(frames):
@@ -148,7 +160,7 @@ def sheet(name, frames):
         for _ in range(3):
             s = gaussian_filter(solid.astype(float), 5); b = np.stack([gaussian_filter(col[..., c] * solid, 5) for c in range(3)], -1) / np.maximum(s, 1e-4)[..., None]
             col = np.where(solid[..., None], col, b); solid = solid | (s > .01)
-        y, x = divmod(i, 4); im[y * 256:(y + 1) * 256, x * 256:(x + 1) * 256] = np.dstack([col, a * edge])
+        col, a = soften(col, a, root); y, x = divmod(i, 4); im[y * 256:(y + 1) * 256, x * 256:(x + 1) * 256] = np.dstack([col, a * edge])
     Image.fromarray((im * 255).clip(0, 255).astype(np.uint8)).save(f"{OUT}/{name}.png"); print(name, flush=True)
 
 

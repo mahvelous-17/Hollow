@@ -25,9 +25,9 @@ local Workspace = game:GetService("Workspace")
 
 local BellwetherFX = {}
 
-local LICKS = { "rbxassetid://134847832903728", "rbxassetid://135811998790935", "rbxassetid://100414806413782" } -- 4 x 4 frames, once through
-local BILLOWS = { "rbxassetid://140550957198433", "rbxassetid://73141527025060", "rbxassetid://86713835916072" }
-BellwetherFX.LICK = LICKS[2]
+local LICKS = { "rbxassetid://100988611642958", "rbxassetid://104381971085741", "rbxassetid://97480092493551" } -- 4 x 4 frames, once through
+local BILLOWS = { "rbxassetid://118661317615906", "rbxassetid://111382889915369", "rbxassetid://119414060654621" }
+BellwetherFX.LICKS = LICKS
 local EMBER = "rbxasset://textures/particles/sparkles_main.dds"
 
 local FAR = 180 -- studs from the camera at which nothing is drawn
@@ -35,7 +35,7 @@ local MAX_JETS = 420 -- flames in the air at once, everybody's together
 local MAX_LAMPS = 4
 local GLOW = 0.16 -- how much it only adds light: more, and where flames overlap they turn white
 local BRIGHT = 1.2
-local HELD = 0.1 -- how fast fire moves while its blow is stopped on a target
+local HELD = 0.35 -- how fast fire moves while its blow is stopped on a target: slower than this it looks like a photo
 
 local PALE = Color3.fromRGB(255, 214, 130)
 local ORANGE = Color3.fromRGB(255, 112, 20)
@@ -127,11 +127,12 @@ local function throw(src: Model?, pos: Vector3, dir: Vector3, f: Flame, billow: 
 	e.Orientation = if billow then Enum.ParticleOrientation.FacingCamera else Enum.ParticleOrientation.VelocityParallel
 	e.Rotation = if billow then NumberRange.new(-50, 50) else NumberRange.new(0)
 	e.RotSpeed = if billow then NumberRange.new(-60, 60) else NumberRange.new(0)
-	e.Size = numbers(0, f.size * 0.8, 0.25, f.size, 1, f.size * 1.2)
+	-- it flares up and thins out. Nothing may appear or vanish at full size, or it looks pasted on
+	e.Size = numbers(0, f.size * 0.45, 0.22, f.size, 1, f.size * 1.2)
 	e.Lifetime = NumberRange.new(f.life)
 	e.Speed = NumberRange.new(math.max(f.speed, 0.5))
 	e.ZOffset = f.z or 0
-	e.Transparency = NumberSequence.new(if f.clear then 0.99 else 0)
+	e.Transparency = if f.clear then NumberSequence.new(0.99) else numbers(0, 0.75, 0.14, 0.08, 0.55, 0.15, 1, 0.9)
 	e.TimeScale = 1
 	e:Emit(1)
 	j.src, j.left, j.held = src, f.life + 0.05, 0
@@ -260,7 +261,7 @@ export type Cut = {
 	sweep: number, -- seconds the fist takes
 	slow: number?, -- how long it takes to burn out, 1 is usual
 }
-local STEPS = 11
+local STEPS = 14
 
 --- The fire a fist leaves along part of a circle. `body` is asked again while the fist still moves.
 function BellwetherFX.cut(src: Model?, body: () -> CFrame?, def: Cut)
@@ -284,10 +285,7 @@ function BellwetherFX.cut(src: Model?, body: () -> CFrame?, def: Cut)
 		local full = math.min(1, 0.55 + f)
 		local pos, out, on, up = place(f)
 		-- the fist leaves it behind, and then it climbs
-		lick(src, pos + out * rand(-0.4, 0.4), stray(Vector3.yAxis * 0.75 + up * 0.25 - on * 0.9, 0.16), { size = def.wide * full * rand(0.75, 1.05), life = rand(0.36, 0.48) * slow, speed = rand(2, 6) })
-		if i % 3 == 0 then
-			billow(src, pos - on * 0.4 + out * rand(-0.5, 0.3), stray(Vector3.yAxis - on, 0.3), { size = def.wide * full * rand(0.5, 0.7), life = rand(0.32, 0.42) * slow, speed = rand(2, 5), z = 0.3 })
-		end
+		lick(src, pos + out * rand(-0.4, 0.4), stray(Vector3.yAxis * 0.75 + up * 0.25 - on * 0.9, 0.16), { size = def.wide * full * rand(0.75, 1.05), life = rand(0.28, 0.4) * slow, speed = rand(2, 5) })
 	end)
 end
 
@@ -352,7 +350,7 @@ function BellwetherFX.crown(ground: Vector3, r0: number, r1: number, tall: numbe
 	if not near(ground) then
 		return
 	end
-	local waves, each = 3, if r1 > 7 then 13 else 9
+	local waves, each = 3, if r1 > 5 then 11 else 8
 	local turn = rand(0, 2 * math.pi)
 	spread(nil, waves, 0.2, function(w)
 		local go = w / waves

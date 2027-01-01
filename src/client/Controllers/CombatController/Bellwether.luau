@@ -487,18 +487,18 @@ end
 local function fireAt(at: Attachment, size: number): ParticleEmitter
 	local e = Instance.new("ParticleEmitter")
 	e.Name = "Fire"
-	e.Texture = Fire.LICK
+	e.Texture = Fire.LICKS[if size > 0.9 then 1 else 3]
 	e.FlipbookLayout = Enum.ParticleFlipbookLayout.Grid4x4
 	e.FlipbookMode = Enum.ParticleFlipbookMode.OneShot
-	e.LightEmission, e.LightInfluence, e.Brightness = 0.1, 0, 1.1
-	e.Size = numbers(0, size * 0.45, 0.4, size, 1, size * 0.6)
-	e.Transparency = numbers(0, 0.2, 0.1, 0, 0.9, 0, 1, 0.6)
+	e.LightEmission, e.LightInfluence, e.Brightness = 0.35, 0, 1.3
+	e.Size = numbers(0, size * 0.3, 0.35, size, 1, size * 0.8)
+	e.Transparency = numbers(0, 1, 0.2, 0.25, 0.6, 0.35, 1, 1)
 	e.Lifetime = NumberRange.new(0.3, 0.55)
 	e.Speed = NumberRange.new(0.4, 1.4)
 	e.EmissionDirection = Enum.NormalId.Top
 	e.SpreadAngle = Vector2.new(25, 25)
 	e.Acceleration = Vector3.new(0, 5, 0)
-	e.Rotation = NumberRange.new(-20, 20)
+	e.Rotation = NumberRange.new(-28, 28)
 	e.RotSpeed = NumberRange.new(-40, 40)
 	e.LockedToPart = true -- it whips about too fast for fire to be left behind
 	e.Rate = 0
@@ -1319,7 +1319,7 @@ local function burn(rig: Rig, clock: number, dt: number)
 		end
 		local out = seen and grown >= 0.8
 		for _, e in arm.burns do
-			e.Rate = if out then 6 + 7 * math.min(heat, 1.2) else 0
+			e.Rate = if out then 11 + 8 * math.min(heat, 1.2) else 0
 		end
 		arm.embers.Rate = if out then 5 + 30 * math.min(heat, 1.2) else 0
 		arm.lamp.Enabled = seen and grown > 0.3
@@ -1330,7 +1330,7 @@ local function burn(rig: Rig, clock: number, dt: number)
 	for _, g in tail.glowing do
 		shine(g, 0.65 + (1.3 + bite) * pumped(g.along, clock, if devour then 1.6 else 0.4, 0) + bite * 0.7 + 1 - tail.growth.armour)
 	end
-	tail.breath.Rate = if seen and tail.growth.armour >= 1 then (if devour then 18 else 4) else 0
+	tail.breath.Rate = if seen and tail.growth.armour >= 1 then (if devour then 18 else 9) else 0
 end
 
 local function yawOf(look: Vector3): number
@@ -1500,7 +1500,7 @@ function Bellwether.shudder(model: Model)
 		a.heat, b.heat = 1.6, 1.6
 		local aim = model:GetPivot().LookVector
 		local mid = (a.tipPos + b.tipPos) / 2 + aim * 0.8
-		Fire.bloom(mid, 5)
+		Fire.bloom(mid, 3.2)
 		Fire.embers(mid, aim, 8, 30)
 	end
 end
@@ -1565,37 +1565,37 @@ local function impactAt(model: Model, rig: Rig, strike: Strike)
 	local mine = model == Players.LocalPlayer.Character
 	local hitAt = strike.move.hitAt
 	if id == "Toll" or id == "Peal" then
-		hook(hitAt - 0.11, if id == "Toll" then 1 else -1, 14, 6.4, 6, -66, 0.14)
+		hook(hitAt - 0.11, if id == "Toll" then 1 else -1, 14, 6.4, 3.6, -50, 0.14)
 	elseif id == "Maw" then
 		for _, side in { -1, 1 } do
-			hook(hitAt - 0.11, side, -10, 5.8, 5, 8, 0.12)
+			hook(hitAt - 0.11, side, -10, 5.8, 3, 8, 0.12)
 		end
 	elseif id == "Knell" then
-		pair(hitAt - 0.14, 150, -38, 6.4, 4.2, 0.15)
+		pair(hitAt - 0.14, 120, -38, 6, 2.7, 0.15)
 		at(hitAt, function(root, aim)
 			local ground = root.Position + aim * 6 - up * 2.9
-			Fire.crown(ground, 3, 10, 4)
+			Fire.crown(ground, 1.5, 5.5, 2.5)
 			Fire.embers(ground + up, up, 20, 46)
 			if mine then
 				Fx.shake(0.6, 0.4)
 			end
 		end)
 		at(hitAt + 0.15, function(root, aim) -- once the hit lets go and the strokes are burning out
-			Fire.horns(root.Position + aim * 6 - up * 0.5, 8)
+			Fire.horns(root.Position + aim * 6 - up * 0.8, 4.6)
 		end)
 	elseif id == "Upheave" then
-		pair(hitAt - 0.12, -75, 105, 6, 4.4, 0.15)
+		pair(hitAt - 0.12, -75, 90, 5.6, 2.7, 0.15)
 		at(hitAt - 0.01, function(root, aim)
-			Fire.plume(root.Position + aim * 4.8 - up * 2.9, 5.5, 10)
+			Fire.plume(root.Position + aim * 4.8 - up * 2.9, 3, 6)
 		end)
 	elseif id == "Felling" then
-		pair(hitAt - 0.12, 135, -50, 6, 4.6, 0.13)
+		pair(hitAt - 0.12, 115, -50, 5.6, 2.8, 0.13)
 		at(hitAt, function(root, aim)
-			Fire.horns(root.Position + aim * 5 - up * 0.5, 6.5)
+			Fire.horns(root.Position + aim * 5 - up * 0.5, 4)
 		end)
 	elseif id == "Stampede" then
 		at(hitAt - 0.34, function(root)
-			Fire.crown(root.Position - up * 2.9, 1, 5.5, 3)
+			Fire.crown(root.Position - up * 2.9, 1, 3.4, 1.9)
 			if mine then
 				Fx.speedLines(0.4)
 				Fx.punchFov(9, 0.45)
@@ -1607,7 +1607,7 @@ local function impactAt(model: Model, rig: Rig, strike: Strike)
 					local look, right = root.CFrame.LookVector, root.CFrame.RightVector
 					local side = math.sign(right:Dot(arm.tipPos - root.Position)) -- it streams back past his shoulder, not over him
 					return if root.Parent then arm.tipPos + look * 0.8 + right * (side * 0.8) else nil, look - right * (side * 0.8)
-				end, 5.2, 0.32)
+				end, 3.2, 0.32)
 			end
 		end)
 		for k = 0, 1 do
@@ -1618,8 +1618,8 @@ local function impactAt(model: Model, rig: Rig, strike: Strike)
 		at(hitAt - 0.02, function(root, aim)
 			Fx.wake(root.Position, aim) -- the road splits ahead of the fists
 			local front = root.Position + aim * 6
-			Fire.horns(front + up * 0.6, 9)
-			Fire.crown(front - up * 2.9, 1.5, 7.5, 3.8)
+			Fire.horns(front, 5)
+			Fire.crown(front - up * 2.9, 1, 4.6, 2.4)
 			Fire.embers(front, aim + up * 0.4, 22, 50)
 			if mine then
 				Fx.shake(0.5, 0.35)
@@ -1630,14 +1630,14 @@ local function impactAt(model: Model, rig: Rig, strike: Strike)
 		local bite = CFrame.Angles(0, 0, math.rad(-62)) -- over one shoulder and under the other, so that both can be seen past his back
 		for _, jaw in { -1, 1 } do
 			local out = bite * (Y * jaw)
-			cut(hitAt - 0.06, { ahead = out, side = bite * (X * jaw), up = out, middle = Vector3.new(0, 0.9, -6), radius = 3.7, wide = 3.6, from = -82, to = 82, sweep = 0.1 })
+			cut(hitAt - 0.06, { ahead = out, side = bite * (X * jaw), up = out, middle = Vector3.new(0, 0.9, -6), radius = 3.4, wide = 2.3, from = -82, to = 82, sweep = 0.1 })
 		end
 	end
 end
 
 --- A strike landed: fire bursts out of the target.
 function Bellwether.hit(model: Model, pos: Vector3, aim: Vector3, heavy: boolean)
-	Fire.bloom(pos - aim * 0.5, if heavy then 9 else 6.8)
+	Fire.bloom(pos - aim * 0.5, if heavy then 5.4 else 4)
 	Fire.embers(pos, aim + Vector3.new(0, 0.3, 0), if heavy then 16 else 9, if heavy then 48 else 36)
 end
 
