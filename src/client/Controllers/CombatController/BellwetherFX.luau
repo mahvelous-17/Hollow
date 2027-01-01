@@ -1,67 +1,70 @@
 --!strict
 --[[
-	Bellwether's fire (client only): burning cuts, rings and pillars of fire, explosions, scorched
-	road. Every flame in it was simulated for it (tools/ui_art/bellwether_flames.py):
+	Bellwether's fire (client only), painted: brush-stroke flames with a white-hot edge, an orange body and
+	charred tips (tools/ui_art/bellwether_paint.py). Every piece is a flat painting on a Beam that goes
+	through four pictures, from fresh to burnt out, so it tears apart instead of fading.
 
-	- `Flames`, eight frames of burning gas streaming off an edge and six of it burning out, worn by thin curved shells
-	  (blender/bellwether_fx_kit.py): the cut a fist leaves, a ring, a pillar. A shell flicks through
-	  the frames as it moves, and two are laid over each other so the fire has depth.
-	- FIREBALL and LICK, flipbooks for particles: a burst that rolls over and goes out, one tongue.
-	- Char, a burnt patch of road whose cracks glow and then cool.
+	cut      the crescent a fist leaves. Its hot edge is the path of the knuckles; the flames stand off it
+	comet    the same stroke pulled straight behind something that charges
+	bloom    flames thrown out of a hit. It opens from the middle, so the target shows through at once
+	horns    a pair of ram's horns of fire that curl out of a heavy blow. Bellwether's own mark
+	crown    a ring of standing flames that runs out along the ground
+	plume    a pillar of flame
 
-	The shells and patch are in ReplicatedStorage.Hollow.Combat.BellwetherFxKit. Everything that moves
-	is pooled and runs off `step`, once a frame.
+	A punch shows one or two of these, never a pile. When a blow stops on its target its strokes stop
+	too (`freeze`), and all of it is gone before the next punch of a string lands. Everything runs off
+	`step`, once a frame.
 ]]
 
 local ContentProvider = game:GetService("ContentProvider")
 local Debris = game:GetService("Debris")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
 local BellwetherFX = {}
 
-local FIREBALL = "rbxassetid://119835115887841" -- 8 x 8 frames, once through
-local LICK = "rbxassetid://102263651031431" -- 8 x 8 frames, once through
+local ART = { -- four stages each
+	Slash = { "rbxassetid://133071863989942", "rbxassetid://91977894237919", "rbxassetid://128410982625794", "rbxassetid://84475482902075" },
+	Wall = { "rbxassetid://73894699133714", "rbxassetid://125376646809633", "rbxassetid://71851179430159", "rbxassetid://105036164118055" },
+	Bloom = { "rbxassetid://121375475930557", "rbxassetid://93382665124009", "rbxassetid://94413420744626", "rbxassetid://137611787768324" },
+	Plume = { "rbxassetid://125450641289698", "rbxassetid://127713043985819", "rbxassetid://81421772928376", "rbxassetid://94587792878336" },
+	Horn = { "rbxassetid://114807391167456", "rbxassetid://85290554982645", "rbxassetid://97831019281528", "rbxassetid://135858270438192" },
+}
+local EDGE = "rbxassetid://114557957612433"
+BellwetherFX.LICK = "rbxassetid://86921538826781" -- 4 x 4 frames, once through
 local EMBER = "rbxasset://textures/particles/sparkles_main.dds"
-BellwetherFX.LICK = LICK
 
-local FRAMES, FRAME_RATE = 8, 22
-local DYING = 6 -- more frames after those: the fire lifts off and burns out
-local DIES_AT = 0.5 -- share of its life at which that starts
 local FAR = 180 -- studs from the camera at which nothing is drawn
+local MAX_BEAMS = 260 -- on screen at once, everybody's together
 local MAX_LAMPS = 4
-local MAX_SHELLS = 28 -- on screen at once, everybody's together
+local CUT_SLICES, CROWN_SLICES = 8, 12
+local EDGE_AT = 0.06 -- where the hot edge lies in the Slash pictures, from their top
 
 local PALE = Color3.fromRGB(255, 214, 130)
 local ORANGE = Color3.fromRGB(255, 112, 20)
 local RED = Color3.fromRGB(170, 26, 6)
-local SOOT = Color3.fromRGB(26, 22, 22)
 
---[[ FxKit.json: the middle of each mesh from its own origin, and its size, at scale 1.
-	Arc covers 150 degrees of a circle of radius 1 in the XZ plane, its head 75 to the right of -Z;
-	Ring has a radius of 1 where it burns; Pillar is 1 at the foot and 1 tall; Char is 2 across. ]]
-local KIT: { [string]: { Vector3 } } = {
-	Arc = { Vector3.new(0, 0, -0.6294), Vector3.new(1.9319, 0.4908, 0.7412) },
-	Ring = { Vector3.new(0, 0.23, 0), Vector3.new(3.2368, 0.46, 3.2368) },
-	Pillar = { Vector3.new(0, 0.5, 0), Vector3.new(2.0981, 1, 2.0981) },
-	Char = { Vector3.zero, Vector3.new(2, 0.01, 2) },
-}
-
-local folder: Folder
 local host: Part -- sits at the origin, so an attachment's place in it is its place in the world
-local kit: Instance? = nil
-local eye = Vector3.zero
+local ready = false
+local eye = CFrame.identity
 
 local function near(pos: Vector3): boolean
-	return kit ~= nil and (pos - eye).Magnitude < FAR
+	return ready and (pos - eye.Position).Magnitude < FAR
 end
 
 local function rand(a: number, b: number): number
 	return a + math.random() * (b - a)
 end
 
+local function sat(x: number): number
+	return math.clamp(x, 0, 1)
+end
+
 local function out3(x: number): number
-	return 1 - (1 - math.clamp(x, 0, 1)) ^ 3
+	return 1 - (1 - sat(x)) ^ 3
+end
+
+local function unit(v: Vector3, other: Vector3): Vector3
+	return if v.Magnitude > 1e-4 then v.Unit else other
 end
 
 local function numbers(...: number): NumberSequence
@@ -74,109 +77,137 @@ local function numbers(...: number): NumberSequence
 end
 
 -- ------------------------------------------------------------------ things that live for a while
-type Live = { start: number, life: number, draw: (number, number) -> (), done: () -> () }
+type Live = { src: Model?, age: number, life: number, held: number, draw: (number) -> (), done: () -> () }
 local living: { Live } = {}
 
---- `draw(age, share of its life)`; `done` puts its parts back.
-local function live(life: number, draw: (number, number) -> (), done: () -> ())
-	table.insert(living, { start = os.clock(), life = life, draw = draw, done = done })
-	draw(0, 0)
+--- `src`: whose blow it belongs to, so that it stops when the blow does.
+local function live(src: Model?, life: number, draw: (number) -> (), done: () -> ())
+	table.insert(living, { src = src, age = 0, life = life, held = 0, draw = draw, done = done })
+	draw(0)
 end
 
--- ------------------------------------------------------------------ shells
-local spare: { [string]: { BasePart } } = {}
-
-local function plain(p: BasePart)
-	p.Anchored = true
-	p.CanCollide, p.CanQuery, p.CanTouch = false, false, false
-	p.CastShadow = false
-end
-
---- `frame`: which of the flames it wears; 0 leaves it as it is in the kit.
-local function take(shape: string, frame: number): BasePart?
-	local key = shape .. frame
-	local list = spare[key]
-	local p = list and table.remove(list)
-	if not p then
-		local tpl = kit and kit:FindFirstChild(shape)
-		if not tpl then
-			return nil
+--- The blow stopped on its target: what it has drawn stops with it.
+function BellwetherFX.freeze(src: Model, duration: number)
+	for _, l in living do
+		if l.src == src then
+			l.held = math.max(l.held, duration)
 		end
-		local new = tpl:Clone() :: BasePart
-		plain(new)
-		new.Name = key
-		if frame > 0 then
-			local flames = (kit :: Instance):FindFirstChild("Flames")
-			local skin = flames and flames:FindFirstChild("Flame" .. frame)
-			if not skin then
-				return nil
-			end
-			skin:Clone().Parent = new
-		end
-		p = new
 	end
-	local part = p :: BasePart
-	part.Parent = folder
-	return part
 end
 
-local function give(p: BasePart)
-	local list = spare[p.Name]
-	if not list then
-		list = {}
-		spare[p.Name] = list
-	end
-	p.Parent = nil
-	table.insert(list, p)
+-- ------------------------------------------------------------------ painted beams
+type Slice = { beam: Beam, a: Attachment, b: Attachment, clear: number }
+type Strip = { slices: { Slice }, art: string, from: number, each: number }
+local CLEAR: { NumberSequence } = {}
+for i = 0, 20 do
+	CLEAR[i] = NumberSequence.new(i / 20)
 end
 
-local shells = 0
-type Shell = { shape: string, first: number, frame: number, part: BasePart? }
+local spare: { Slice } = {}
+local beams = 0
 
-local function shell(shape: string): Shell?
-	if shells >= MAX_SHELLS then
+local function newSlice(): Slice
+	local a, b = Instance.new("Attachment"), Instance.new("Attachment")
+	local o = Instance.new("Beam")
+	o.Attachment0, o.Attachment1 = a, b
+	o.TextureMode, o.TextureSpeed = Enum.TextureMode.Stretch, 0
+	o.LightInfluence, o.FaceCamera, o.Segments = 0, false, 5
+	o.Transparency = CLEAR[20]
+	a.Parent, b.Parent, o.Parent = host, host, a
+	return { beam = o, a = a, b = b, clear = 20 }
+end
+
+--- A picture laid over `count` beams end to end. `repeats`: how many times it runs along them all.
+local function strip(art: string, count: number, repeats: number, glow: boolean, z: number): Strip?
+	if beams + count > MAX_BEAMS then
 		return nil
 	end
-	shells += 1
-	return { shape = shape, first = math.random(FRAMES), frame = 0, part = nil }
-end
-
-local function put(p: BasePart, shape: string, cf: CFrame, scale: Vector3)
-	local def = KIT[shape]
-	p.Size = def[2] * scale
-	p.CFrame = cf * CFrame.new(def[1] * scale)
-end
-
---- Draw a shell for this frame, in whichever flame its age calls for. `x`: share of its life.
-local function show(s: Shell, age: number, x: number, cf: CFrame, scale: Vector3, clear: number)
-	local frame = (s.first + math.floor(age * FRAME_RATE)) % FRAMES + 1
-	if x > DIES_AT then
-		frame = FRAMES + math.min(math.floor((x - DIES_AT) / (1 - DIES_AT) * DYING), DYING - 1) + 1
+	beams += count
+	local s: Strip = { slices = {}, art = "", from = math.random(), each = repeats / count }
+	if repeats == 1 then
+		s.from = 0
 	end
-	if frame ~= s.frame then
-		if s.part then
-			give(s.part)
+	for i = 1, count do
+		local k = table.remove(spare) or newSlice()
+		local o = k.beam
+		o.LightEmission = if glow then 1 else 0
+		o.Brightness = if glow then 1.1 else 1
+		o.ZOffset = z
+		o.TextureLength = s.each
+		o.CurveSize0, o.CurveSize1 = 0, 0
+		s.slices[i] = k
+	end
+	return s
+end
+
+--- Hidden by transparency: a beam that is switched off and on again loses its place in the picture.
+local function fade(k: Slice, clear: number)
+	local step = math.floor(sat(clear) * 20 + 0.5)
+	if k.clear ~= step then
+		k.clear = step
+		k.beam.Transparency = CLEAR[step]
+	end
+end
+
+local function wear(s: Strip, art: string)
+	if s.art ~= art then
+		s.art = art
+		for i, k in s.slices do
+			k.beam.Texture = art
+			k.beam:SetTextureOffset((s.from + (i - 1) * s.each) % 1)
 		end
-		s.part, s.frame = take(s.shape, frame), frame
-	end
-	local p = s.part
-	if p then
-		put(p, s.shape, cf, scale)
-		p.Transparency = math.clamp(clear, 0, 1)
 	end
 end
 
-local function drop(s: Shell?)
+local function free(s: Strip?)
 	if s then
-		shells -= 1
-		if s.part then
-			give(s.part)
-			s.part = nil
+		beams -= #s.slices
+		for _, k in s.slices do
+			fade(k, 1)
+			table.insert(spare, k)
 		end
 	end
 end
 
--- ------------------------------------------------------------------ light
+--- Lay a strip along `at(u)`, u from 0 to 1: a place on its bottom edge in the world, which way it runs
+--- there, and which way the picture stands off it.
+local function lay(s: Strip, at: (number) -> (Vector3, Vector3, Vector3), wide: number, edge: number, clear: number)
+	local n = #s.slices
+	local p, go, up = at(1) -- a Beam starts at the top of its picture, which is the head
+	for i, k in s.slices do
+		local q, go2, up2 = at(1 - i / n)
+		local a, b = p + up * (wide * (0.5 - edge)), q + up2 * (wide * (0.5 - edge))
+		k.a.CFrame = CFrame.fromMatrix(a, -go, up, up:Cross(go))
+		k.b.CFrame = CFrame.fromMatrix(b, -go2, up2, up2:Cross(go2))
+		local bend = (b - a).Magnitude / 3
+		k.beam.CurveSize0, k.beam.CurveSize1 = bend, bend
+		k.beam.Width0, k.beam.Width1 = wide, wide
+		fade(k, clear)
+		p, go, up = q, go2, up2
+	end
+end
+
+--- Hang a one-beam strip up as a picture `size` studs across and `tall` high. `right` may be turned
+--- round to mirror it.
+local function hang(s: Strip, middle: Vector3, right: Vector3, up: Vector3, size: number, tall: number, clear: number)
+	local k = s.slices[1]
+	local rot = CFrame.fromMatrix(Vector3.zero, -up, -right, up:Cross(right))
+	k.a.CFrame = rot + (middle + up * (tall / 2))
+	k.b.CFrame = rot + (middle - up * (tall / 2))
+	k.beam.Width0, k.beam.Width1 = size, size
+	fade(k, clear)
+end
+
+--- Which of the four pictures to show `t` seconds after it was spent; 5 when it is over.
+local function stageAt(t: number, ends: { number }): number
+	local stage = 1
+	while stage <= 4 and t > ends[stage] do
+		stage += 1
+	end
+	return stage
+end
+
+-- ------------------------------------------------------------------ light and sparks
 local lamps = 0
 local spareLamps: { Attachment } = {}
 
@@ -187,7 +218,7 @@ local function attachment(cf: CFrame): Attachment
 	return a
 end
 
---- Firelight on the street and on whoever stands there; it gutters, it does not flash.
+--- Firelight on the street and on whoever stands there.
 local function lamp(pos: Vector3, bright: number, range: number, life: number)
 	if lamps >= MAX_LAMPS then
 		return
@@ -198,7 +229,7 @@ local function lamp(pos: Vector3, bright: number, range: number, life: number)
 		a = attachment(CFrame.new(pos))
 		local l = Instance.new("PointLight")
 		l.Color = ORANGE
-		l.Shadows = true
+		l.Shadows = false
 		l.Parent = a
 	end
 	local at = a :: Attachment
@@ -206,9 +237,8 @@ local function lamp(pos: Vector3, bright: number, range: number, life: number)
 	at.Position = pos
 	light.Range = range
 	light.Enabled = true
-	local seed = rand(0, 10)
-	live(life, function(age, x)
-		light.Brightness = bright * (1 - x) ^ 1.4 * (1 + 0.25 * math.sin(age * 31 + seed) * math.sin(age * 17))
+	live(nil, life, function(age)
+		light.Brightness = bright * (1 - sat(age / life)) ^ 1.6
 	end, function()
 		light.Enabled = false
 		lamps -= 1
@@ -216,329 +246,296 @@ local function lamp(pos: Vector3, bright: number, range: number, life: number)
 	end)
 end
 
--- ------------------------------------------------------------------ particles
---- A place for one-off particles, facing `dir`, that clears itself up.
-local function spot(pos: Vector3, dir: Vector3, life: number): Attachment
-	local d = if dir.Magnitude > 1e-3 then dir.Unit else Vector3.yAxis
-	local a = attachment(CFrame.lookAlong(pos, d, if math.abs(d.Y) > 0.9 then Vector3.xAxis else Vector3.yAxis))
-	Debris:AddItem(a, life + 0.5)
-	return a
-end
-
-local function flipbook(e: ParticleEmitter, sheet: string)
-	e.Texture = sheet
-	e.FlipbookLayout = Enum.ParticleFlipbookLayout.Grid8x8
-	e.FlipbookMode = Enum.ParticleFlipbookMode.OneShot
-	e.LightInfluence = 0
-end
-
-local function emitter(at: Attachment): ParticleEmitter
-	local e = Instance.new("ParticleEmitter")
-	e.Enabled = false
-	e.EmissionDirection = Enum.NormalId.Front
-	e.Parent = at
-	return e
-end
-
---- Bits of burning stuff thrown out as streaks, that slow, drift up and wink out.
+--- Burning chips thrown out as streaks, that slow, drift up and wink out.
 function BellwetherFX.embers(pos: Vector3, dir: Vector3, count: number, speed: number)
 	if not near(pos) then
 		return
 	end
-	local e = emitter(spot(pos, dir, 1.2))
+	local d = unit(dir, Vector3.yAxis)
+	local a = attachment(CFrame.lookAlong(pos, d, if math.abs(d.Y) > 0.9 then Vector3.xAxis else Vector3.yAxis))
+	Debris:AddItem(a, 1.5)
+	local e = Instance.new("ParticleEmitter")
+	e.Enabled = false
+	e.EmissionDirection = Enum.NormalId.Front
 	e.Texture = EMBER
 	e.Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, PALE), ColorSequenceKeypoint.new(0.3, ORANGE), ColorSequenceKeypoint.new(1, RED) })
-	e.LightEmission, e.LightInfluence, e.Brightness = 1, 0, 3
+	e.LightEmission, e.LightInfluence, e.Brightness = 1, 0, 2.5
 	e.Orientation = Enum.ParticleOrientation.VelocityParallel
-	e.Size = numbers(0, 0.34, 0.5, 0.2, 1, 0)
-	e.Squash = numbers(0, 1.6, 0.4, 0.6, 1, 0)
-	e.Lifetime = NumberRange.new(0.35, 1.1)
+	e.Size = numbers(0, 0.3, 0.5, 0.18, 1, 0)
+	e.Squash = numbers(0, 1.8, 0.4, 0.7, 1, 0)
+	e.Lifetime = NumberRange.new(0.3, 0.8)
 	e.Speed = NumberRange.new(speed * 0.35, speed)
 	e.SpreadAngle = Vector2.new(48, 48)
 	e.Drag = 3.4
 	e.Acceleration = Vector3.new(0, 4, 0)
-	e:Emit(count)
-end
-
---- Tongues of fire that stand where they are lit and lean along `dir`. `wide`: how far they scatter.
-function BellwetherFX.licks(pos: Vector3, dir: Vector3, size: number, count: number, life: number, wide: number?)
-	if not near(pos) then
-		return
-	end
-	local w = wide or size * 0.5
-	for _ = 1, count do
-		local a = rand(0, 2 * math.pi)
-		local r = w * math.sqrt(math.random())
-		local e = emitter(spot(pos + Vector3.new(r * math.cos(a), size * rand(0.25, 0.45), r * math.sin(a)), dir, life))
-		flipbook(e, LICK)
-		e.LightEmission, e.Brightness = 0.4, 1.3
-		local s = size * rand(0.7, 1.25)
-		e.Size = numbers(0, s * 0.5, 0.25, s, 1, s * 0.8)
-		e.Transparency = numbers(0, 0.4, 0.1, 0, 0.8, 0.15, 1, 1)
-		e.Lifetime = NumberRange.new(life * 0.6, life)
-		e.Speed = NumberRange.new(size * 0.3, size * 1.1)
-		e.SpreadAngle = Vector2.new(12, 12)
-		e.Drag = 3
-		e.Rotation = NumberRange.new(-14, 14)
-		e:Emit(1)
-	end
-end
-
---- Black smoke, rolled over by the same blast as the fireball.
-local function soot(pos: Vector3, dir: Vector3, size: number, count: number)
-	local e = emitter(spot(pos, dir, 1.6))
-	flipbook(e, FIREBALL)
-	e.LightInfluence = 1
-	e.LightEmission = 0
-	e.Color = ColorSequence.new(SOOT)
-	e.Size = numbers(0, size * 0.6, 0.4, size * 1.2, 1, size * 1.7)
-	e.Transparency = numbers(0, 1, 0.15, 0.5, 0.6, 0.65, 1, 1)
-	e.Lifetime = NumberRange.new(0.8, 1.5)
-	e.Speed = NumberRange.new(size * 0.4, size * 1.2)
-	e.SpreadAngle = Vector2.new(50, 50)
-	e.Acceleration = Vector3.new(0, 5, 0)
-	e.Drag = 2.5
-	e.Rotation = NumberRange.new(0, 360)
-	e.RotSpeed = NumberRange.new(-30, 30)
+	e.Parent = a
 	e:Emit(count)
 end
 
 -- ------------------------------------------------------------------ the pieces
 export type Cut = {
-	radius: number, -- to the burning rim
-	thick: number, -- how far the flames stand off its plane, 1 is as modelled
-	from: number, -- degrees round the arc: 0 is straight ahead, 90 to the right
+	ahead: Vector3, -- of the body that throws it: 0 degrees
+	side: Vector3, -- 90 degrees
+	up: Vector3, -- the way its flames stand
+	middle: Vector3,
+	radius: number, -- to the knuckles
+	wide: number, -- how far the flames stand off
+	from: number, -- degrees
 	to: number,
-	sweep: number, -- seconds the head takes
-	fade: number, -- and how long it goes on burning
+	sweep: number, -- seconds the fist takes
+	slow: number?, -- how long it takes to burn out, 1 is usual
 }
+local SPENT = { 0.075, 0.15, 0.225, 0.3 }
 
---- The fire a fist drags behind it, along part of a circle. `plane` gives its middle: -Z ahead, +X to
---- the right, and the circle lies in its XZ plane. It is asked again while the head still moves, so
---- the fire stays with the body; then it is left hanging, and rises.
-function BellwetherFX.cut(plane: () -> CFrame?, def: Cut)
-	local first = plane()
+--- The stroke a fist leaves along part of a circle. `body` is asked again while the fist still moves, so
+--- the fire stays with it; then it is left hanging.
+function BellwetherFX.cut(src: Model?, body: () -> CFrame?, def: Cut)
+	local first = body()
 	if not first or not near(first.Position) then
 		return
 	end
-	local at: CFrame = first
-	local a, b = shell("Arc"), shell("Arc")
-	local way = math.sign(def.to - def.from)
-	local function turned(deg: number): CFrame
-		local cf = at * CFrame.Angles(0, -math.rad(deg - 75 * way), 0)
-		return if way < 0 then cf * CFrame.Angles(0, 0, math.pi) else cf
+	local frame: CFrame = first
+	local paint, edge = strip("Slash", CUT_SLICES, 1, false, 0.6), strip("Edge", CUT_SLICES, 1, true, 0.8)
+	if edge then
+		wear(edge, EDGE)
 	end
-	local lit = 0
-	live(def.sweep + def.fade, function(age, x)
-		if age < def.sweep then
-			at = plane() or at
+	local slow = def.slow or 1
+	local lean = math.rad(18)
+	live(src, def.sweep + SPENT[4] * slow, function(age)
+		if age <= def.sweep then
+			frame = body() or frame
 		end
-		local go = math.clamp(age / def.sweep, 0, 1)
-		local head = def.from + (def.to - def.from) * (1 - (1 - go) ^ 1.7)
-		local left = math.clamp((age - def.sweep) / def.fade, 0, 1)
-		local clear = math.max(1 - math.clamp(go * 3, 0, 1), left ^ 5)
-		local r = def.radius * (0.86 + 0.14 * go + 0.10 * left)
-		local rise = CFrame.new(0, 1.5 * left * left, 0)
-		if a then
-			show(a, age, x, rise * turned(head), Vector3.new(r, r * def.thick * (0.7 + 0.5 * go + 0.8 * left), r), clear)
+		local go = sat(age / def.sweep)
+		local gone = math.max(age - def.sweep, 0) / slow
+		local head = def.from + (def.to - def.from) * (1 - (1 - go) ^ 1.6)
+		local tail = def.from + (head - def.from) * 0.35 * sat(gone / SPENT[4]) -- it draws in after the fist
+		local grow = 1 + 0.10 * out3(gone / SPENT[4])
+		local r = def.radius * (0.9 + 0.1 * go) * grow
+		local way = math.sign(def.to - def.from)
+		local function at(u: number): (Vector3, Vector3, Vector3)
+			local t = math.rad(tail + (head - tail) * u)
+			local out = def.ahead * math.cos(t) + def.side * math.sin(t)
+			local on = (def.side * math.cos(t) - def.ahead * math.sin(t)) * way
+			local up = def.up * math.cos(lean) + out * math.sin(lean) -- opened like a bowl, toward whoever stands behind
+			return frame:PointToWorldSpace(def.middle + out * r), frame:VectorToWorldSpace(on), (frame:VectorToWorldSpace(up))
 		end
-		if b then
-			local wide = r * 0.95
-			show(b, age, x, rise * turned(head - way * (7 + 12 * left)), Vector3.new(wide, wide * def.thick * (1.1 + 1.2 * left), wide), 0.25 + 0.75 * clear)
+		local wide = def.wide * (0.45 + 0.55 * go) * grow
+		if paint then
+			wear(paint, ART.Slash[math.min(stageAt(gone, SPENT), 4)])
+			lay(paint, at, wide, EDGE_AT, if go < 0.04 then 1 else 0)
 		end
-		-- it sets light to the air it has passed
-		local step = math.floor(go * 4)
-		if step > lit then
-			lit = step
-			local p = (at * CFrame.Angles(0, -math.rad(head), 0) * CFrame.new(0, 0, -def.radius * 0.92)).Position
-			BellwetherFX.licks(p, Vector3.yAxis, def.radius * 0.30, 1, 0.42, 0.3)
-			BellwetherFX.embers(p, Vector3.yAxis, 2, 14)
+		if edge then
+			lay(edge, at, wide, EDGE_AT, if go < 0.04 then 1 else (gone / 0.15) ^ 1.4)
 		end
 	end, function()
-		drop(a)
-		drop(b)
+		free(paint)
+		free(edge)
 	end)
 end
 
---- A ring of fire that rolls outward from `pos`, square to `normal`, from radius `r0` to `r1`, and
---- rides `push` studs along the normal.
-function BellwetherFX.ring(pos: Vector3, normal: Vector3, r0: number, r1: number, life: number, push: number?)
+--- A stroke pulled straight behind something that charges: `head()` is its front and the way it goes.
+function BellwetherFX.comet(src: Model?, head: () -> (Vector3?, Vector3), stand: Vector3, long: number, wide: number, run: number)
+	local first, way = head()
+	if not first or not near(first) then
+		return
+	end
+	local pos: Vector3 = first
+	local up = unit(stand, Vector3.yAxis)
+	local paint, edge = strip("Slash", 4, 1, false, 0.6), strip("Edge", 4, 1, true, 0.8)
+	if edge then
+		wear(edge, EDGE)
+	end
+	live(src, run + SPENT[4], function(age)
+		if age <= run then
+			local p, w = head()
+			if p then
+				pos, way = p, w
+			end
+		end
+		local gone = math.max(age - run, 0)
+		local reach = long * out3(age / 0.16)
+		-- turned about its own length to show its face, without ever jumping to the other side
+		local face = unit(way:Cross(pos - eye.Position), up)
+		up = if face:Dot(up) < 0 then -face else face
+		local function at(u: number): (Vector3, Vector3, Vector3)
+			local back = 1 - u
+			return pos - way * (reach * back) + up * (0.35 * math.sin(back * 5 - age * 22) * back), way, up
+		end
+		if paint then
+			-- it flickers between the two hot pictures while it burns
+			local stage = if gone > 0 then stageAt(gone, SPENT) else 1 + math.floor(age / 0.05) % 2
+			wear(paint, ART.Slash[math.min(stage, 4)])
+			lay(paint, at, wide, EDGE_AT, 0)
+		end
+		if edge then
+			lay(edge, at, wide, EDGE_AT, gone / 0.12)
+		end
+	end, function()
+		free(paint)
+		free(edge)
+	end)
+end
+
+local OPENS = { 0.045, 0.11, 0.185, 0.26 }
+
+--- Flames thrown out of a hit, turned to whoever is looking.
+function BellwetherFX.bloom(pos: Vector3, size: number)
 	if not near(pos) then
 		return
 	end
-	local a, b = shell("Ring"), shell("Ring")
-	local up = normal.Unit
-	local side = up:Cross(if math.abs(up.Y) > 0.9 then Vector3.xAxis else Vector3.yAxis).Unit
-	local face = CFrame.fromMatrix(Vector3.zero, side, up) * CFrame.Angles(0, rand(0, 6), 0)
-	live(life, function(age, x)
-		local go = out3(x)
-		local r = r0 + (r1 / 1.45 - r0) * go -- the flames reach half as far again as the ring itself
-		local cf = CFrame.new(pos + up * ((push or 0) * go)) * face
-		local tall = r1 * (0.75 - 0.25 * go)
-		local clear = math.clamp((x - 0.7) / 0.3, 0, 1) ^ 2
-		if a then
-			show(a, age, x, cf * CFrame.Angles(0, 0.5 * go, 0), Vector3.new(r, tall, r), clear)
-		end
-		if b then
-			show(b, age, x, cf * CFrame.Angles(0, 2.1 - 0.7 * go, 0), Vector3.new(r * 0.86, tall * 1.4, r * 0.86), 0.2 + 0.8 * clear)
-		end
+	local s = strip("Bloom", 1, 1, false, 1.5)
+	if not s then
+		return
+	end
+	local turn = rand(0, 2 * math.pi)
+	live(nil, OPENS[4], function(age)
+		local wide = size * (0.55 + 0.45 * sat(age / 0.04) + 0.3 * out3(age / OPENS[4]))
+		local cf = eye * CFrame.Angles(0, 0, turn)
+		wear(s, ART.Bloom[math.min(stageAt(age, OPENS), 4)])
+		hang(s, pos, cf.RightVector, cf.UpVector, wide, wide, 0)
 	end, function()
-		drop(a)
-		drop(b)
+		free(s)
+	end)
+	lamp(pos - eye.LookVector, 2 + size * 0.15, 8 + size, 0.3)
+end
+
+local CURLS = { 0.1, 0.19, 0.28, 0.37 }
+
+--- A pair of ram's horns that curl out of a heavy blow, one to each side of `pos`.
+function BellwetherFX.horns(pos: Vector3, size: number)
+	if not near(pos) then
+		return
+	end
+	for _, side in { -1, 1 } do
+		local s = strip("Horn", 1, 1, false, 1.2)
+		if s then
+			live(nil, CURLS[4], function(age)
+				local go = out3(age / 0.14)
+				local late = out3(age / CURLS[4])
+				local wide = size * (0.35 + 0.65 * go + 0.12 * late)
+				-- it swings up and out from the blow as it unrolls
+				local cf = CFrame.fromMatrix(Vector3.zero, unit(eye.RightVector * Vector3.new(1, 0, 1), Vector3.xAxis), Vector3.yAxis)
+				local tilt = cf * CFrame.Angles(0, 0, side * (1.1 * (1 - go) - 0.15))
+				wear(s, ART.Horn[math.min(stageAt(age, CURLS), 4)])
+				hang(s, pos + cf.RightVector * (side * wide * 0.46) + Vector3.yAxis * (wide * 0.24 * go), tilt.RightVector * side, tilt.UpVector, wide, wide, 0)
+			end, function()
+				free(s)
+			end)
+		end
+	end
+end
+
+local RUNS = { 0.12, 0.22, 0.31, 0.4 }
+
+--- A ring of standing flames that runs out along the ground from radius `r0` to `r1`.
+function BellwetherFX.crown(ground: Vector3, r0: number, r1: number, tall: number)
+	if not near(ground) then
+		return
+	end
+	local s = strip("Wall", CROWN_SLICES, 3, false, 0.3)
+	if not s then
+		return
+	end
+	local turn = rand(0, 2 * math.pi)
+	live(nil, RUNS[4], function(age)
+		local go = out3(age / RUNS[4])
+		local r = r0 + (r1 - r0) * go
+		wear(s, ART.Wall[math.min(stageAt(age, RUNS), 4)])
+		lay(s, function(u: number): (Vector3, Vector3, Vector3)
+			local t = turn + u * 2 * math.pi
+			local out = Vector3.new(math.cos(t), 0, math.sin(t))
+			return ground + out * r, Vector3.new(-math.sin(t), 0, math.cos(t)), -(Vector3.yAxis + out * 0.45).Unit -- its hot edge is the bottom one
+		end, tall * (0.5 + 0.5 * sat(age / 0.06)), 0.97, 0)
+	end, function()
+		free(s)
 	end)
 end
 
---- A pillar of fire that jumps out of the ground, twists and lets go.
-function BellwetherFX.pillar(foot: Vector3, radius: number, height: number, life: number)
+--- A pillar of flame that jumps out of the ground.
+function BellwetherFX.plume(foot: Vector3, wide: number, tall: number)
 	if not near(foot) then
 		return
 	end
-	local a, b = shell("Pillar"), shell("Pillar")
-	local turn = rand(0, 6)
-	live(life, function(age, x)
-		local up = out3(x * 2.4)
-		local clear = math.clamp((x - 0.7) / 0.3, 0, 1) ^ 2
-		local r = radius * (0.55 + 0.45 * up)
-		local base = CFrame.new(foot + Vector3.new(0, height * 0.2 * x ^ 3, 0))
-		if a then
-			show(a, age, x, base * CFrame.Angles(0, turn + 3.2 * x, 0), Vector3.new(r, height * (0.15 + 0.85 * up), r), clear)
-		end
-		if b then
-			show(b, age, x, base * CFrame.Angles(0, turn + 2 + 4.6 * x, 0), Vector3.new(r * 0.72, height * (0.1 + 1.1 * up), r * 0.72), 0.1 + 0.9 * clear)
-		end
+	local s = strip("Plume", 1, 1, false, 0.9)
+	if not s then
+		return
+	end
+	local flip = if math.random() < 0.5 then -1 else 1
+	live(nil, RUNS[4], function(age)
+		local go = out3(age / 0.12)
+		local late = sat(age / RUNS[4])
+		local right = unit(eye.RightVector * Vector3.new(1, 0, 1), Vector3.xAxis)
+		local h = tall * (0.3 + 0.7 * go + 0.1 * late)
+		wear(s, ART.Plume[math.min(stageAt(age, RUNS), 4)])
+		hang(s, foot + Vector3.yAxis * (h * 0.48 + tall * 0.06 * late), right * flip, Vector3.yAxis, wide * (1.15 - 0.3 * late), h, 0)
 	end, function()
-		drop(a)
-		drop(b)
+		free(s)
 	end)
-end
-
---- An explosion that goes off along `dir`. `size` is about how far it reaches.
-function BellwetherFX.burst(pos: Vector3, dir: Vector3, size: number)
-	if not near(pos) then
-		return
-	end
-	local function balls(count: number, scale: number, speed: number, spread: number, life: number)
-		local e = emitter(spot(pos, dir, life))
-		flipbook(e, FIREBALL)
-		e.LightEmission, e.Brightness = 0.35, 1.2
-		local s = size * scale
-		e.Size = numbers(0, s * 0.75, 0.2, s, 1, s * 1.15)
-		e.Lifetime = NumberRange.new(life * 0.75, life)
-		e.Speed = NumberRange.new(speed * 0.4, speed)
-		e.SpreadAngle = Vector2.new(spread, spread)
-		e.Drag = 5
-		e.Acceleration = Vector3.new(0, 7, 0)
-		e.Rotation = NumberRange.new(0, 360)
-		e.RotSpeed = NumberRange.new(-40, 40)
-		e.ZOffset = 0.5
-		e:Emit(count)
-	end
-	balls(1, 0.85, 1, 0, 0.5)
-	balls(math.round(3 + size * 0.25), 0.40, size * 3.8, 66, 0.55)
-	BellwetherFX.licks(pos - Vector3.new(0, size * 0.12, 0), dir + Vector3.yAxis, size * 0.36, 3, 0.5, size * 0.28)
-	BellwetherFX.embers(pos, dir, math.round(8 + size * 1.4), 24 + size * 3)
-	soot(pos, Vector3.yAxis, size * 0.42, math.round(2 + size * 0.2))
-	lamp(pos + dir.Unit * 0.5, 2.2 + size * 0.2, 9 + size, 0.4 + size * 0.02)
-end
-
---- The road burns where something came down on it: a scorched patch whose cracks glow and cool, and
---- small fires standing round it.
-function BellwetherFX.scorch(pos: Vector3, size: number, ignore: { Instance }?)
-	if not near(pos) then
-		return
-	end
-	local params = RaycastParams.new()
-	params.FilterType = Enum.RaycastFilterType.Exclude
-	params.FilterDescendantsInstances = ignore or { folder :: Instance }
-	local hit = Workspace:Raycast(pos + Vector3.new(0, 3, 0), Vector3.new(0, -14, 0), params)
-	if not hit then
-		return
-	end
-	local patch = take("Char", 0)
-	if patch then
-		local glow = patch:FindFirstChildOfClass("SurfaceAppearance")
-		local n = hit.Normal
-		local side = n:Cross(if math.abs(n.Z) > 0.9 then Vector3.xAxis else Vector3.zAxis).Unit
-		-- each a hair higher than the last, or two that overlap would flicker through each other
-		local cf = CFrame.fromMatrix(hit.Position + n * rand(0.03, 0.07), side, n) * CFrame.Angles(0, rand(0, 6), 0)
-		put(patch, "Char", cf, Vector3.new(size * 0.5, 1, size * 0.5))
-		local shown = -1
-		live(4.5, function(age, x)
-			patch.Transparency = math.clamp((x - 0.6) / 0.4, 0, 1)
-			local heat = math.round(math.max(0, 1 - age / 2.6) ^ 1.5 * 12) / 12
-			if glow and heat ~= shown then
-				shown = heat
-				glow.EmissiveStrength = 5 * heat
-			end
-		end, function()
-			give(patch)
-		end)
-	end
-	BellwetherFX.licks(hit.Position, Vector3.yAxis, size * 0.17, math.round(3 + size * 0.35), 0.75, size * 0.42)
-	task.delay(0.35, BellwetherFX.licks, hit.Position, Vector3.yAxis, size * 0.11, math.round(2 + size * 0.25), 0.9, size * 0.38)
-	soot(hit.Position + Vector3.yAxis, Vector3.yAxis, size * 0.25, 3)
-end
-
---- Fire left standing on the road by something that ran over it.
-function BellwetherFX.wake(pos: Vector3, dir: Vector3)
-	BellwetherFX.licks(pos, Vector3.yAxis - dir * 0.6, 2.3, 3, 0.7, 1.3)
-	BellwetherFX.embers(pos, Vector3.yAxis - dir, 5, 22)
+	lamp(foot + Vector3.yAxis * 3, 3.2, 20, 0.45)
 end
 
 -- ------------------------------------------------------------------ running it
-function BellwetherFX.step(now: number, camera: Vector3)
+local last = 0
+function BellwetherFX.step(now: number, camera: CFrame)
 	eye = camera
+	local dt = math.clamp(now - last, 0, 0.1)
+	last = now
 	for i = #living, 1, -1 do
 		local l = living[i]
-		local age = now - l.start
-		if age >= l.life then
+		local pause = math.min(l.held, dt)
+		l.held -= pause
+		l.age += dt - pause
+		if l.age >= l.life then
 			table.remove(living, i)
 			l.done()
 		else
-			l.draw(math.max(age, 0), math.clamp(age / l.life, 0, 1))
+			l.draw(l.age)
 		end
 	end
 end
 
 function BellwetherFX.init(parent: Folder)
-	folder = parent
 	host = Instance.new("Part")
-	plain(host)
+	host.Anchored = true
+	host.CanCollide, host.CanQuery, host.CanTouch = false, false, false
 	host.Name = "BellwetherFire"
 	host.Transparency = 1
 	host.Size = Vector3.one * 0.05
 	host.CFrame = CFrame.identity
 	host.Parent = parent
 	task.spawn(function()
-		local shared = ReplicatedStorage:WaitForChild("Hollow"):WaitForChild("Combat")
-		local found = shared:WaitForChild("BellwetherFxKit", 20)
-		if not found then
-			return
+		local list: { string } = { EDGE, BellwetherFX.LICK }
+		for _, stages in ART :: { [string]: { string } } do
+			table.move(stages, 1, 4, #list + 1, list)
 		end
-		local list: { any } = found:GetDescendants()
-		table.insert(list, FIREBALL)
-		table.insert(list, LICK)
 		pcall(function()
-			ContentProvider:PreloadAsync(list)
+			ContentProvider:PreloadAsync(list :: any)
 		end)
-		kit = found
-		-- one shell in each flame, drawn once, too small and faint to see: the first cut would otherwise be bare
+		-- every picture drawn once, a speck in front of the camera: a texture is only sent to the screen
+		-- when it is first seen, and the first punch would be bare
 		local warm = {}
-		for frame = 1, FRAMES + DYING do
-			for _, shape in { "Arc", "Ring", "Pillar" } do
-				local p = take(shape, frame)
-				if p then
-					p.Transparency = 0.98
-					local cam = Workspace.CurrentCamera -- in view, or the textures are not sent to the screen
-					put(p, shape, if cam then cam.CFrame * CFrame.new(0, 0, -20) else CFrame.identity, Vector3.one * 0.05)
-					table.insert(warm, p)
-				end
+		for i, id in list do
+			local s = strip("Warm", 1, 1, false, 0)
+			if s then
+				wear(s, id)
+				table.insert(warm, { s = s, x = (i - #list / 2) * 0.02 })
 			end
 		end
-		task.wait(1)
-		for _, p in warm do
-			give(p)
+		local till = os.clock() + 1.5
+		while os.clock() < till do
+			local cam = Workspace.CurrentCamera
+			if cam then
+				local cf = cam.CFrame * CFrame.new(0, 0, -4)
+				for _, w in warm do
+					hang(w.s, cf.Position + cf.RightVector * w.x, cf.RightVector, cf.UpVector, 0.02, 0.02, 0.9)
+				end
+			end
+			task.wait()
 		end
+		for _, w in warm do
+			free(w.s)
+		end
+		ready = true
 	end)
 end
 

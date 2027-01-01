@@ -5,6 +5,7 @@ The tank. A huge horned gauntlet on each of the user's own arms, and one horned 
 - Aaron asked (Dec 26) for slower attacks, mostly the M1s, that do more damage and feel like a tank, but stay balanced.
 - Later that day he asked for the two fist tentacles to become gauntlets the user wears, each with a small stem to the back, and for the snake to be just a tail.
 - Then he found it dull next to the other kagune and the gauntlets a little too big, and asked for effects made for fire instead of the borrowed electric ones.
+- On Dec 31 he still found the effects a little odd and the snake tail too big. The fire was repainted in the style he liked on the other kagune, and the tail cut down.
 - Whether Bellwether goes in the official game is still open.
 
 Numbers are in `Combat/BellwetherMoves`, body poses in `Combat/Poses`, sounds in `Combat/MyriadSounds`. The models come from `blender/bellwether_kit.py`.
@@ -12,17 +13,17 @@ Numbers are in `Combat/BellwetherMoves`, body poses in `Combat/Poses`, sounds in
 ![[bellwether_molten_day.jpg]]
 *Standing, under a daytime sky.*
 
-![[bellwether_fire.jpg]]
-*Toll as it swings and as it lands, Knell, and Stampede.*
+![[bellwether_painted.jpg]]
+*Toll, Knell, Stampede and Devour, from the player's camera.*
 
-The version before this one: [[bellwether_gauntlets.jpg]].
+Earlier versions: [[bellwether_gauntlets.jpg]], then the simulated fire in [[bellwether_fire.jpg]].
 
 ## The gauntlets and the tail
 
 - **Gauntlets:** a bone fist, stepped plates, a coiled ram horn on each side and an elbow spike, in black glass and gold with molten cracks between the plates. They are about 16% smaller than the first ones (`GAUNT_WIDTH`, `GAUNT_LENGTH`); hitboxes did not change. They are fixed to the lower arms, so a punch is a body pose and the user really throws it.
 - **Stems:** one thin strand of muscle with three bone rings from each cuff to the upper back.
 - **Stance:** while the kagune is out, the arms stay bent under the weight.
-- **Tail:** trails behind in an S and swings against each punch. It only attacks in Devour.
+- **Tail:** trails behind in an S and swings against each punch. It is about 38% smaller than at first (`TAIL_SIZE` 0.5), so its head is smaller than a gauntlet. It only attacks in Devour.
 
 | Move | What the body does |
 |---|---|
@@ -39,18 +40,31 @@ The ground M1s now reach about 13.4 studs with their step, against 14.4 with the
 ## The fire
 
 - **On the body:** light is pumped down the stems into the fists and along the tail. Small flames sit on the horn tips, the elbow spikes and in the serpent's mouth. A wind-up heats the whole gauntlet until the hit lets it go.
-- **In the attacks:** burning cuts, rings, pillars of fire, fireballs, embers and scorched road. All of it is in `CombatController/BellwetherFX` and is used only by Bellwether. Nothing is shared with Stormline.
-- **How it burns:** `tools/ui_art/bellwether_flames.py` simulates a flame as a fluid and saves 14 frames: 8 burning, then 6 burning out. The shapes step through those frames, so a flame breaks up instead of fading.
-- **Shapes:** `blender/bellwether_fx_kit.py` makes the arc, ring, pillar and scorch. In Studio they are in `ReplicatedStorage.Hollow.Combat.BellwetherFxKit`, with the frames in its `Flames` folder (`EmissiveStrength` 0.8; higher turns white at night).
-- **If the arc is rebuilt**, copy its new size into `KIT` in BellwetherFX.
+- **In the attacks:** painted strokes with a white-hot edge, an orange body and charred tips. All of it is in `CombatController/BellwetherFX` and is used only by Bellwether.
+- **One clear shape for each blow.** The old fire piled arcs, rings, smoke and a fireball on one spot, which from behind the player was a shapeless ball that hid him.
+- **How it burns:** each shape has four paintings, from fresh to burnt out, so it tears into ink instead of fading. It stops with the hit-stop and is gone before the next punch lands.
+- **The paintings** come from `tools/ui_art/bellwether_paint.py`. They are drawn on Beams, which run a picture along its height, so the script saves Slash, Edge and Wall turned on their side. Keep that if they are repainted.
 
-| Asset | Id |
+| Move | What it paints |
 |---|---|
-| Shapes (model) | 117122164597444 (arc), 138638975286605 (ring, pillar, scorch) |
-| Flame 1 to 8 | 83090648833649, 130301518494262, 122651194068214, 106815659871377, 112665344765116, 129524236415779, 108975990856673, 79382248672833 |
-| Flame 9 to 14 | 94048829502719, 110374710152225, 127745139787775, 84921067292721, 136696836852444, 111913765416600 |
-| Fireball, small flame | 119835115887841, 102263651031431 |
-| Scorch, its glow | 116088054222931, 123658299250776 |
+| Toll, Peal | one slash along the path of the fist |
+| Maw | a slash closing in from each side |
+| Knell | two overhead slashes, then a ring and a pillar of flame and a pair of ram's horns |
+| Upheave | two rising slashes and a small pillar |
+| Felling | two falling slashes and the horns |
+| Stampede | a ring at the start, a stroke behind each fist, the horns and a second ring where it lands |
+| Devour | two burning jaws that shut on the target |
+| Every hit | flames thrown out of the target, and embers |
+
+| Painting | Ids, fresh to burnt out |
+|---|---|
+| Slash | 133071863989942, 91977894237919, 128410982625794, 84475482902075 |
+| Wall (ring) | 73894699133714, 125376646809633, 71851179430159, 105036164118055 |
+| Bloom (hit) | 121375475930557, 93382665124009, 94413420744626, 137611787768324 |
+| Plume (pillar) | 125450641289698, 127713043985819, 81421772928376, 94587792878336 |
+| Horn | 114807391167456, 85290554982645, 97831019281528, 135858270438192 |
+| Hot edge | 114557957612433 |
+| Small flames on the body | 86921538826781 |
 
 ## Speed and damage
 
@@ -87,7 +101,8 @@ Worked out from the move data with the PvP rules (80% damage, 8% less per attack
 
 ## Checked and not checked
 
-- Checked in Studio with the new look and fire, one player against a standing NPC: the M1 string (12, 12, 10, 20), the air combo (6, 17), Stampede (16), Devour (7), the block pose, 59 to 60 fps on Aaron's Mac, no new errors, and Stormline's own M1 effects.
-- One 0.5 s stall showed up in the air combo run while screenshots were being taken. It did not come back in later punch runs without screenshots, but the air combo itself was not repeated that way.
+- Checked in Studio with the painted fire, one player against a standing NPC, by day and by night: the M1 string (12, 12, 10, 20), Stampede (16), Devour (7), the block pose, 60 fps with no stalls during M1s on Aaron's Mac, no new script errors.
+- The air combo was only looked at. The test clicks came too late for the server to count its two hits, so its damage (6, 17) was last confirmed with the version before. Nothing in it changed but the fire.
+- The repo's `BellwetherMoves` and the shared combat scripts are behind the ones in the open Studio place, which other work has changed.
 - Checked before the redesign and not again: four M1s into a block break the guard on the fourth.
 - Not checked: two real players, real network lag, phones, being parried, the sparring partner.

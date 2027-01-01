@@ -12,7 +12,7 @@
 
 	It burns: molten light is pumped down the stems into the fists and along the tail, fire licks off
 	the points of the horns, and a wind-up heats the whole gauntlet until the hit lets it go. The
-	burning cuts, rings, pillars, explosions and scorched road are BellwetherFX.
+	painted strokes, blooms, horns, crowns and plumes of its attacks are BellwetherFX.
 
 	The gauntlets are fixed to the forearms, so the body poses (shared Combat/Poses) are the attacks,
 	and the stance held here (Poses.stance) keeps the arms bent under the weight. The tail is Myriad's
@@ -51,6 +51,7 @@ type Side = "R" | "L" | "Low"
 -- Overall size of the whole kagune: 1 is the large build, smaller keeps the
 -- screen clear in fights. Visual only; hit range, damage and timing never change.
 local KAGUNE_SIZE = 0.8
+local TAIL_SIZE = 0.5 -- the serpent alone, drawn smaller so that the gauntlets lead
 
 -- The pull-out, in seconds. The back swells, then each limb in turn tears through the skin. A stem
 -- runs down to its arm and the gauntlet closes over it from the elbow to the fist; the tail slides
@@ -161,10 +162,10 @@ type TailDef = {
 -- out of the small of the back, down, and away behind in an S with the head carried low
 local TAIL: TailDef = {
 	segs = 12,
-	spacing = 0.82 * KAGUNE_SIZE,
-	width = 1.18 * KAGUNE_SIZE,
-	headSize = 1.0 * KAGUNE_SIZE,
-	root = 1.0 * KAGUNE_SIZE,
+	spacing = 0.82 * TAIL_SIZE,
+	width = 1.18 * TAIL_SIZE,
+	headSize = 1.0 * TAIL_SIZE,
+	root = 1.0 * TAIL_SIZE,
 	anchor = Vector3.new(0, -0.05, 0.32),
 	c1 = Vector3.new(3.4, -1.4, 4.2) * KAGUNE_SIZE,
 	c2 = Vector3.new(5.6, -1.6, -3.6) * KAGUNE_SIZE,
@@ -487,11 +488,11 @@ local function fireAt(at: Attachment, size: number): ParticleEmitter
 	local e = Instance.new("ParticleEmitter")
 	e.Name = "Fire"
 	e.Texture = Fire.LICK
-	e.FlipbookLayout = Enum.ParticleFlipbookLayout.Grid8x8
+	e.FlipbookLayout = Enum.ParticleFlipbookLayout.Grid4x4
 	e.FlipbookMode = Enum.ParticleFlipbookMode.OneShot
-	e.LightEmission, e.LightInfluence, e.Brightness = 0.6, 0, 1.5
+	e.LightEmission, e.LightInfluence, e.Brightness = 0.1, 0, 1.1
 	e.Size = numbers(0, size * 0.45, 0.4, size, 1, size * 0.6)
-	e.Transparency = numbers(0, 1, 0.15, 0.25, 0.6, 0.5, 1, 1)
+	e.Transparency = numbers(0, 0.2, 0.1, 0, 0.9, 0, 1, 0.6)
 	e.Lifetime = NumberRange.new(0.3, 0.55)
 	e.Speed = NumberRange.new(0.4, 1.4)
 	e.EmissionDirection = Enum.NormalId.Top
@@ -499,7 +500,7 @@ local function fireAt(at: Attachment, size: number): ParticleEmitter
 	e.Acceleration = Vector3.new(0, 5, 0)
 	e.Rotation = NumberRange.new(-20, 20)
 	e.RotSpeed = NumberRange.new(-40, 40)
-	e.VelocityInheritance = 0.25
+	e.LockedToPart = true -- it whips about too fast for fire to be left behind
 	e.Rate = 0
 	e.Parent = at
 	return e
@@ -633,7 +634,6 @@ local function buildTail(def: TailDef, folder: Model): Tail
 		strands = strands,
 		strandsShown = true,
 	}
-	tail.breath.LockedToPart = true -- it whips about too fast for fire to be left behind
 	for i, seg in segs do
 		lit(tail.glowing, seg.body, "Scale", i / def.segs)
 		lit(tail.glowing, seg.crest, "Crest", i / def.segs)
@@ -797,7 +797,7 @@ local function drawTail(rig: Rig, tail: Tail, clock: number)
 		local w = def.width * widthAt((i - 0.5) / links) * gw
 		-- each ring of scales runs on under the next, so no gap opens on a bend
 		putKit(seg.body, P, T:Cross(N), T, Vector3.new(w, math.max(len, 0.02) * 1.36, w))
-		local size = 0.8 * KAGUNE_SIZE * gw * (0.25 + 0.75 * open) * (1.1 - 0.35 * (i / links))
+		local size = 0.8 * TAIL_SIZE * gw * (0.25 + 0.75 * open) * (1.1 - 0.35 * (i / links))
 		putKit(seg.crest, P + N * (w * 0.44), N * (0.2 + 0.8 * open) - T * (0.9 * (1 - open)), T, Vector3.new(size, size, size))
 	end
 
@@ -1319,7 +1319,7 @@ local function burn(rig: Rig, clock: number, dt: number)
 		end
 		local out = seen and grown >= 0.8
 		for _, e in arm.burns do
-			e.Rate = if out then 9 + 26 * math.min(heat, 1.2) else 0
+			e.Rate = if out then 6 + 7 * math.min(heat, 1.2) else 0
 		end
 		arm.embers.Rate = if out then 5 + 30 * math.min(heat, 1.2) else 0
 		arm.lamp.Enabled = seen and grown > 0.3
@@ -1330,7 +1330,7 @@ local function burn(rig: Rig, clock: number, dt: number)
 	for _, g in tail.glowing do
 		shine(g, 0.65 + (1.3 + bite) * pumped(g.along, clock, if devour then 1.6 else 0.4, 0) + bite * 0.7 + 1 - tail.growth.armour)
 	end
-	tail.breath.Rate = if seen and tail.growth.armour >= 1 then (if devour then 40 else 7) else 0
+	tail.breath.Rate = if seen and tail.growth.armour >= 1 then (if devour then 18 else 4) else 0
 end
 
 local function yawOf(look: Vector3): number
@@ -1373,7 +1373,7 @@ local function step()
 	table.clear(bulkParts)
 	table.clear(bulkCFrames)
 	local camera = Workspace.CurrentCamera
-	Fire.step(clock, if camera then camera.CFrame.Position else Vector3.zero)
+	Fire.step(clock, if camera then camera.CFrame else CFrame.identity)
 
 	for model, rig in rigs do
 		if not model.Parent then
@@ -1500,8 +1500,8 @@ function Bellwether.shudder(model: Model)
 		a.heat, b.heat = 1.6, 1.6
 		local aim = model:GetPivot().LookVector
 		local mid = (a.tipPos + b.tipPos) / 2 + aim * 0.8
-		Fire.ring(mid, aim, 0.8, 4.4, 0.35)
-		Fire.embers(mid, aim, 14, 34)
+		Fire.bloom(mid, 5)
+		Fire.embers(mid, aim, 8, 30)
 	end
 end
 
@@ -1529,8 +1529,8 @@ function Bellwether.hide(model: Model)
 	end
 end
 
---- What a move does to the air and the road: fire dragged behind the fists, a ring of it where
---- they land, a pillar and burning road under a slam.
+--- What a move paints: the stroke of each fist, and what bursts out where a heavy one comes down. The
+--- bloom on a target is `Bellwether.hit`.
 local function impactAt(model: Model, rig: Rig, strike: Strike)
 	local id = strike.move.id
 	local function at(t: number, fn: (root: BasePart, aim: Vector3) -> ())
@@ -1541,125 +1541,107 @@ local function impactAt(model: Model, rig: Rig, strike: Strike)
 			end
 		end)
 	end
-	-- fire dragged along a circle round the chest. tilt: degrees it rolls (90 stands it up)
-	local function cut(t: number, tilt: number, def: Fire.Cut, up: number, ahead: number, side: number?)
-		local face = if math.abs(tilt) < 45 then CFrame.Angles(math.rad(16), 0, 0) else CFrame.Angles(0, math.rad(if tilt > 90 then -28 else 28), 0)
-		local place = CFrame.new(side or 0, up, -ahead) * face * CFrame.Angles(0, 0, math.rad(tilt))
+	local X, Y, Z = Vector3.xAxis, Vector3.yAxis, Vector3.zAxis
+	local function cut(t: number, def: Fire.Cut)
 		at(t, function(root)
-			Fire.cut(function()
-				return if root.Parent then root.CFrame * place else nil
+			Fire.cut(model, function()
+				return if root.Parent then root.CFrame else nil
 			end, def)
 		end)
 	end
-	local up = Vector3.yAxis
+	--- A hook: level, rolled `roll` degrees about the way we face, from its own side across the front.
+	local function hook(t: number, side: number, roll: number, radius: number, wide: number, to: number, sweep: number)
+		local turn = CFrame.Angles(0, 0, math.rad(roll * side))
+		cut(t, { ahead = -Z, side = turn * (X * side), up = turn * Y, middle = Vector3.new(0, 0.1, -0.6), radius = radius, wide = wide, from = 112, to = to, sweep = sweep })
+	end
+	--- Both fists, over the top or up from below, with the flames spread to either side like wings.
+	local function pair(t: number, from: number, to: number, radius: number, wide: number, sweep: number)
+		for _, side in { -1, 1 } do
+			local out = CFrame.Angles(0, 0, math.rad(-14 * side))
+			cut(t, { ahead = -Z, side = out * Y, up = out * (X * side), middle = Vector3.new(0.9 * side, 0.4, -0.5), radius = radius, wide = wide, from = from, to = to, sweep = sweep })
+		end
+	end
+	local up = Y
 	local mine = model == Players.LocalPlayer.Character
 	local hitAt = strike.move.hitAt
 	if id == "Toll" or id == "Peal" then
-		local s = if id == "Toll" then 1 else -1
-		cut(hitAt - 0.12, -8 * s, { radius = 5.6, thick = 0.8, from = 100 * s, to = -38 * s, sweep = 0.12, fade = 0.3 }, 0.7, 0.4)
-		at(hitAt - 0.02, function(root, aim)
-			local fist = root.Position + aim * 5 + up * 0.8
-			Fire.ring(fist, aim, 0.8, 4.8, 0.36, 2.5)
-			Fx.airRing(fist, aim, 1, 4.5, 5, 0.2)
-		end)
+		hook(hitAt - 0.11, if id == "Toll" then 1 else -1, 14, 6.4, 6, -66, 0.14)
 	elseif id == "Maw" then
-		cut(hitAt - 0.11, -6, { radius = 5.4, thick = 0.8, from = 105, to = -8, sweep = 0.11, fade = 0.28 }, 0.7, 0.4)
-		cut(hitAt - 0.11, 6, { radius = 5.4, thick = 0.8, from = -105, to = 8, sweep = 0.11, fade = 0.28 }, 0.7, 0.4)
-		at(hitAt - 0.01, function(root, aim) -- the two fists ring together
-			local clap = root.Position + aim * 4.6 + up * 0.8
-			Fire.ring(clap, root.CFrame.RightVector, 0.6, 6, 0.42)
-			Fire.burst(clap, up, 5)
-			Fire.embers(clap, up, 14, 34)
-			Fx.shockRing(clap, aim, 0.8, 5, 0.18)
-		end)
-	elseif id == "Knell" then
 		for _, side in { -1, 1 } do
-			cut(hitAt - 0.13, 90 + 9 * side, { radius = 6.6, thick = 0.8, from = 135, to = -48, sweep = 0.13, fade = 0.32 }, 0.5, 0.5, 1.1 * side)
+			hook(hitAt - 0.11, side, -10, 5.8, 5, 8, 0.12)
 		end
+	elseif id == "Knell" then
+		pair(hitAt - 0.14, 150, -38, 6.4, 5, 0.15)
 		at(hitAt, function(root, aim)
-			local ground = root.Position + aim * 6 - up * 2
-			for _, side in { -1, 1 } do
-				Fx.slam(ground + root.CFrame.RightVector * (1.6 * side) - up * 0.5, side == 1)
-			end
-			Fire.scorch(ground, 15, { model, fxFolder })
-			Fire.pillar(ground - up * 0.8, 3.4, 11, 0.7)
-			Fire.burst(ground + up, up, 9)
-			Fire.ring(ground - up * 0.6, up, 1.5, 14, 0.6)
+			local ground = root.Position + aim * 6 - up * 2.9
+			Fire.crown(ground, 2, 9, 4.6)
+			Fire.plume(ground, 8, 13)
+			Fire.horns(ground + up * 2.4, 7.5)
+			Fire.embers(ground + up, up, 20, 46)
 			if mine then
 				Fx.shake(0.6, 0.4)
 			end
 		end)
 	elseif id == "Upheave" then
-		for _, side in { -1, 1 } do
-			cut(hitAt - 0.13, 90 + 8 * side, { radius = 6.2, thick = 0.8, from = -80, to = 110, sweep = 0.14, fade = 0.32 }, 0.6, 0.4, 1.1 * side)
-		end
+		pair(hitAt - 0.12, -75, 105, 6, 4.4, 0.15)
 		at(hitAt - 0.01, function(root, aim)
-			Fire.pillar(root.Position + aim * 4.5 - up * 2.8, 2, 9, 0.5)
-			Fire.ring(root.Position + aim * 4.5 - up * 2.4, up, 1, 5.5, 0.4)
-			Fire.embers(root.Position + aim * 4.5, up, 12, 40)
+			Fire.plume(root.Position + aim * 4.8 - up * 2.9, 5.5, 10)
 		end)
 	elseif id == "Felling" then
-		for _, side in { -1, 1 } do
-			cut(hitAt - 0.12, 90 + 8 * side, { radius = 6.2, thick = 0.8, from = 125, to = -55, sweep = 0.12, fade = 0.3 }, 0.4, 0.4, 1.1 * side)
-		end
+		pair(hitAt - 0.12, 135, -50, 6, 4.6, 0.13)
 		at(hitAt, function(root, aim)
-			Fire.ring(root.Position + aim * 4.5 - up * 1.5, up, 1, 7, 0.4, -5)
+			Fire.horns(root.Position + aim * 5 - up * 0.5, 6.5)
 		end)
 	elseif id == "Stampede" then
-		at(hitAt - 0.34, function(root, aim)
-			local ground = root.Position - aim * 1.5 - up * 2
-			Fx.slam(ground - up * 0.5, true) -- it pushes off
-			Fire.ring(ground - up * 0.6, up, 1, 7, 0.45)
-			Fire.scorch(ground, 7, { model, fxFolder })
-			Fire.embers(ground + up * 0.6, up - aim, 14, 40)
+		at(hitAt - 0.34, function(root)
+			Fire.crown(root.Position - up * 2.9, 1, 5.5, 3)
 			if mine then
 				Fx.speedLines(0.4)
 				Fx.punchFov(9, 0.45)
 			end
 		end)
-		for k = 0, 3 do
-			at(hitAt - 0.28 + 0.07 * k, function(root, aim)
-				Fire.ring(root.Position + aim * 3.5 + up * 0.4, -aim, 1.2, 4.6, 0.36, 4)
-				Fire.wake(root.Position - up * 2.9, aim) -- it leaves the road burning
-				if k % 2 == 0 then
-					Fx.afterimage(model, 0.24, MOLTEN.lit)
-				end
+		at(hitAt - 0.32, function(root)
+			for i, arm in rig.arms do
+				local side = if i == 1 then 1 else -1
+				Fire.comet(model, function()
+					return if root.Parent then arm.tipPos + root.CFrame.LookVector * 0.8 else nil, root.CFrame.LookVector
+				end, root.CFrame.RightVector * side + up * 0.7, 10, 4.4, 0.32)
+			end
+		end)
+		for k = 0, 1 do
+			at(hitAt - 0.28 + 0.14 * k, function()
+				Fx.afterimage(model, 0.24, MOLTEN.lit)
 			end)
 		end
-		at(hitAt - 0.03, function(root, aim)
+		at(hitAt - 0.02, function(root, aim)
 			Fx.wake(root.Position, aim) -- the road splits ahead of the fists
-			local front = root.Position + aim * 6 + up * 0.5
-			Fire.burst(front, aim, 10)
-			Fire.ring(front, aim, 1.5, 8.5, 0.5, 3)
-			Fire.scorch(front - up * 2, 12, { model, fxFolder })
+			local front = root.Position + aim * 6
+			Fire.horns(front + up * 0.6, 9)
+			Fire.crown(front - up * 2.9, 1.5, 7.5, 3.8)
+			Fire.embers(front, aim + up * 0.4, 22, 50)
 			if mine then
 				Fx.shake(0.5, 0.35)
 			end
 		end)
 	elseif id == "Devour" then
-		at(hitAt - 0.08, function(root, aim)
-			local from = root.Position + aim * 4 + up * 0.5
-			Fire.ring(from, aim, 0.8, 4.4, 0.36, 5)
-			Fire.embers(from, aim, 10, 46)
+		at(hitAt - 0.1, function(root)
+			Fire.comet(model, function()
+				return if rig.tail.tipPos.Magnitude > 0 and root.Parent then rig.tail.tipPos else nil, root.CFrame.LookVector
+			end, up, 9, 3, 0.12)
 		end)
-		at(hitAt, function()
-			Fire.burst(rig.tail.tipPos, up, 6)
-		end)
+		-- a pair of burning jaws that shut on whoever it bites
+		local bite = CFrame.Angles(0, 0, math.rad(-62)) -- over one shoulder and under the other, so that both can be seen past his back
+		for _, jaw in { -1, 1 } do
+			local out = bite * (Y * jaw)
+			cut(hitAt - 0.06, { ahead = out, side = bite * (X * jaw), up = out, middle = Vector3.new(0, 0.9, -6), radius = 3.7, wide = 3.6, from = -82, to = 82, sweep = 0.1 })
+		end
 	end
 end
 
---- A strike landed: it bursts into fire where it hit.
+--- A strike landed: fire bursts out of the target.
 function Bellwether.hit(model: Model, pos: Vector3, aim: Vector3, heavy: boolean)
-	local rig = rigs[model]
-	Fire.burst(pos, aim + Vector3.new(0, 0.3, 0), if heavy then 8 else 5.5)
-	if heavy or not rig then
-		return
-	end
-	for _, arm in rig.arms do
-		if arm.heat > 0.7 then
-			arm.embers:Emit(10)
-		end
-	end
+	Fire.bloom(pos - aim * 0.5, if heavy then 9 else 6.8)
+	Fire.embers(pos, aim + Vector3.new(0, 0.3, 0), if heavy then 16 else 9, if heavy then 48 else 36)
 end
 
 function Bellwether.strike(model: Model, moveId: string)
@@ -1699,6 +1681,7 @@ end
 function Bellwether.freeze(model: Model, duration: number)
 	local rig = rigs[model]
 	local strike = rig and rig.strike
+	Fire.freeze(model, duration)
 	if strike then
 		strike.freezeUntil = math.max(strike.freezeUntil, os.clock() + duration)
 	end
