@@ -49,7 +49,7 @@ It is now about 9 studs long: five curved steel fangs on a spine that is open li
 
 At night there is little for metal to reflect, so the metal maps stay at about 0.55 to 0.75. That lets street light show on the steel.
 
-The sounds are new too: cleaves, jets, a saw bite, a lock click for each of the five teeth, a toll when the last tooth goes in, and a scream for Redline. They are made from scratch in `ratchet_sounds.py`, as one recording with the takes laid end to end.
+Every sound is a real recording (Pro Sound Effects, free on the Creator Store), layered the way film sound is: cloth, chain and a few winch clicks as it is hauled back, one cough of air from the pipes, a low rush from a swung iron tube, then a giant axe and a machete for the hit. Deadfall and Overwind add an axe on concrete, broken stone and a quiet metal crash. Redline is a winch, a chainsaw and steam. Each has several takes, so no two swings sound the same. The first set was made by computer and sounded like it, and the five teeth played a little tune; both are gone.
 
 Aaron then found the blade still dull and the M1s too light. The fangs are now near-black folded steel with wide mirror-pale bevels, and a lit line runs along every cutting edge so they read as sharp on a dark street. A glint runs up the five points every few seconds and just before each cut. The M1s are new: both hands on the grip, a slow haul back, then the blade falls and drags him into a deep step. Down, a full spin, a heave up, then overhead into the road. The wake is a true curve drawn from where the blade went, not a straight-edged trail.
 
@@ -87,9 +87,9 @@ Teeth slip 12 s after the last one was wound. They show on the drum itself and a
 ### Where it is
 
 - Scripts: `src/sides/ratchet/`. `Gears`, `RatchetMoves` and `RatchetPoses` go in `ReplicatedStorage.Hollow.Combat`, `Gear` under the server's CombatService, `Ratchet` and `GearBar` under the client's CombatController.
-- Model: `blender/warden/ratchet.py` builds the twelve parts and bakes their maps, `ratchet_icons.py` paints the icons from them, `ratchet_sounds.py` makes the sounds. In Studio the parts are `ReplicatedStorage.Hollow.Combat.RatchetKit`. Which sound plays when is in `KaguneVoices` and `Devours`, in Studio only.
-- Uploaded: model 122589249980600, sound 86396887363349. Maps as colour, normal, metal, rough, glow: fangs 1 to 3 133246563087023, 97710897202680, 74623016276074, 114946522015619, 127854662891440; fangs 4 and 5 109933854122682, 105601334852494, 123161236390154, 93449252539571, 111145651476297; spine 108115537644097, 73860967123961, 107019658490979, 124607149972390, 134498501030117; hub, grip and back plate 71007519397157, 98846375531834, 94943914896552, 84867606169777, 78092496145994; wheel, teeth and chain 74866068299300, 120037952264037, 123577178717140, 112562961808584, 80895949187426. Icons 110174407099631, menu picture 89448786345721.
-- The older versions are kept in `ServerStorage.Ratchet_v1`: the first thin blade, `RatchetKit_v2`, `RatchetKit_v3`, `RatchetKit_v4` with its moves and poses, and the old sounds as `KaguneVoices_v3`. Nothing uses them.
+- Model: `blender/warden/ratchet.py` builds the twelve parts and bakes their maps, `ratchet_icons.py` paints the icons from them. In Studio the parts are `ReplicatedStorage.Hollow.Combat.RatchetKit`. Which sound plays when is in `KaguneVoices` and `Devours`, in Studio only; Ratchet's part is copied in `src/sides/ratchet/RatchetSounds.luau`.
+- Uploaded: model 122589249980600. Maps as colour, normal, metal, rough, glow: fangs 1 to 3 133246563087023, 97710897202680, 74623016276074, 114946522015619, 127854662891440; fangs 4 and 5 109933854122682, 105601334852494, 123161236390154, 93449252539571, 111145651476297; spine 108115537644097, 73860967123961, 107019658490979, 124607149972390, 134498501030117; hub, grip and back plate 71007519397157, 98846375531834, 94943914896552, 84867606169777, 78092496145994; wheel, teeth and chain 74866068299300, 120037952264037, 123577178717140, 112562961808584, 80895949187426. Icons 110174407099631, menu picture 89448786345721.
+- The older versions are kept in `ServerStorage.Ratchet_v1`: the first thin blade, `RatchetKit_v2`, `RatchetKit_v3`, `RatchetKit_v4` with its moves and poses, and the older sounds as `KaguneVoices_v3` and `_v4` (the computer-made recording is 86396887363349). Nothing uses them.
 - Edited in Studio only, as the repo has no copy of them: AristocratPoses (now shared by any held blade; a key's `both` puts the left hand on the grip too), Poses, MarrowLash, Kits, Devours, Downed, CombatService, DownService, CombatController and its Hud, KaguneVoice, KaguneVoices, PromptController, DownController, PvPController, MenuController and its Pages, Ui.Theme, Ui.Art. Most are kept as they were in `ServerStorage.Combat_before_Ratchet`.
 
 ### Checked
@@ -98,7 +98,7 @@ In a Studio playtest with one player against the sparring partner: drawing, the 
 
 With the fanged sword, these were played again: drawing, the four-hit combo (7, 7, 10, 15), Drive, Brace with nothing to catch, Overwind, Redline, finishing, sheathing and the menu pages. Not played again: the air combo, Brace catching a hit, block, changing side and Aristocrat.
 
-Not checked: two real players, phone, gamepad, and how the sounds come across. The clips load and start with each move, but nobody has listened to them in a fight.
+Not checked: two real players, phone, gamepad, and how the sounds come across. All 63 takes load, start with each move and measure about as loud as the kagune sounds, but Claude cannot hear them.
 
 ## The choice of side
 

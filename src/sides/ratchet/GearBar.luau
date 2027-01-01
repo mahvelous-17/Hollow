@@ -20,7 +20,7 @@ local WIDTH, HEIGHT = GAP * (Gears.MOST - 1) + 40, 40
 local COLD, HOT = Color3.fromRGB(120, 214, 255), Color3.fromRGB(255, 92, 38)
 local WHITE = Color3.new(1, 1, 1)
 local MIDDLE = Vector2.new(0.5, 0.5)
-local STEPS = { 0, 2, 4, 7, 9 } -- semitones: every tooth is heard higher than the one before
+local STEPS = { 0, 0.4, 0.8, 1.2, 1.6 } -- semitones: the spring tightens a little with every tooth
 local WARN = 3 -- seconds before they slip that they start to waver
 
 export type Bar = { holder: Frame, set: (teeth: number, left: number, redline: number) -> (), show: (on: boolean) -> () }
