@@ -1,8 +1,9 @@
 --!strict
 --[[
 	The Skills page of the menu: the tree of one weapon at a time, growing out of its sign. Three branches,
-	each splitting into two paths that meet again in the branch's last skill. What is owned is crimson, what
-	can be taken is bright, what cannot is asleep. The words, the price and the button are on the left.
+	each splitting into two paths that meet again in the branch's last skill. They hang in the night sky like
+	constellations, each branch in its own colour; what is owned shines (Heavens). The words, the picture, the
+	price and the button are on the left.
 	Trees, prices and rules: shared Combat/SkillTrees. The server decides (ProgressService).
 ]]
 local Players = game:GetService("Players")
@@ -18,7 +19,7 @@ local Kit = require(Ui:WaitForChild("Kit"))
 local Sound = require(Ui:WaitForChild("Sound"))
 local State = require(Ui:WaitForChild("State"))
 local Theme = require(Ui:WaitForChild("Theme"))
-local Ritual = require(script:WaitForChild("Ritual"))
+local Heavens = require(script:WaitForChild("Heavens"))
 
 local player = Players.LocalPlayer
 local C, T = Theme.Color, Theme.Text
@@ -31,8 +32,8 @@ local COLUMN = { 150, 430, 710 }
 -- by the number in a skill's id: how far from the middle of its branch, and how high
 local SPOT = { Vector2.new(0, 378), Vector2.new(-68, 282), Vector2.new(-68, 186), Vector2.new(68, 282), Vector2.new(68, 186), Vector2.new(0, 92) }
 local LINKS = { { 1, 2 }, { 2, 3 }, { 3, 6 }, { 1, 4 }, { 4, 5 }, { 5, 6 } }
-local EDGE = { "SlotMain", "SlotEdge", "SlotEdge", "SlotEdge", "SlotEdge", "SlotLast" }
-local SIZE = { 62, 56, 56, 56, 56, 70 }
+local SIZE = { 72, 62, 62, 62, 62, 88 }
+local BRUSH = Color3.fromRGB(116, 78, 214)
 
 -- what stands for a trait; a move has its own painting
 local TRAIT_ART: { [string]: string } = {
@@ -61,7 +62,7 @@ local function artOf(form: string, node: SkillTrees.Node): string
 	return if art and Art.has(art) then art else own
 end
 
-type Spot = { node: SkillTrees.Node, slot: Kit.Slot, size: UIScale, name: TextLabel, at: Vector2, show: Kit.Fade }
+type Spot = { node: SkillTrees.Node, gem: Heavens.Gem, color: Color3, size: UIScale, name: TextLabel, at: Vector2, show: Kit.Fade }
 type Vein = { stroke: Kit.Stroke, from: string?, to: string, wait: number, a: Vector2, b: Vector2 }
 
 return function(Pages: any)
@@ -94,7 +95,7 @@ return function(Pages: any)
 		for b, x in COLUMN do
 			tops[b] = Vector2.new(x, SPOT[6].Y)
 		end
-		local ritual = Ritual(web, ROOT, COLUMN, tops, function()
+		local heavens = Heavens.new(page, web, ROOT, COLUMN, tops, function()
 			return State.menuOpen and page.Visible
 		end)
 		local tree = Kit.box({ Name = "Grown", Size = UDim2.fromScale(1, 1) }, web)
@@ -108,13 +109,15 @@ return function(Pages: any)
 		local pickers: { { form: string, sign: ImageLabel, line: Frame, over: boolean } } = {}
 
 		local name = Kit.letters("", 26, { Position = UDim2.fromOffset(0, 56), MaxWidth = 190 }, left)
-		local points = Kit.letters("", 26, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromOffset(WIDE, 56), Color = C.RedSoft, MaxWidth = 60 }, left)
+		local points = Kit.letters("", 26, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromOffset(WIDE, 56), Color = Heavens.GOLD, MaxWidth = 60 }, left)
 		local levelText = Kit.text("", { Position = UDim2.fromOffset(0, 92), TextSize = 15, TextColor3 = C.Mute }, left)
 		local pointText = Kit.text("", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromOffset(WIDE, 92), TextSize = 15, TextColor3 = C.Mute }, left)
 		local bar = Kit.bar(WIDE, 3, { Name = "Xp", Position = UDim2.fromOffset(0, 118) }, C.Bone, C.Paper, left)
 
 		local owner = tools.small("", 0, 142, left)
-		local title = Kit.letters("", 30, { Position = UDim2.fromOffset(0, 166), MaxWidth = WIDE }, left)
+		local title = Kit.letters("", 30, { Position = UDim2.fromOffset(0, 166), MaxWidth = WIDE - 84 }, left)
+		local stone = Art.sprite("GemGlass", { Name = "Picture", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(WIDE - 34, 172), Size = UDim2.fromOffset(88, 88) }, left)
+		local art = Art.sprite("Lash", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(46, 46) }, stone)
 		tools.rule(210, WIDE, left)
 		local text = Kit.text("", { Position = UDim2.fromOffset(0, 224), Size = UDim2.fromOffset(WIDE, 116), TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, TextColor3 = C.Bone }, left)
 		local note = Kit.text("", { Position = UDim2.fromOffset(0, 346), Size = UDim2.fromOffset(WIDE, 40), TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Bottom, TextSize = 15, TextColor3 = C.Mute }, left)
@@ -124,7 +127,7 @@ return function(Pages: any)
 		local face = Kit.face(button)
 		local plate = Kit.make("Frame", { Name = "Plate", Size = UDim2.fromScale(1, 1), BackgroundColor3 = C.Ink, BackgroundTransparency = 0.3 }, face)
 		local edge = Kit.make("UIStroke", { Color = C.Paper, Thickness = 1, Transparency = 0.5, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, plate)
-		local paint = Kit.stroke("Brush", { AnchorPoint = Vector2.new(0.445, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(190, 46), ImageColor3 = C.Red, ZIndex = 2 }, face)
+		local paint = Kit.stroke("Brush", { AnchorPoint = Vector2.new(0.445, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(190, 46), ImageColor3 = BRUSH, ZIndex = 2 }, face)
 		local word = Kit.letters("Unlock", 21, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), ZIndex = 3 }, face)
 		local overTake = false
 
@@ -143,10 +146,9 @@ return function(Pages: any)
 			local on, have = id == chosen, owned[id] == true
 			local fits, _, shut = SkillTrees.fits(form, owned, id)
 			local ready = not have and may(id)
-			s.slot.mode(if have then (if on then "lit" else "mine") elseif over or (on and not shut) then "over" elseif fits and ready then "rest" else "asleep")
-			s.slot.hold(on)
-			s.name.TextColor3 = if have or on then C.Paper elseif ready then C.Bone else C.Mute
-			s.name.TextTransparency = if shut and not on then 0.55 elseif have or on or ready then 0 else 0.25
+			s.gem.set(have, fits and ready, shut == true, on, over)
+			s.name.TextColor3 = if have or on then C.Paper elseif ready then C.Bone else C.Mute:Lerp(C.Bone, 0.5)
+			s.name.TextTransparency = if shut and not on then 0.4 elseif have or on or ready then 0 else 0.1
 			Kit.tween(s.size, Theme.Tween.Settle, { Scale = if on then 1.14 elseif over then 1.07 else 1 })
 		end
 
@@ -155,18 +157,20 @@ return function(Pages: any)
 				local have = owned[v.to] and (v.from == nil or owned[v.from])
 				local _, _, shut = SkillTrees.fits(form, owned, v.to)
 				local near = not have and (v.from == nil or owned[v.from]) and not shut
+				local color = spots[v.to].color
 				Kit.tween(v.stroke.frame, Theme.Tween.Fade, {
-					ImageColor3 = if have then C.Red:Lerp(WHITE, 0.06) else C.Paper,
-					ImageTransparency = if have then 0 elseif near then 0.5 elseif shut then 0.9 else 0.76,
+					ImageColor3 = if have then color:Lerp(WHITE, 0.45) elseif shut then C.Mute else color:Lerp(WHITE, 0.15),
+					ImageTransparency = if have then 0 elseif near then 0.25 elseif shut then 0.84 else 0.58,
+					Size = UDim2.fromOffset((v.b - v.a).Magnitude, if have then 46 else 24),
 				})
-				ritual.spark(v, have == true, v.a, v.b, tree)
+				heavens.spark(v, have == true, v.a, v.b, color, tree)
 			end
 			for b, branch in SkillTrees.TREES[form] do
 				local n = 0
 				for _, node in branch.nodes do
 					n += if owned[node.id] then 1 else 0
 				end
-				ritual.moon(b, n, owned[branch.nodes[6].id] == true)
+				heavens.branch(b, n, owned[branch.nodes[6].id] == true)
 			end
 		end
 
@@ -184,6 +188,10 @@ return function(Pages: any)
 
 			owner.Text = branch.name .. (if node.n == 6 then ", last skill" elseif node.n == 1 then ", first skill" elseif node.n <= 3 then ", left path" else ", right path")
 			title.set(node.name)
+			local pic = artOf(form, node)
+			Art.set(art, pic)
+			art.ImageColor3 = Art.paint(pic)
+			stone.ImageColor3 = Heavens.BRANCH[node.branch]:Lerp(WHITE, 0.2)
 			text.Text = SkillTrees.describe(form, node)
 			local have = owned[chosen] == true
 			local ok, why = may(chosen)
@@ -211,7 +219,7 @@ return function(Pages: any)
 			for _, p in pickers do
 				local on = p.form == form
 				p.line.Visible = on
-				p.sign.ImageColor3 = if on then Theme.lightOf(p.form).accent:Lerp(WHITE, 0.2) elseif p.over then C.Paper else C.Mute
+				p.sign.ImageColor3 = if on then Theme.lightOf(p.form).accent:Lerp(WHITE, 0.55) elseif p.over then C.Paper else C.Mute
 			end
 		end
 
@@ -222,7 +230,7 @@ return function(Pages: any)
 				paintSpot(old, false)
 			end
 			paintSpot(id, false)
-			ritual.point(spots[id].at, SIZE[spots[id].node.n])
+			heavens.point(spots[id].at, SIZE[spots[id].node.n], spots[id].color)
 			tell()
 			if old ~= id then
 				for _, w in { title.frame, text } :: { GuiObject } do
@@ -245,13 +253,11 @@ return function(Pages: any)
 			return "a1"
 		end
 
-		Art.sprite("Glow", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(ROOT.X, ROOT.Y), Size = UDim2.fromOffset(220, 200), ImageColor3 = C.Red, ImageTransparency = 0.76, ZIndex = 1 }, web)
-		local core = Kit.slot("SlotMain", "SignMarrow", 84, { Name = "Core", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(ROOT.X, ROOT.Y), ZIndex = 4 }, web)
-		core.mode("mine", TweenInfo.new(0))
+		local core = Art.sprite("SignMarrow", { Name = "Core", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(ROOT.X, ROOT.Y), Size = UDim2.fromOffset(70, 70), ZIndex = 4 }, web)
 
 		local function vein(from: string?, to: string, a: Vector2, b: Vector2, thick: number, wait: number)
 			local way = b - a
-			local stroke = Kit.stroke("Vein" .. (#veins % 3 + 1), { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset((a.X + b.X) / 2, (a.Y + b.Y) / 2), Size = UDim2.fromOffset(way.Magnitude, thick), Rotation = math.deg(math.atan2(way.Y, way.X)), ZIndex = 1 }, tree)
+			local stroke = Kit.stroke("Beam", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset((a.X + b.X) / 2, (a.Y + b.Y) / 2), Size = UDim2.fromOffset(way.Magnitude, thick), Rotation = math.deg(math.atan2(way.Y, way.X)), ZIndex = 1 }, tree)
 			table.insert(veins, { stroke = stroke, from = from, to = to, wait = wait, a = a, b = b })
 		end
 
@@ -260,9 +266,8 @@ return function(Pages: any)
 		local function grow()
 			run += 1
 			local mine = run
-			core.flash()
-			ritual.open()
-			ritual.point(spots[chosen].at, SIZE[spots[chosen].node.n])
+			heavens.open()
+			heavens.point(spots[chosen].at, SIZE[spots[chosen].node.n], spots[chosen].color)
 			for _, v in veins do
 				v.stroke.paint(false, 0)
 				task.delay(0.05 + v.wait, function()
@@ -277,7 +282,6 @@ return function(Pages: any)
 					if run == mine then
 						s.size.Scale = 0.6
 						s.show(true)
-						s.slot.wake()
 						paintSpot(id, false)
 					end
 				end)
@@ -291,28 +295,26 @@ return function(Pages: any)
 			tree:ClearAllChildren()
 			table.clear(spots)
 			table.clear(veins)
-			ritual.colour(Theme.lightOf(form).accent)
-			core.set("Sign" .. form)
-			if core.picture then
-				core.picture.ImageColor3 = Theme.lightOf(form).accent:Lerp(WHITE, 0.2)
-			end
+			heavens.colour(Theme.lightOf(form).accent)
+			Art.set(core, "Sign" .. form)
 			for b, branch in SkillTrees.TREES[form] do
 				local function at(n: number): Vector2
 					return Vector2.new(COLUMN[b] + SPOT[n].X, SPOT[n].Y)
 				end
 				local c = branch.nodes[1].id:sub(1, 1)
-				Kit.letters(branch.name, 20, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromOffset(COLUMN[b], 4), MaxWidth = 250, ZIndex = 3 }, tree)
+				local color = Heavens.BRANCH[b]
+				Kit.letters(branch.name, 20, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromOffset(COLUMN[b], 4), MaxWidth = 250, Color = color:Lerp(WHITE, 0.45), ZIndex = 3 }, tree)
 				vein(nil, c .. 1, ROOT, at(1), 24, 0)
 				for _, link in LINKS do
-					vein(c .. link[1], c .. link[2], at(link[1]), at(link[2]), 18, 0.15 + (378 - SPOT[link[1]].Y) / 620)
+					vein(c .. link[1], c .. link[2], at(link[1]), at(link[2]), 24, 0.15 + (378 - SPOT[link[1]].Y) / 620)
 				end
 				for n, node in branch.nodes do
 					local id, size = node.id, SIZE[n]
 					local press = Kit.make("TextButton", { Name = id, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(at(n).X, at(n).Y), Size = UDim2.fromOffset(size, size), BackgroundTransparency = 1, Text = "", ZIndex = 3 }, tree)
 					local scale = Kit.make("UIScale", {}, press)
-					local slot = Kit.slot(EDGE[n], artOf(form, node), size, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5) }, Kit.face(press))
-					local label = Kit.text(node.name, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 1, 0), Size = UDim2.fromOffset(136, 18), TextSize = T.Small, TextXAlignment = Enum.TextXAlignment.Center, TextStrokeColor3 = C.Ink, TextStrokeTransparency = 0.2, ZIndex = 6 }, press)
-					spots[id] = { node = node, slot = slot, size = scale, name = label, at = at(n), show = Kit.fader(press, 0.3, 0.1) }
+					local gem = heavens.gem(size, color, Kit.face(press))
+					local label = Kit.text(node.name, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 1, -4), Size = UDim2.fromOffset(136, 18), TextSize = T.Small, TextXAlignment = Enum.TextXAlignment.Center, TextStrokeColor3 = C.Ink, TextStrokeTransparency = 0.2, ZIndex = 6 }, press)
+					spots[id] = { node = node, gem = gem, color = color, size = scale, name = label, at = at(n), show = Kit.fader(press, 0.3, 0.1) }
 					Kit.button(press, function(on)
 						paintSpot(id, on)
 					end, function()
@@ -342,7 +344,7 @@ return function(Pages: any)
 			for i, f in list do
 				local pick = Kit.make("TextButton", { Name = f, Position = UDim2.fromOffset((i - 1) * 37.5, 0), Size = UDim2.fromOffset(36, 38), BackgroundTransparency = 1, Text = "" }, row)
 				local sign = Art.sprite("Sign" .. f, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.45), Size = UDim2.fromOffset(34, 34) }, Kit.face(pick))
-				local line = Kit.make("Frame", { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.fromScale(0.5, 1), Size = UDim2.fromOffset(22, 2), BackgroundColor3 = C.Red, Visible = false }, pick)
+				local line = Kit.make("Frame", { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.fromScale(0.5, 1), Size = UDim2.fromOffset(22, 2), BackgroundColor3 = Heavens.GOLD, Visible = false }, pick)
 				local p = { form = f, sign = sign, line = line, over = false }
 				table.insert(pickers, p)
 				Kit.button(pick, function(on)
@@ -400,8 +402,8 @@ return function(Pages: any)
 						v.stroke.paint(true, 0.5)
 					end
 				end
-				spots[id].slot.flash()
-				ritual.surge(spots[id].at, spots[id].node.n == 6)
+				spots[id].gem.flash()
+				heavens.surge(spots[id].at, spots[id].node.n == 6, spots[id].color)
 			end
 		end, {
 			sound = "Press",

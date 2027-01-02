@@ -6,15 +6,19 @@ Every kagune and Ratchet has its own tree. Made on 2027-01-02. The live numbers 
 
 ## How it looks
 
-The tree stands in a ritual. Everything behind it takes the weapon's colour and moves slowly.
+The tree hangs in the night heavens, like constellations. The mood follows Aaron's reference, the skill tree of Your Bizarre Adventure (a deep violet starry sky, glowing stones, thin lines of light, a colour for each branch). Everything in it is our own drawing.
 
-- **The moon in each branch counts your skills.** New with none, fuller with each one, and a burning red moon once the last skill is taken.
-- A great wheel of signs turns behind the tree, with a seal round the weapon's own sign.
-- Light runs along the veins you own. Taking a skill makes the wheels spin up.
+- **Each branch has its own colour:** rose, gold and sky blue. The weapon's own colour is the light round its sign.
+- **A skill you own is a crystal full of light.** One you can take breathes. One on a closed path has gone out.
+- Links you own are bright, and light runs along them. A golden halo stands round the weapon's sign, and round a last skill once it is taken.
+- Light falls from above, dust drifts, and now and then a star falls. The sky leans a little after the mouse and the chosen skill.
+- Taking a skill pours light down and throws rings and stars off it. A last skill does it bigger.
+- The picture of the chosen skill is on the left, beside its name.
 
-The pictures are our own, drawn by `tools/ui_art/occult.py` (font: Yuji Syuku, open licence). Uploaded: wheel 76175754928479, parts 93777383705723, mist 105194385318902. The movement is in `Ritual.luau` and stops when the page is closed.
+The pictures are made by `tools/ui_art/heavens.py` and kept in `assets/ui`. Uploaded: sky 125188397332271, stars 81424308265429, parts 127690334504247. The movement is in `Heavens.luau` and stops when the page is closed.
 
 ![[skill_tree_stormline.jpg]]
+![[skill_tree_unlock.jpg]]
 
 ## How it works
 

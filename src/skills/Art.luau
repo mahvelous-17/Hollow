@@ -34,8 +34,9 @@ local bars = sheet("124801030979345") -- 512 x 256: the layers of a meter, bars.
 local signs = sheet("126003004479873") -- 1024 x 1024: kanji, letters.py
 local pages = sheet("85654718486313") -- 1024 x 512: the names of the pages in kanji, letters.py
 local parts = sheet("101448976012184") -- 1024 x 1024: glows and marks, forge.py
-local rite = sheet("93777383705723") -- 1024 x 1024: moons, halo, flower and seal of the skill trees, occult.py
-local mist = sheet("105194385318902") -- 1024 x 512, occult.py
+local heavens = sheet("127690334504247") -- 1024 x 1024: crystals and light of the skill trees, heavens.py
+local night = sheet("125188397332271") -- 1024 x 512: the sky behind them, heavens.py
+Art.STARS = "rbxassetid://81424308265429" -- 1024 x 1024, for tiling: it repeats on every side, heavens.py
 
 -- a picture that has a sheet for itself
 local function whole(id: string): Sprite
@@ -192,18 +193,16 @@ local SPRITES: { [string]: Sprite } = {
 	Swipe = ink(260, 716, 760, 86),
 	Drip = ink(260, 806, 760, 110),
 
-	-- behind a skill tree
-	RiteWheel = whole("76175754928479"),
-	RiteFlower = rite(0, 512, 512, 512),
-	RiteSeal = rite(512, 512, 512, 512),
-	RiteHalo = rite(512, 256, 256, 256),
-	Corona = rite(256, 256, 256, 256),
-	Moon0 = rite(0, 0, 256, 256), -- new
-	Moon1 = rite(256, 0, 256, 256),
-	Moon2 = rite(512, 0, 256, 256),
-	Moon3 = rite(768, 0, 256, 256),
-	Moon4 = rite(0, 256, 256, 256), -- full
-	Mist = mist(0, 0, 1024, 512),
+	-- a skill tree; the crystal is 0.79 of the picture's height, the halo's ring 0.73 of its width
+	NightSky = night(0, 0, 1024, 512),
+	GemLit = heavens(0, 0, 256, 256),
+	GemGlass = heavens(256, 0, 256, 256),
+	Bloom = heavens(512, 0, 256, 256),
+	Flare = heavens(768, 0, 256, 256),
+	Halo = heavens(0, 256, 512, 512),
+	Beam = heavens(512, 256, 512, 64), -- a link, end to end
+	Meteor = heavens(512, 320, 512, 64), -- its head is at the right
+	Rays = heavens(512, 384, 512, 384),
 
 	Glow = parts(392, 572, 256, 256),
 	Vignette = parts(652, 572, 256, 256),
