@@ -3,7 +3,8 @@
 	Measures every weapon against the fairness rules in vault/Design/Combat balance.md. Pure maths on
 	the move data: nothing is spawned and nothing is changed. Run it after changing any combat number:
 
-	  print(require(game.ServerStorage.HollowCombatAudit).report())
+	  print(require(game.ServerStorage.HollowCombatAudit).report())  -- the weapons as they are
+	  print(require(game.ServerStorage.HollowCombatAudit).trees())   -- and with every full skill tree
 
 	It reads ReplicatedStorage.Hollow.Combat as it is now, also in Edit mode (it works on a copy, so an
 	edit is never hidden by an old `require`).
@@ -41,7 +42,7 @@ local function load(): any
 	local data = {
 		Kits = get("Kits"), Block = get("Block"), PvP = get("PvP"), Push = get("Push"), M = get("MarrowLash"),
 		Courses = get("Courses"), Gears = get("Gears"), Wounds = get("Wounds"),
-		Aristocrat = get("AristocratMoves"), Ratchet = get("RatchetMoves"),
+		Aristocrat = get("AristocratMoves"), Ratchet = get("RatchetMoves"), Skills = get("SkillTrees"), traits = {}, burn = {},
 	}
 	copy:Destroy()
 	return data
@@ -113,9 +114,9 @@ function A.best(d: any, kit: any, ultimate: boolean): (number, string)
 			local id = option.id
 			local move = d.Kits.find(id)
 			if id == "Carve" then
-				move = d.Aristocrat.carve(if s.fresh then d.Courses.MOST else 1)
+				move = d.Aristocrat.carve(if s.fresh then d.Courses.MOST else 1 + (d.traits.plateKeep or 0))
 			elseif id == "Overwind" then
-				move = d.Ratchet.overwind(if s.fresh or redline then d.Gears.MOST else 1)
+				move = d.Ratchet.overwind(if s.fresh or redline then d.Gears.MOST else 1 + (d.traits.toothKeep or 0) + (d.traits.driveTooth or 0))
 			elseif id == "Reopen" then
 				if s.cuts == 0 then
 					continue
@@ -141,6 +142,12 @@ function A.best(d: any, kit: any, ultimate: boolean): (number, string)
 			n.line = if s.line == "" then id else s.line .. " > " .. id
 			n.hits += 1
 			local share = PvP.DAMAGE * PvP.falloff(n.hits)
+			if s.damage > 100 * (1 - d.Skills.LOW) then
+				share *= 1 + (d.traits.execute or 0)
+			elseif s.damage < 100 * (1 - d.Skills.FRESH) then
+				share *= 1 + (d.traits.fresh or 0)
+			end
+			n.damage += d.burn[id] or 0 -- over the next seconds, but it was this opening that paid for it
 			for _, blow in blows(move) do
 				local at = start + blow.at
 				if s.depth == 0 and n.from == nil then
@@ -184,10 +191,18 @@ function A.best(d: any, kit: any, ultimate: boolean): (number, string)
 				n.meter = false
 			end
 			if executioner then
-				n.cuts = if id == "Reopen" or d.Wounds.SPENDS[id] then 0 else math.min(n.cuts + (d.Wounds.GIVES[id] or 0), d.Wounds.MOST)
+				local more = if id == "Puncture" then d.traits.extraCut or 0 else 0
+				n.cuts = if id == "Reopen" or d.Wounds.SPENDS[id] then 0 else math.min(n.cuts + (d.Wounds.GIVES[id] or 0) + more, d.Wounds.MOST)
 			end
 			n.pinned = if move.pins then start + move.hitAt + move.pins elseif move.pinned then 0 else n.pinned
 			n.air = 0
+			if id == kit.chain[#kit.chain] and d.traits.finishHaste then
+				for other, at in n.ready do
+					n.ready[other] = at - d.traits.finishHaste
+				end
+			elseif option.kind == "Drop" and d.traits.reset then
+				n.ready[kit.Skewer] = 0
+			end
 			if option.kind == "Lash" then
 				n.combo = s.combo % 4 + 1
 				if n.combo == 4 then
@@ -207,29 +222,21 @@ function A.best(d: any, kit: any, ultimate: boolean): (number, string)
 	return bestDamage, bestLine
 end
 
---- The report, and the number of rules broken.
-function A.report(change: ((any) -> ())?): (string, number)
-	local d = load()
-	if change then
-		change(d)
-	end
+export type Numbers = { damage: number, rate: number, guard: number, one: number, ultimate: number }
+
+--- One weapon against the rules: lines to print, the rules it breaks, and its numbers.
+function A.check(d: any, name: string): ({ string }, number, Numbers)
 	local R, out, bad = A.RULES, {}, 0
+	local most, mostUltimate = 0, 0
 	local function check(ok: boolean, text: string)
 		if not ok then
 			bad += 1
 			table.insert(out, "   ! " .. text)
 		end
 	end
-	local names = {}
-	for name, kit in d.Kits do
-		if type(kit) == "table" and kit.chain then
-			table.insert(names, name)
-		end
-	end
-	table.sort(names)
-	for _, name in names do
-		local kit = d.Kits[name]
-		local damage, guard, spent, slack = 0, 0, 0, math.huge
+	local kit = d.Kits[name]
+	local damage, guard, spent, slack = 0, 0, 0, math.huge
+	do
 		local lines = {}
 		for i, id in kit.chain do
 			local move = d.Kits.find(id)
@@ -251,6 +258,7 @@ function A.report(change: ((any) -> ())?): (string, number)
 			local all = blows(move)
 			return move.cancelAt - all[#all].at
 		end
+		guard *= 1 + (d.traits.guard or 0)
 		local last = kit.chain[#kit.chain]
 		local open = math.max(recovery(last), d.Block.HEAVY_OPEN or 0) -- after a block
 		local one, oneLine = A.best(d, kit, false)
@@ -264,11 +272,13 @@ function A.report(change: ((any) -> ())?): (string, number)
 		check(damage >= R.STRING[1] and damage <= R.STRING[2], "string damage")
 		check(damage / spent >= R.RATE[1] and damage / spent <= R.RATE[2], "damage per second")
 		check(d.Block.PARRY_STUN - R.REACTION - d.Kits.find(kit.chain[1]).hitAt >= R.ANSWER, "too slow to answer a parry")
+		most = one
 		check(one <= R.OPENING, "one opening costs too much")
 		if kit.Ultimate then
 			local more, moreLine = A.best(d, kit, true)
 			table.insert(out, ("%-12s with its ultimate %.0f: %s"):format("", more, moreLine))
 			check(more <= R.OPENING_ULTIMATE, "one opening costs too much with the ultimate")
+			mostUltimate = more
 		end
 		for _, input in d.Kits.ABILITIES do
 			local move = kit[input] and d.Kits.find(kit[input])
@@ -277,7 +287,94 @@ function A.report(change: ((any) -> ())?): (string, number)
 			end
 		end
 	end
+	return out, bad, { damage = damage, rate = damage / spent, guard = guard, one = most, ultimate = mostUltimate }
+end
+
+local function weapons(d: any): { string }
+	local names = {}
+	for name, kit in d.Kits do
+		if type(kit) == "table" and kit.chain then
+			table.insert(names, name)
+		end
+	end
+	table.sort(names)
+	return names
+end
+
+--- The report, and the number of rules broken.
+function A.report(change: ((any) -> ())?): (string, number)
+	local d = load()
+	if change then
+		change(d)
+	end
+	local out, bad = {}, 0
+	for _, name in weapons(d) do
+		local lines, broken = A.check(d, name)
+		table.move(lines, 1, #lines, #out + 1, out)
+		bad += broken
+	end
 	table.insert(out, if bad == 0 then "All rules hold." else `{bad} rules broken.`)
+	return table.concat(out, "\n"), bad
+end
+
+--- `d` as it is for someone who owns these skills.
+local function with(d: any, name: string, owned: any): any
+	local S, new = d.Skills, table.clone(d)
+	local stats = S.stats(name, owned)
+	new.traits, new.burn = stats.traits, {}
+	for id, m in stats.moves do
+		new.burn[id] = if m.burn > 0 then m.burn else nil
+	end
+	new.Kits, new.Aristocrat, new.Ratchet, new.Wounds = table.clone(d.Kits), table.clone(d.Aristocrat), table.clone(d.Ratchet), table.clone(d.Wounds)
+	new.Kits.find = function(id: string): any
+		local move = d.Kits.find(id)
+		return move and S.tuneWith(stats, move)
+	end
+	new.Kits.cooldown = function(move: any): number
+		return S.cooldownWith(stats, move)
+	end
+	new.Aristocrat.carve = function(plates: number): any
+		return S.tuneWith(stats, d.Aristocrat.carve(plates))
+	end
+	new.Ratchet.overwind = function(teeth: number): any
+		return S.tuneWith(stats, d.Ratchet.overwind(teeth))
+	end
+	new.Wounds.reopenDamage = function(cuts: number): number
+		local m = stats.moves.Reopen
+		return d.Wounds.reopenDamage(cuts) * (1 + (if m then m.dmg else 0))
+	end
+	return new
+end
+
+--- Every full build of every tree against the same rules. Yields between builds.
+function A.trees(only: string?): (string, number)
+	local d = load()
+	local out, bad = {}, 0
+	for _, name in weapons(d) do
+		if only and only ~= name then
+			continue
+		end
+		local _, _, plain = A.check(d, name)
+		local top: any = { damage = 0, rate = 0, guard = 0, one = 0, ultimate = 0 }
+		local builds = d.Skills.fullBuilds(name)
+		for _, owned in builds do
+			local lines, broken, numbers = A.check(with(d, name, owned), name)
+			for key in top do
+				top[key] = math.max(top[key], (numbers :: any)[key])
+			end
+			if broken > 0 then
+				bad += broken
+				table.insert(out, `   ! {name} {d.Skills.write(owned)}`)
+				for _, line in lines do
+					table.insert(out, "     " .. line)
+				end
+			end
+			task.wait()
+		end
+		table.insert(out, ("%-12s %d builds. string %.1f > %.1f  per second %.1f > %.1f  guard %d > %d  opening %.0f > %.0f  with its ultimate %.0f > %.0f"):format(
+			name, #builds, plain.damage, top.damage, plain.rate, top.rate, plain.guard, top.guard, plain.one, top.one, plain.ultimate, top.ultimate))
+	end
+	table.insert(out, if bad == 0 then "All rules hold for every build." else `{bad} rules broken.`)
 	return table.concat(out, "\n"), bad
 end
 

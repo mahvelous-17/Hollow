@@ -46,6 +46,7 @@ local Gears = require(Shared:WaitForChild("Gears"))
 local Push = require(Shared:WaitForChild("Push"))
 local Polarity = require(Shared:WaitForChild("Polarity"))
 local PvP = require(Shared:WaitForChild("PvP"))
+local SkillTrees = require(Shared:WaitForChild("SkillTrees"))
 local Wounds = require(Shared:WaitForChild("Wounds"))
 local Sides = require(ReplicatedStorage:WaitForChild("Hollow"):WaitForChild("Sides"))
 local Polar = require(script:WaitForChild("Polar"))
@@ -53,6 +54,7 @@ local Wound = require(script:WaitForChild("Wound"))
 local Course = require(script:WaitForChild("Course"))
 local Gear = require(script:WaitForChild("Gear"))
 local Rewind = require(script:WaitForChild("Rewind"))
+local Skill = require(script:WaitForChild("Skill"))
 
 local CombatService = {}
 
@@ -97,6 +99,7 @@ type State = {
 	-- the string of attacks this character is taking (PvP)
 	chainHits: number,
 	chainCarry: number, -- damage lost or won to rounding, owed to the next hit
+	ownCarry: number, -- the same for an NPC
 	chainFrom: number,
 	chainUntil: number,
 }
@@ -150,6 +153,7 @@ local function stateOf(model: Model): State
 			slippedAt = 0,
 			chainHits = 0,
 			chainCarry = 0,
+			ownCarry = 0,
 			chainFrom = 0,
 			chainUntil = 0,
 		}
@@ -488,6 +492,7 @@ local function parry(attacker: Model, player: Player?, move: MarrowLash.Move, vi
 		CombatService.push(attacker, velocity, Push.PARRY_TIME, false)
 	end
 	HitRemote:FireAllClients(attacker, victim, move.id, 0, false, velocity, vroot.Position + Vector3.new(0, 0.8, 0), true, "parried")
+	Skill.parried(victim)
 	for _, fn in parryListeners do
 		task.spawn(fn, attacker, victim)
 	end
@@ -511,7 +516,7 @@ end
 local function feedMeter(char: Model, damage: number)
 	if Kits.of(char).Ultimate then
 		local v = char:GetAttribute("Ultimate")
-		char:SetAttribute("Ultimate", math.min((if type(v) == "number" then v else 0) + damage / PvP.ULTIMATE, 1))
+		char:SetAttribute("Ultimate", math.min((if type(v) == "number" then v else 0) + damage * (1 + SkillTrees.trait(char, "meter")) / PvP.ULTIMATE, 1))
 	end
 end
 
@@ -548,6 +553,10 @@ local function resolve(attacker: Model, player: Player?, move: MarrowLash.Move, 
 	local root = attacker:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if not root then
 		return
+	end
+
+	if aimed then
+		blow = Skill.blow(attacker, move.id, blow) -- startMove has tuned every other
 	end
 
 	-- A player's own movement reaches the server a moment late, so a move that travels would be
@@ -588,7 +597,7 @@ local function resolve(attacker: Model, player: Player?, move: MarrowLash.Move, 
 	if move.fan then
 		victims = Hitbox.inFan(root.Position, aimDir, move.fan, victims)
 	end
-	if move.pull and #victims > 1 then
+	if move.pull and #victims > 1 and not (move.id == "Skewer" and SkillTrees.trait(attacker, "pierce") > 0) then
 		victims = { victims[1] } -- Skewer drags only the first body in line
 	end
 
@@ -645,7 +654,7 @@ local function resolve(attacker: Model, player: Player?, move: MarrowLash.Move, 
 		local damage = if guarded
 			then math.ceil(blow.damage * MyriadMoves.GUARD_DAMAGE)
 			elseif blocked then math.ceil(blow.damage * Block.DAMAGE)
-			else (blow.damage + spark) * Wounds.softness(victim)
+			else (blow.damage + spark) * Wounds.softness(victim) * Skill.share(attacker, victim, hum)
 		local stun = blow.stun
 		local theirs = stateOf(victim)
 		-- a light hit on someone in the middle of an armoured move hurts, and does not stop it
@@ -666,7 +675,11 @@ local function resolve(attacker: Model, player: Player?, move: MarrowLash.Move, 
 				theirs.chainCarry = exact - damage
 			end
 		else
-			damage = math.round(damage)
+			local exact = damage + (if shielded then 0 else theirs.ownCarry)
+			damage = math.round(exact)
+			if not shielded then
+				theirs.ownCarry = exact - damage
+			end
 		end
 		if move.id ~= Kits.of(attacker).Ultimate and move.id ~= "Verdict" and move.id ~= "SecondCut" then
 			feedMeter(attacker, damage * (if victimPlayer then 1 else PvP.ULTIMATE_NPC))
@@ -677,7 +690,7 @@ local function resolve(attacker: Model, player: Player?, move: MarrowLash.Move, 
 			hum:TakeDamage(damage)
 		end
 		local killed = hum.Health <= 0
-		local broke = blocked and spendGuard(victim, if move.breaks then Block.STRENGTH else Block.cost(blow.damage, move.heavy)) and not killed
+		local broke = blocked and spendGuard(victim, if move.breaks then Block.STRENGTH else Block.cost(blow.damage, move.heavy) * Skill.guard(attacker, victim)) and not killed
 		if blocked and not broke and move.heavy and not move.breaks and s.moveToken == token then
 			-- thrown off by the block: open to an answer
 			s.busyUntil = math.max(s.busyUntil, hitTime + Block.HEAVY_OPEN)
@@ -688,6 +701,7 @@ local function resolve(attacker: Model, player: Player?, move: MarrowLash.Move, 
 		Wound.struck(attacker, victim, move.id, shielded)
 		Course.struck(attacker, player, victim, move.id, blow.damage, shielded, token, aimDir)
 		Gear.struck(attacker, move.id, shielded, token)
+		Skill.struck(attacker, player, victim, move.id, damage, shielded, killed or victim:GetAttribute("Downed") == true, token)
 		if aimed and broke then
 			shielded = false -- thrown out of the guard it has just lost
 		end
@@ -727,7 +741,7 @@ local function resolve(attacker: Model, player: Player?, move: MarrowLash.Move, 
 		end
 		if victimPlayer and fresh and not shielded and not killed then
 			local meter = victim:GetAttribute("Breakout")
-			victim:SetAttribute("Breakout", math.min(math.round((if type(meter) == "number" then meter else 0) * PvP.BREAKOUT_HITS + 1) / PvP.BREAKOUT_HITS, 1))
+			victim:SetAttribute("Breakout", math.min(math.round(((if type(meter) == "number" then meter else 0) * PvP.BREAKOUT_HITS + 1 + SkillTrees.trait(victim, "breakout")) * 100) / 100 / PvP.BREAKOUT_HITS, 1))
 		end
 		if not victimPlayer and not shielded and not move.still then
 			CombatService.push(victim, velocity, pushTime, move.heavy and not killed)
@@ -926,7 +940,7 @@ function CombatService.performMove(attacker: Model, kind: string, aimDir: Vector
 		end
 	end
 	local move = Kits.find(moveId) :: MarrowLash.Move
-	local cooldown = Gears.cooldown(attacker, moveId, Polarity.cooldown(attacker, moveId, Kits.cooldown(move), now), now)
+	local cooldown = Gears.cooldown(attacker, moveId, Polarity.cooldown(attacker, moveId, SkillTrees.cooldown(attacker, move), now), now)
 	if cooldown > 0 then
 		s.readyAt[moveId] = now + cooldown
 	end
@@ -970,6 +984,7 @@ end
 --- Play a move that has passed every check: state, broadcast and damage frames.
 --- `forced` moves (the counter) were not predicted, so their own client is told too.
 function startMove(attacker: Model, player: Player?, move: MarrowLash.Move, aimDir: Vector3, forced: boolean)
+	move = SkillTrees.tune(attacker, move)
 	local root = attacker:FindFirstChild("HumanoidRootPart") :: BasePart
 	local s = stateOf(attacker)
 	s.busyUntil = Deps.now() + move.cancelAt
@@ -1125,6 +1140,7 @@ function CombatService.init()
 	DrawRemote = Deps.event("Combat", "Draw")
 	BlockRemote = Deps.event("Combat", "Block")
 	BreakoutRemote = Deps.event("Combat", "Breakout")
+	Skill.remotes()
 end
 
 function CombatService.start()
@@ -1133,6 +1149,7 @@ function CombatService.start()
 	Wound.init({ resolve = resolve, state = stateOf, alive = aliveHumanoid })
 	Course.init({ resolve = resolve, state = stateOf, alive = aliveHumanoid })
 	Gear.init({ resolve = resolve, state = stateOf, alive = aliveHumanoid })
+	Skill.init({ state = stateOf, alive = aliveHumanoid })
 	if Movement and Movement.dodged then
 		Movement.dodged:Connect(onDodged)
 	end
