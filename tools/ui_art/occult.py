@@ -149,9 +149,9 @@ def seal():
     """Round the weapon's sign at the root."""
     p = Pen(512)
     for i in range(3):
-        p.ring(246, 3.4, 255, i * 120 + 8, i * 120 + 112)
-        p.gem(246, i * 120, 16, 7)
-    p.ring(232, 1.3, 180)
+        p.ring(237, 3.4, 255, i * 120 + 8, i * 120 + 112)
+        p.gem(237, i * 120, 15, 7)
+    p.ring(226, 1.3, 180)
     for i, ch in enumerate("髄百灯断鈴嵐貴凶歯"):
         p.sign(ch, 204, i * 40, 36)
         p.line(216, i * 40 + 20, 192, i * 40 + 20, 2, 200)
@@ -226,7 +226,7 @@ def mist():
     n = noise(w, h, 3, 6, 0.55)
     m = noise(w, h, 5, 4, 0.5)
     y, x = np.mgrid[0:h, 0:w]
-    fade = np.sin(np.pi * np.clip(x / w, 0, 1)) ** 0.8 * np.sin(np.pi * np.clip(y / h, 0, 1)) ** 1.3
+    fade = np.sin(np.pi * np.clip(x / w, 0, 1)) ** 1.6 * np.sin(np.pi * np.clip(y / h, 0, 1)) ** 1.3
     return rgba(np.ones((h, w)), np.clip((n - 0.38) * 2.6, 0, 1) * (0.5 + 0.8 * m) * fade * 0.8)
 
 
