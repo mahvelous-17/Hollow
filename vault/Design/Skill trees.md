@@ -8,15 +8,17 @@ Every kagune and Ratchet has its own tree. Made on 2027-01-02. The live numbers 
 
 The tree hangs in the night heavens, like constellations. The mood follows Aaron's reference, the skill tree of Your Bizarre Adventure (a deep violet starry sky, glowing stones, thin lines of light, a colour for each branch). Everything in it is our own drawing.
 
-- **Each branch has its own colour:** rose, gold and sky blue. The weapon's own colour is the light round its sign.
-- **A skill you own is a crystal full of light.** One you can take breathes. One on a closed path has gone out.
-- Links you own are bright, and light runs along them. A golden halo stands round the weapon's sign, and round a last skill once it is taken.
-- Light falls from above, dust drifts, and now and then a star falls. The sky leans a little after the mouse and the chosen skill.
+- **Each branch has its own colour:** rose, gold and sky blue. The weapon's own colour is the light on the planet's edge under its sign.
+- **Every skill is a crystal in a metal frame, with its picture inside.** The frame shows the rank: plain for a step on a path, with leaves for a first skill, with rays and scrolls for a last skill.
+- **Owned skills are framed in gold and full of light.** One you can take breathes. One on a closed path has gone out.
+- The links are twisted wire. Light fills them once they are owned and runs along them.
+- Behind it all a star map turns slowly, light falls from above, dust drifts, and now and then a star falls. The sky leans a little after the mouse and the chosen skill.
 - Taking a skill pours light down and throws rings and stars off it. A last skill does it bigger.
-- The picture of the chosen skill is on the left, beside its name.
+- **The card on the left** has the weapon's painting, level, points, the chosen skill and the button.
 
-The pictures are made by `tools/ui_art/heavens.py` and kept in `assets/ui`. Uploaded: sky 125188397332271, stars 81424308265429, parts 127690334504247. The movement is in `Heavens.luau` and stops when the page is closed.
+The pictures are made by `tools/ui_art/heavens.py` and kept in `assets/ui`. The metal is drawn as a height and then lit, so a new ornament only needs its lines. It is grey, so one picture serves as gold and as steel. Uploaded: sky 111596577571002 and 133138093336695, stars 81424308265429, light and glass 112469023429979, frames 113175627043252, links and planet 99276989082972, star map 130782939527348. The movement is in `Heavens.luau` and stops when the page is closed.
 
+![[skill_tree_aristocrat.jpg]]
 ![[skill_tree_stormline.jpg]]
 ![[skill_tree_unlock.jpg]]
 

@@ -1,9 +1,11 @@
 --!strict
 --[[
-	The night heavens that a skill tree hangs in: a river of stars, light from above, falling stars, and the
-	crystals the trees are made of. Each branch has its own colour. An owned skill is a crystal full of
-	light, one that can be taken breathes, one on a closed path has gone out. The sky leans a little after
-	the mouse and after the chosen skill. Pictures: tools/ui_art/heavens.py. Runs only while its page is seen.
+	The night heavens that a skill tree hangs in: a river of stars, a star map that turns behind the tree, the
+	lit edge of a planet, light from above and falling stars; and what the tree is made of: crystals in metal
+	frames and links of wire with light in them. Each branch has its own colour. An owned skill is awake and
+	framed in gold, one that can be taken breathes, one on a closed path has gone out. The sky leans a little
+	after the mouse and after the chosen skill. Pictures: tools/ui_art/heavens.py. Runs only while its page is
+	seen.
 ]]
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -20,12 +22,30 @@ local NIGHT = Color3.fromRGB(7, 5, 22)
 local MID = Vector2.new(0.5, 0.5)
 local CENTER = UDim2.fromScale(0.5, 0.5)
 local DUST, TWINKLES = 20, 12
-local HALO = 212 -- round the weapon's sign
+local RING = 164 -- round the weapon's sign
+local STEEL = Color3.fromRGB(146, 138, 186) -- metal that is not awake
+local METAL = Color3.fromRGB(255, 216, 146) -- and that is
+
+-- by the number in a skill's id: its frame, how big that is, and the crystal and the picture in it
+type Cut = { frame: string, size: number, glass: number, art: number }
+local STEP: Cut = { frame = "FrameStep", size = 74, glass = 74, art = 35 }
+local CUTS: { Cut } = { { frame = "FrameFirst", size = 94, glass = 89, art = 41 }, STEP, STEP, STEP, STEP, { frame = "FrameLast", size = 130, glass = 96, art = 46 } }
+
+-- the pictures of links: how far each reaches, and the pulls of its curve; the same as in heavens.py
+type Way = { wire: string, light: string, reach: Vector2, p: { Vector2 } }
+local WAYS: { [string]: Way } = {
+	side = { wire = "WireSide", light = "LightSide", reach = Vector2.new(280, 118), p = { Vector2.new(280, 118), Vector2.new(150, 122), Vector2.new(120, 0), Vector2.zero } },
+	up = { wire = "WireUp", light = "LightUp", reach = Vector2.new(0, 118), p = { Vector2.new(0, 118), Vector2.new(0, 80), Vector2.new(0, 40), Vector2.zero } },
+	split = { wire = "WireSplit", light = "LightSplit", reach = Vector2.new(68, 96), p = { Vector2.new(68, 96), Vector2.new(66, 62), Vector2.new(0, 74), Vector2.zero } },
+	step = { wire = "WireStep", light = "LightStep", reach = Vector2.new(0, 96), p = { Vector2.new(0, 96), Vector2.new(0, 64), Vector2.new(0, 32), Vector2.zero } },
+}
+local EDGE = 16 -- clear points round every link
 local FADE = TweenInfo.new(0.6, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
 local OUT = TweenInfo.new(0.9, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
 
 export type Gem = { set: (have: boolean, ready: boolean, shut: boolean, on: boolean, over: boolean) -> (), flash: () -> () }
-type Spark = { glow: ImageLabel, a: Vector2, b: Vector2, at: number, pace: number }
+export type Link = { set: (have: boolean, near: boolean, shut: boolean) -> (), grow: (on: boolean, seconds: number) -> () }
+type Spark = { glow: ImageLabel, on: boolean, along: (number) -> Vector2, at: number, pace: number }
 type Mote = { dot: ImageLabel, x: number, y: number, fall: number, life: number, at: number, sway: number, clear: number }
 type Breath = { light: ImageLabel, size: number, ready: boolean, have: boolean, seed: number }
 
@@ -38,7 +58,7 @@ local function shade(parent: Instance, size: UDim2, at: UDim2, anchor: Vector2, 
 	Kit.make("UIGradient", { Rotation = turn, Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, dark), NumberSequenceKeypoint.new(0.45, dark + (1 - dark) * 0.35), NumberSequenceKeypoint.new(1, 1) }) }, f)
 end
 
-local Heavens = { BRANCH = BRANCH, GOLD = GOLD }
+local Heavens = { BRANCH = BRANCH, GOLD = GOLD, METAL = METAL, STEEL = STEEL }
 
 --- `page`: what the sky fills (with the bars above and below it). `web`: the frame the tree stands in.
 --- `root`: where it grows from. `columns`: the middle of each branch. `tops`: where each branch's last
@@ -47,7 +67,18 @@ function Heavens.new(page: Frame, web: Frame, root: Vector2, columns: { number }
 	-- the sky, as wide as the screen; the page starts 104 under the top and ends 66 over the bottom
 	local sky = Kit.box({ Name = "Sky", AnchorPoint = MID, Position = UDim2.new(0.5, 0, 0.5, -19), Size = UDim2.new(1, 0, 1, 190), ZIndex = -2, ClipsDescendants = true }, page)
 	sky:SetAttribute("Still", true)
-	local night = Art.sprite("NightSky", { AnchorPoint = MID, Position = CENTER, Size = UDim2.new(1, 90, 1, 90), ScaleType = Enum.ScaleType.Crop, ZIndex = 1 }, sky)
+	local night = Kit.box({ Name = "Night", AnchorPoint = MID, Position = CENTER, Size = UDim2.new(1, 90, 1, 90), ZIndex = 1 }, sky)
+	local function fit() -- the sky is twice as wide as high and fills any screen
+		local wide = sky.AbsoluteSize.X > sky.AbsoluteSize.Y * 2
+		night.SizeConstraint = if wide then Enum.SizeConstraint.RelativeXX else Enum.SizeConstraint.RelativeYY
+		night.Size = if wide then UDim2.new(1, 90, 0.5, 45) else UDim2.new(2, 180, 1, 90)
+	end
+	sky:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+	fit()
+	local gas: { ImageLabel } = {}
+	for i = 1, 2 do
+		gas[i] = Art.sprite("NightSky" .. i, { Position = UDim2.new((i - 1) * 0.5, if i == 2 then -1 else 0, 0, 0), Size = UDim2.new(0.5, 1, 1, 0) }, night)
+	end
 	local function starField(tile: number, clear: number, z: number): ImageLabel
 		return Kit.make("ImageLabel", { Name = "Stars", AnchorPoint = MID, Position = CENTER, Size = UDim2.new(1, 180, 1, 180), BackgroundTransparency = 1, Image = Art.STARS, ScaleType = Enum.ScaleType.Tile, TileSize = UDim2.fromOffset(tile, tile), ImageTransparency = clear, ZIndex = z }, sky)
 	end
@@ -60,23 +91,32 @@ function Heavens.new(page: Frame, web: Frame, root: Vector2, columns: { number }
 		twinkles[i] = { star = picture("Flare", UDim2.fromScale(rng:NextNumber(0.02, 0.98), rng:NextNumber(0.04, 0.94)), s, 4, 1, tint, near), seed = rng:NextNumber(0, 6.28), size = s }
 	end
 	local meteor = Art.sprite("Meteor", { AnchorPoint = MID, Size = UDim2.fromOffset(300, 20), ImageTransparency = 1, ZIndex = 4 }, sky)
-	shade(sky, UDim2.fromScale(0.5, 1), UDim2.fromScale(0, 0), Vector2.zero, 0, 0.22) -- under the words
+	shade(sky, UDim2.fromScale(0.45, 1), UDim2.fromScale(0, 0), Vector2.zero, 0, 0.35) -- under the words
 	shade(sky, UDim2.new(1, 0, 0, 150), UDim2.fromScale(0, 0), Vector2.zero, 90, 0.3)
 	shade(sky, UDim2.new(1, 0, 0, 120), UDim2.fromScale(0, 1), Vector2.new(0, 1), 270, 0.4)
 
 	-- and what hangs with the tree
 	local back = Kit.box({ Name = "Heavens", Size = UDim2.fromScale(1, 1), ZIndex = 0 }, web)
 	local rays = Art.sprite("Rays", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromOffset(columns[2], -120), Size = UDim2.fromOffset(980, 660), ImageTransparency = 0.8, ImageColor3 = GOLD, ZIndex = 1 }, back)
+	local middle = UDim2.fromOffset(root.X, root.Y)
+	local map = picture("StarMap", middle, 1130, 1, 0.8, GOLD:Lerp(WHITE, 0.2), back)
+	local planet = Art.sprite("Planet", { AnchorPoint = Vector2.new(0.5, 72 / 224), Position = UDim2.fromOffset(root.X, root.Y + 34), Size = UDim2.fromOffset(1760, 385), ImageTransparency = 0.12, ZIndex = 2 }, back)
+	local foot = Kit.make("Frame", { Name = "PlanetFoot", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromOffset(root.X, root.Y + 34 + 261), Size = UDim2.fromOffset(1760, 420), BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 0.12, BorderSizePixel = 0, ZIndex = 2 }, back) -- for tall screens
+	Kit.make("UIGradient", { Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.21, 0), NumberSequenceKeypoint.new(0.79, 0), NumberSequenceKeypoint.new(1, 1) }) }, foot)
 	local hearts: { ImageLabel } = {}
 	local halos: { { ring: ImageLabel, done: boolean } } = {}
 	for i, x in columns do
-		hearts[i] = picture("Bloom", UDim2.fromOffset(x, 234), 420, 1, 0.9, BRANCH[i], back)
-		halos[i] = { ring = picture("Halo", UDim2.fromOffset(tops[i].X, tops[i].Y), 150, 2, 0.8, GOLD, back), done = false }
+		hearts[i] = picture("Bloom", UDim2.fromOffset(x, 230), 430, 1, 0.9, BRANCH[i], back)
+		halos[i] = { ring = picture("Halo", UDim2.fromOffset(tops[i].X, tops[i].Y), 176, 2, 1, GOLD, back), done = false }
 	end
-	local middle = UDim2.fromOffset(root.X, root.Y)
-	local coreLight = picture("Bloom", middle, 330, 2, 0.35, WHITE, back)
-	local coreFlare = picture("Flare", middle, 250, 3, 0.25, WHITE, back)
-	local halo = picture("Halo", middle, HALO, 4, 0.05, GOLD, back)
+	local coreLight = picture("Bloom", middle, 330, 3, 0.25, WHITE, back)
+	local coreFlare = picture("Flare", middle, 290, 3, 0.15, WHITE, back)
+	-- over the links: a dark disc that they run under, and the ring of the sign
+	local front = Kit.box({ Name = "Front", Size = UDim2.fromScale(1, 1), ZIndex = 3 }, web)
+	local disc = Kit.make("Frame", { Name = "Disc", AnchorPoint = MID, Position = middle, Size = UDim2.fromOffset(RING * 0.63, RING * 0.63), BackgroundColor3 = NIGHT, BorderSizePixel = 0, ZIndex = 1 }, front)
+	Kit.make("UICorner", { CornerRadius = UDim.new(0.5, 0) }, disc)
+	local orb = picture("Bloom", middle, RING * 0.8, 2, 0.3, WHITE, front)
+	local ring = picture("FrameSign", middle, RING, 3, 0, METAL, front)
 	local cursor = picture("Halo", middle, 110, 5, 1, WHITE, back)
 
 	local motes: { Mote } = {}
@@ -94,7 +134,7 @@ function Heavens.new(page: Frame, web: Frame, root: Vector2, columns: { number }
 		motes[i] = m
 	end
 
-	local sparks: { [any]: Spark } = {}
+	local sparks: { Spark } = {}
 	local breaths: { Breath } = {}
 	local clock, boost, nextMeteor = 0, 0, 2.5
 	local lean, aim = Vector2.zero, Vector2.zero
@@ -131,7 +171,7 @@ function Heavens.new(page: Frame, web: Frame, root: Vector2, columns: { number }
 		local function shift(o: GuiObject, by: number)
 			o.Position = UDim2.new(0.5, -lean.X * by, 0.5, -lean.Y * by)
 		end
-		shift(night, 26)
+		shift(night, 30)
 		shift(far, 46)
 		shift(near, 86)
 		near.ImageTransparency = 0.15 - 0.15 * math.min(boost, 1)
@@ -147,7 +187,9 @@ function Heavens.new(page: Frame, web: Frame, root: Vector2, columns: { number }
 
 		rays.Rotation = 1.6 * math.sin(clock * 0.17)
 		rays.ImageTransparency = math.clamp(0.8 + 0.045 * math.sin(clock * 0.5) - boost * 0.35, 0.3, 1)
-		halo.Rotation = (halo.Rotation + dt * (4 + boost * 110)) % 360
+		ring.Rotation = (ring.Rotation + dt * (3 + boost * 110)) % 360
+		map.Rotation = (map.Rotation - dt * (0.9 + boost * 16)) % 360
+		map.ImageTransparency = 0.8 - 0.3 * math.min(boost, 1)
 		cursor.Rotation = (cursor.Rotation - dt * 18) % 360
 		local glow = 330 + 14 * math.sin(clock * 1.3) + boost * 120
 		coreLight.Size = UDim2.fromOffset(glow, glow)
@@ -169,11 +211,13 @@ function Heavens.new(page: Frame, web: Frame, root: Vector2, columns: { number }
 			m.dot.ImageTransparency = 1 - (1 - m.clear) * math.sin(m.at / m.life * math.pi) * (0.75 + 0.25 * math.sin(clock * 5 + m.sway * 7))
 		end
 		for _, s in sparks do
-			s.at = (s.at + dt * s.pace * (1 + boost * 2)) % 1.7 -- and a rest in between
-			local k = math.min(s.at, 1)
-			local p = s.a:Lerp(s.b, k)
-			s.glow.Position = UDim2.fromOffset(p.X, p.Y)
-			s.glow.ImageTransparency = 1 - math.sin(k * math.pi)
+			if s.on then
+				s.at = (s.at + dt * s.pace * (1 + boost * 2)) % 1.7 -- and a rest in between
+				local k = math.min(s.at, 1)
+				local p = s.along(k)
+				s.glow.Position = UDim2.fromOffset(p.X, p.Y)
+				s.glow.ImageTransparency = 1 - math.sin(k * math.pi)
+			end
 		end
 	end
 
@@ -185,17 +229,21 @@ function Heavens.new(page: Frame, web: Frame, root: Vector2, columns: { number }
 			running = RunService.RenderStepped:Connect(step)
 		end
 		boost = 0.6
-		halo.Size, halo.ImageTransparency = UDim2.fromOffset(HALO * 0.6, HALO * 0.6), 1
-		Kit.tween(halo, OUT, { Size = UDim2.fromOffset(HALO, HALO), ImageTransparency = 0.05 })
+		ring.Size, ring.ImageTransparency = UDim2.fromOffset(RING * 0.6, RING * 0.6), 1
+		Kit.tween(ring, OUT, { Size = UDim2.fromOffset(RING, RING), ImageTransparency = 0 })
 		coreFlare.Size = UDim2.fromOffset(60, 60)
-		Kit.tween(coreFlare, OUT, { Size = UDim2.fromOffset(250, 250) })
+		Kit.tween(coreFlare, OUT, { Size = UDim2.fromOffset(290, 290) })
 	end
 
 	--- Another weapon: its colour is in the sky and in the light it stands in.
 	function heavens.colour(accent: Color3)
 		local h, s = accent:ToHSV()
 		local clean = Color3.fromHSV(h, math.min(s, 0.62), 1)
-		night.ImageColor3 = WHITE:Lerp(clean, 0.22)
+		for _, g in gas do
+			g.ImageColor3 = WHITE:Lerp(clean, 0.2)
+		end
+		planet.ImageColor3 = clean:Lerp(Color3.fromRGB(150, 130, 220), 0.45)
+		orb.ImageColor3 = clean
 		coreLight.ImageColor3, coreFlare.ImageColor3 = clean, clean:Lerp(WHITE, 0.6)
 		table.clear(sparks) -- what they ran on is gone
 		table.clear(breaths)
@@ -205,60 +253,154 @@ function Heavens.new(page: Frame, web: Frame, root: Vector2, columns: { number }
 	function heavens.branch(i: number, owned: number, done: boolean)
 		halos[i].done = done
 		Kit.tween(hearts[i], FADE, { ImageTransparency = 0.93 - 0.075 * math.clamp(owned, 0, 4) })
-		Kit.tween(halos[i].ring, FADE, { ImageTransparency = if done then 0.05 else 0.84 })
+		Kit.tween(halos[i].ring, FADE, { ImageTransparency = if done then 0.15 else 1 })
 	end
 
 	--- The ring round the chosen skill. The sky leans towards it.
-	function heavens.point(at: Vector2, size: number, color: Color3)
+	function heavens.point(at: Vector2, n: number, color: Color3)
+		local size = CUTS[n].glass
 		aim = Vector2.new((at.X - columns[2]) / 860, (at.Y - 300) / 1100)
 		cursor.Position, cursor.ImageColor3 = UDim2.fromOffset(at.X, at.Y), color:Lerp(WHITE, 0.6)
 		cursor.Size, cursor.ImageTransparency = UDim2.fromOffset(size * 2.4, size * 2.4), 1
-		Kit.tween(cursor, TweenInfo.new(0.5, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { Size = UDim2.fromOffset(size * 1.62, size * 1.62), ImageTransparency = 0.1 })
+		Kit.tween(cursor, TweenInfo.new(0.5, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { Size = UDim2.fromOffset(size * 1.5, size * 1.5), ImageTransparency = 0.05 })
 	end
 
-	--- Light runs along a link that is owned. `key` is the link.
-	function heavens.spark(key: any, on: boolean, a: Vector2, b: Vector2, color: Color3, parent: Instance)
-		local s = sparks[key]
-		if on and not s then
-			local dot = picture("Bloom", UDim2.fromOffset(a.X, a.Y), 30, 2, 1, color:Lerp(WHITE, 0.6), parent)
-			sparks[key] = { glow = dot, a = a, b = b, at = math.random() * 1.7, pace = 70 / math.max((b - a).Magnitude, 40) }
-		elseif s and not on then
-			s.glow:Destroy()
-			sparks[key] = nil
+	--- A link of wire from `a` up to `b`, with light in it once it is owned.
+	function heavens.link(kind: string, a: Vector2, b: Vector2, color: Color3, parent: Instance): Link
+		local way = WAYS[kind]
+		local gap = Vector2.new(math.abs(a.X - b.X), a.Y - b.Y)
+		local grow = Vector2.new(if way.reach.X == 0 then 1 else gap.X / way.reach.X, gap.Y / way.reach.Y)
+		local flip = a.X < b.X
+		local size = (way.reach + Vector2.one * EDGE * 2) * grow
+		local function lay(name: string, z: number, clear: number): (ImageLabel, UIGradient)
+			local o = Art.sprite(name, { AnchorPoint = MID, Position = UDim2.fromOffset((a.X + b.X) / 2, (a.Y + b.Y) / 2), Size = UDim2.fromOffset(size.X, size.Y), ImageTransparency = clear, ZIndex = z }, parent)
+			if flip then
+				Art.mirror(o)
+			end
+			-- it is drawn from its foot upwards
+			local tip = Kit.make("UIGradient", { Rotation = 90, Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.42, 1), NumberSequenceKeypoint.new(0.5, 0), NumberSequenceKeypoint.new(1, 0) }) }, o)
+			return o, tip
 		end
+		local wire, wireTip = lay(way.wire, 1, 0)
+		local shine, shineTip = lay(way.light, 2, 1)
+		local dot = picture("Bloom", UDim2.fromOffset(a.X, a.Y), 30, 3, 1, color:Lerp(WHITE, 0.6), parent)
+		local spark: Spark = {
+			glow = dot,
+			on = false,
+			at = math.random() * 1.7,
+			pace = 70 / math.max((b - a).Magnitude, 40),
+			along = function(t)
+				local u = 1 - t
+				local p = way.p[1] * (u * u * u) + way.p[2] * (3 * t * u * u) + way.p[3] * (3 * t * t * u) + way.p[4] * (t * t * t)
+				return b + Vector2.new(if flip then -p.X else p.X, p.Y) * grow
+			end,
+		}
+		table.insert(sparks, spark)
+		return {
+			set = function(have, near, shut)
+				if spark.on and not have then
+					dot.ImageTransparency = 1
+				end
+				spark.on = have
+				Kit.tween(wire, FADE, { ImageColor3 = if have then METAL elseif near then STEEL:Lerp(METAL, 0.5) else STEEL, ImageTransparency = if shut then 0.7 elseif have or near then 0 else 0.25 })
+				Kit.tween(shine, FADE, { ImageColor3 = color:Lerp(WHITE, if have then 0.35 else 0), ImageTransparency = if have then 0 elseif near then 0.72 else 1 })
+			end,
+			grow = function(on, seconds)
+				for _, tip in { wireTip, shineTip } do
+					local goal = Vector2.new(0, if on then -0.52 else 0.6)
+					if seconds == 0 then
+						tip.Offset = goal
+					else
+						Kit.tween(tip, TweenInfo.new(seconds, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { Offset = goal })
+					end
+				end
+			end,
+		}
 	end
 
-	--- A crystal, `size` points wide, in the middle of `parent`.
-	function heavens.gem(size: number, color: Color3, parent: Instance): Gem
+	--- The crystal of a skill in the middle of `parent`. `n`: the number in its id. `art`: the picture in it.
+	function heavens.gem(n: number, color: Color3, art: string, parent: Instance): Gem
+		local cut = CUTS[n]
+		local size = cut.glass
+		local paint = Art.paint(art)
 		local glow = picture("Bloom", CENTER, size * 2, -1, 1, color, parent)
-		local glass = picture("GemGlass", CENTER, size, 1, 0, color, parent)
-		local full = picture("GemLit", CENTER, size, 2, 1, color:Lerp(WHITE, 0.3), parent)
-		local heart = picture("Bloom", CENTER, size * 0.9, 3, 1, WHITE, parent)
+		local glass = picture("GemDark", CENTER, size, 1, 0, color, parent)
+		local awake = picture("GemAwake", CENTER, size, 2, 1, color:Lerp(WHITE, 0.12), parent)
+		local bed = picture("Bloom", CENTER, size * 0.86, 3, 1, NIGHT, parent)
+		local pic = picture(art, CENTER, cut.art, 4, 0, paint, parent)
+		local frame = picture(cut.frame, CENTER, cut.size, 5, 0, STEEL, parent)
 		local breath: Breath = { light = glow, size = size * 2, ready = false, have = false, seed = math.random() * 6 }
 		table.insert(breaths, breath)
+		glow.Destroying:Once(function()
+			local i = table.find(breaths, breath)
+			if i then
+				table.remove(breaths, i)
+			end
+		end)
 		return {
 			set = function(have, ready, shut, on, over)
-				breath.have, breath.ready, breath.size = have, ready, size * (if have then 2.7 else 1.9)
+				breath.have, breath.ready, breath.size = have, ready, size * (if have then 2.5 else 1.9)
 				if not (have or ready) then
 					glow.Size = UDim2.fromOffset(size * 1.9, size * 1.9)
 				end
-				local lift = if over or on then 0.3 else 0
-				Kit.tween(glow, FADE, { ImageTransparency = if have then 0.12 elseif ready then 0.42 elseif over or on then 0.6 else 1 })
-				Kit.tween(full, FADE, { ImageTransparency = if have then 0 else 1 })
-				Kit.tween(heart, FADE, { ImageTransparency = if have then 0.1 else 1 })
-				Kit.tween(glass, FADE, {
-					ImageColor3 = if shut then C.Mute:Lerp(NIGHT, 0.3) elseif ready then color:Lerp(WHITE, 0.3 + lift) else color:Lerp(NIGHT, 0.28 - lift * 0.9),
-					ImageTransparency = if shut then 0.4 - lift else 0,
-				})
+				local lit = over or on
+				Kit.tween(glow, FADE, { ImageTransparency = if have then 0.1 elseif ready then 0.35 elseif lit then 0.55 else 1 })
+				Kit.tween(awake, FADE, { ImageTransparency = if have then 0 elseif ready and lit then 0.55 else 1 })
+				Kit.tween(bed, FADE, { ImageTransparency = if have then 0.2 else 1 })
+				Kit.tween(glass, FADE, { ImageColor3 = if shut then C.Mute elseif ready or lit then color:Lerp(WHITE, 0.25) else color:Lerp(STEEL, 0.25), ImageTransparency = if shut then 0.35 else 0 })
+				Kit.tween(pic, FADE, { ImageColor3 = if have or ready or lit then paint else paint:Lerp(NIGHT, 0.35), ImageTransparency = if have then 0 elseif shut and not lit then 0.72 elseif ready or lit then 0.05 else 0.3 })
+				Kit.tween(frame, FADE, { ImageColor3 = if have then METAL elseif shut then STEEL:Lerp(NIGHT, 0.35) elseif ready then STEEL:Lerp(METAL, if lit then 1 else 0.65) else STEEL:Lerp(METAL, if lit then 0.5 else 0), ImageTransparency = if shut and not lit then 0.35 else 0 })
 			end,
 			flash = function()
-				local star = picture("Flare", CENTER, size, 4, 0, WHITE, parent)
+				local star = picture("Flare", CENTER, size, 6, 0, WHITE, parent)
 				Kit.tween(star, OUT, { Size = UDim2.fromOffset(size * 5, size * 5), Rotation = 30 })
 				Kit.tween(star, TweenInfo.new(0.9, Enum.EasingStyle.Sine, Enum.EasingDirection.In), { ImageTransparency = 1 }).Completed:Once(function()
 					star:Destroy()
 				end)
 			end,
 		}
+	end
+
+	--- A framed card of dark glass, `w` by `h`. Put what is on it in the same parent, above its ZIndex.
+	function heavens.card(w: number, h: number, props: { [string]: any }, parent: Instance): Frame
+		props.Name, props.Size = "Card", UDim2.fromOffset(w, h)
+		local card = Kit.box(props, parent)
+		local glass = Kit.make("Frame", { Name = "Glass", Position = UDim2.fromOffset(6, 6), Size = UDim2.fromOffset(w - 12, h - 12), BackgroundColor3 = WHITE, BackgroundTransparency = 0.2, BorderSizePixel = 0, ZIndex = 1 }, card)
+		Kit.make("UIGradient", { Rotation = 90, Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, Color3.fromRGB(30, 22, 66)), ColorSequenceKeypoint.new(0.5, Color3.fromRGB(11, 8, 30)), ColorSequenceKeypoint.new(1, Color3.fromRGB(17, 12, 42)) }) }, glass)
+		local K = 92
+		for i = 0, 3 do
+			local right, low = i % 2 == 1, i > 1
+			local o = Art.sprite("CardCorner", { Position = UDim2.fromOffset(if right then w - K else 0, if low then h - K else 0), Size = UDim2.fromOffset(K, K), ImageColor3 = METAL, ZIndex = 4 }, card)
+			if right then
+				Art.mirror(o)
+			end
+			if low then
+				o.ImageRectOffset += Vector2.new(0, o.ImageRectSize.Y)
+				o.ImageRectSize *= Vector2.new(1, -1)
+			end
+		end
+		local at, inner = 16 / 256 * K, 25 / 256 * K
+		local function rail(x: number, y: number, rw: number, rh: number, clear: number)
+			Kit.make("Frame", { Name = "Rail", AnchorPoint = MID, Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(rw, rh), BackgroundColor3 = METAL:Lerp(NIGHT, 0.35), BackgroundTransparency = clear, BorderSizePixel = 0, ZIndex = 3 }, card)
+		end
+		for _, side in { at, h - at } do
+			rail(w / 2, side, w - K * 0.84, 1.6, 0)
+		end
+		for _, side in { at, w - at } do
+			rail(side, h / 2, 1.6, h - K * 0.84, 0)
+		end
+		for _, side in { inner, h - inner } do
+			rail(w / 2, side, w - K * 0.84, 1, 0.6)
+		end
+		for _, side in { inner, w - inner } do
+			rail(side, h / 2, 1, h - K * 0.84, 0.6)
+		end
+		return card
+	end
+
+	--- A line of metal with a stone in its middle, between two parts of a card.
+	function heavens.rule(y: number, w: number, x: number, parent: Instance)
+		Art.sprite("CardLine", { AnchorPoint = MID, Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(w, w / 8), ImageColor3 = METAL, ZIndex = 4 }, parent)
 	end
 
 	--- A skill was taken: light pours down, rings fly off it and dust is thrown out.
