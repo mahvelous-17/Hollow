@@ -52,6 +52,7 @@ local Deps = require(Shared:WaitForChild("Deps"))
 local Hitbox = require(Shared:WaitForChild("Hitbox"))
 local Devours = require(Shared:WaitForChild("Devours"))
 local Kits = require(Shared:WaitForChild("Kits"))
+local SkillTrees = require(Shared:WaitForChild("SkillTrees"))
 local MarrowLash = require(Shared:WaitForChild("MarrowLash"))
 local Polarity = require(Shared:WaitForChild("Polarity"))
 local Wounds = require(Shared:WaitForChild("Wounds"))
@@ -74,6 +75,7 @@ local WoundFX = require(script:WaitForChild("WoundFX"))
 local Aristocrat = require(script:WaitForChild("Aristocrat"))
 local Omen = require(script:WaitForChild("Omen"))
 local Ratchet = require(script:WaitForChild("Ratchet"))
+local SurgeFX = require(script:WaitForChild("SurgeFX"))
 local MyriadAudio = require(script:WaitForChild("MyriadAudio"))
 local KaguneVoice = require(script:WaitForChild("KaguneVoice"))
 
@@ -363,9 +365,7 @@ local function impactAt(attacker: Model, victim: Model, move: MarrowLash.Move, a
 		Myriad.shatter(victim, pos)
 	end
 	if move.launch then
-		if formOf(attacker) ~= "Stormline" then
-			Fx.airRing(pos - Vector3.new(0, 2, 0), Vector3.yAxis, 1.5, 6, 7, 0.3)
-		end
+		SurgeFX.rise(attacker, victim, move.hitstop)
 		if mine and from then
 			riseWith(from, move)
 		end
@@ -628,6 +628,7 @@ local function playMove(attacker: Model, moveId: string, aim: Vector3, predicted
 	elseif moveId == "Overwind" then
 		move = RatchetMoves.overwind(Gears.teeth(attacker, Deps.now()))
 	end
+	move = SkillTrees.tune(attacker, move) -- its reach, for the hit shown at once
 	if moveId ~= "Polarity" then
 		Poses.play(attacker, moveId)
 	end
@@ -1043,6 +1044,7 @@ local function tryAttack(kind: string): boolean
 			movement.endStrike()
 		end
 	end
+	move = SkillTrees.tune(char, move)
 	swung = { id = moveId, lands = t + move.hitAt }
 	-- what it goes to. Without that nothing is spent
 	local goal: any, perch: Vector3? = nil, nil
@@ -1077,14 +1079,14 @@ local function tryAttack(kind: string): boolean
 	end
 	buffered = nil
 
-	local toward, target = computeAim(char, root, false, if move.rush then DIVE_RADIUS else move.far)
+	local toward, target = computeAim(char, root, false, if move.rush then math.max(DIVE_RADIUS, move.rush.reach - 1) else move.far)
 	local aim = toward :: Vector3
 	local travel = move
 	if moveId == "Surge" then
 		-- the other charge pulls it further
 		local pulled = PolarityFX.drawn(char, aim)
 		if pulled then
-			aim, target, travel = flat(pulled.Position - root.Position), pulled, Polarity.longSurge()
+			aim, target, travel = flat(pulled.Position - root.Position), pulled, SkillTrees.tune(char, Polarity.longSurge())
 		end
 	end
 	if goal then
@@ -1538,6 +1540,7 @@ function CombatController.init()
 	Stormline.init(fxFolder, onGrow)
 	PolarityFX.init(fxFolder)
 	WoundFX.init(fxFolder)
+	SurgeFX.init(fxFolder, require(script:WaitForChild("BellwetherFX")))
 	ExecutionerTail.init(fxFolder, function(model: Model, event: any, tail: number, pos: Vector3, dir: Vector3, quick: boolean)
 		Fx.grow(model, event, tail, pos, dir, quick)
 		if not KaguneVoice.grow("Executioner", model, event, quick) then
@@ -1651,6 +1654,16 @@ function CombatController.start()
 			WoundFX.onEvent(kind, attacker, target, cuts, over, at)
 			if attacker == player.Character then
 				Hud.woundBeat(kind, cuts)
+			end
+		end
+	end)
+	Deps.event("Combat", "Skill").OnClientEvent:Connect(function(seconds: number, moveId: string?)
+		-- a skill brought cooldowns closer: the server's clock has moved already
+		if moveId then
+			readyAt[moveId] = 0
+		else
+			for id, at in readyAt do
+				readyAt[id] = at - seconds
 			end
 		end
 	end)
