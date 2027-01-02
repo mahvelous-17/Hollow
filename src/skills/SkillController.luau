@@ -169,10 +169,10 @@ local function build()
 	local pickers: { Picker } = {}
 
 	-- give every point back
-	local undo = Kit.make("TextButton", { Name = "Reset", Position = UDim2.fromOffset(0, 450), Size = UDim2.fromOffset(190, 32), BackgroundTransparency = 1, Text = "" }, left)
+	local undo = Kit.make("TextButton", { Name = "Reset", Position = UDim2.fromOffset(0, 450), Size = UDim2.fromOffset(200, 32), BackgroundTransparency = 1, Text = "" }, left)
 	local undoPlate, undoRim = Growth.plate(Kit.face(undo), 0)
 	undoPlate.ImageColor3, undoRim.ImageColor3 = Color3.fromRGB(34, 44, 78), Growth.STEEL:Lerp(NIGHT, 0.2)
-	local undoWord = Kit.letters("Reset this tree", 13, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Color = C.Bone, ZIndex = 3 }, undoPlate.Parent)
+	local undoWord = Kit.letters("Reset this tree", 12, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Color = C.Bone, ZIndex = 3 }, undoPlate.Parent)
 	local undoNote = Kit.text("", { Position = UDim2.fromOffset(0, 484), Size = UDim2.fromOffset(WIDE, 16), TextSize = T.Small, TextColor3 = C.Bone }, left)
 	local sure = 0 -- a reset asks twice; until when the second press counts
 
@@ -196,14 +196,14 @@ local function build()
 	local button = Kit.make("TextButton", { Name = "Take", Position = UDim2.fromOffset(0, 424), Size = UDim2.fromOffset(WIDE, 54), BackgroundTransparency = 1, Text = "" }, right)
 	local face = Kit.face(button)
 	local function layer(art: string, z: number): ImageLabel
-		return Art.sprite(art, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset((WIDE + 12) * 1.1, (WIDE + 12) * 1.1 * 224 / 1024), ZIndex = z }, face)
+		return Art.sprite(art, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(WIDE * 0.96, WIDE * 0.96 * 224 / 1024), ZIndex = z }, face)
 	end
 	local plate, rim = layer("ButtonFill", 1), layer("ButtonFrame", 3)
 	local gleam = layer("ButtonFill", 2) -- a slow light over it while it can be pressed
 	local sweep = Kit.make("UIGradient", { Rotation = 20, Offset = Vector2.new(-1, 0), Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.4, 1), NumberSequenceKeypoint.new(0.5, 0.72), NumberSequenceKeypoint.new(0.6, 1), NumberSequenceKeypoint.new(1, 1) }) }, gleam)
 	Kit.tween(sweep, TweenInfo.new(1.6, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, false, 2.6), { Offset = Vector2.new(1, 0) })
 	Kit.tween(Growth.shine(rim), TweenInfo.new(16, Enum.EasingStyle.Linear, Enum.EasingDirection.In, -1), { Rotation = 390 })
-	local word = Kit.letters("Unlock", 21, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), ZIndex = 4 }, face)
+	local word = Kit.letters("Unlock", 18, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), ZIndex = 4 }, face)
 	local overTake = false
 
 	local function may(id: string): (boolean, string?, boolean?)
@@ -296,7 +296,7 @@ local function build()
 			Kit.tween(p.rim, SLIDE, { ImageTransparency = if on then 1 else 0.5 })
 			Kit.tween(p.sign, Theme.Tween.Fade, { ImageColor3 = if on then Theme.lightOf(p.form).accent:Lerp(WHITE, 0.6) elseif p.over then C.Paper else quiet })
 			p.word.tint(if on or p.over then C.Paper else quiet, Theme.Tween.Fast)
-			Kit.tween(p.word.frame, SLIDE, { Position = UDim2.new(0, if on then 50 else 46, 0.5, 0) })
+			Kit.tween(p.word.frame, SLIDE, { Position = UDim2.new(0, if on then 60 else 56, 0.5, 0) })
 			if on then
 				Kit.tween(mark, SLIDE, { Position = UDim2.fromOffset(0, 170 + p.row.Position.Y.Offset), Size = UDim2.fromOffset(WIDE - 20, p.row.Size.Y.Offset) })
 			end
@@ -406,9 +406,9 @@ local function build()
 				plate = rowPlate,
 				rim = rowRim,
 				over = false,
-				sign = Art.sprite("Sign" .. f, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, 28, 0.5, 0), Size = UDim2.fromOffset(23, 23) }, inner),
-				word = Kit.letters(tools.nameOf(f), 16, { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 46, 0.5, 0), MaxWidth = 136 }, inner),
-				count = Kit.text("", { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -20, 0.5, 0), TextSize = 15, TextColor3 = PALE }, inner),
+				sign = Art.sprite("Sign" .. f, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, 41, 0.5, 0), Size = UDim2.fromOffset(19, 19) }, inner),
+				word = Kit.letters(tools.nameOf(f), 14, { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 56, 0.5, 0), MaxWidth = 124 }, inner),
+				count = Kit.text("", { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -32, 0.5, 0), TextSize = 14, TextColor3 = PALE }, inner),
 			}
 			table.insert(pickers, p)
 			Kit.button(row, function(on)
@@ -418,7 +418,7 @@ local function build()
 					Kit.tween(p.sign, Theme.Tween.Fast, { ImageColor3 = c })
 					Kit.tween(p.rim, Theme.Tween.Fast, { ImageColor3 = if on then Growth.METAL:Lerp(NIGHT, 0.2) else Growth.STEEL:Lerp(NIGHT, 0.15) })
 					p.word.tint(c, Theme.Tween.Fast)
-					Kit.tween(p.word.frame, SLIDE, { Position = UDim2.new(0, if on then 50 else 46, 0.5, 0) })
+					Kit.tween(p.word.frame, SLIDE, { Position = UDim2.new(0, if on then 60 else 56, 0.5, 0) })
 				end
 			end, function()
 				pick(f)
