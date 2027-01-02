@@ -18,6 +18,7 @@ local Kit = require(Ui:WaitForChild("Kit"))
 local Sound = require(Ui:WaitForChild("Sound"))
 local State = require(Ui:WaitForChild("State"))
 local Theme = require(Ui:WaitForChild("Theme"))
+local Ritual = require(script:WaitForChild("Ritual"))
 
 local player = Players.LocalPlayer
 local C, T = Theme.Color, Theme.Text
@@ -61,7 +62,7 @@ local function artOf(form: string, node: SkillTrees.Node): string
 end
 
 type Spot = { node: SkillTrees.Node, slot: Kit.Slot, size: UIScale, name: TextLabel, at: Vector2, show: Kit.Fade }
-type Vein = { stroke: Kit.Stroke, from: string?, to: string, wait: number }
+type Vein = { stroke: Kit.Stroke, from: string?, to: string, wait: number, a: Vector2, b: Vector2 }
 
 return function(Pages: any)
 	Pages.build.Skills = function(page: Frame)
@@ -89,6 +90,14 @@ return function(Pages: any)
 		local veins: { Vein } = {}
 		local chosen = "a1"
 		local waiting = false -- for the server
+		local tops: { Vector2 } = {}
+		for b, x in COLUMN do
+			tops[b] = Vector2.new(x, SPOT[6].Y)
+		end
+		local ritual = Ritual(web, ROOT, COLUMN, tops, function()
+			return State.menuOpen and page.Visible
+		end)
+		local tree = Kit.box({ Name = "Grown", Size = UDim2.fromScale(1, 1) }, web)
 
 		local function level(): number
 			return (player:GetAttribute("Level") or 1) :: number
@@ -150,6 +159,14 @@ return function(Pages: any)
 					ImageColor3 = if have then C.Red:Lerp(WHITE, 0.06) else C.Paper,
 					ImageTransparency = if have then 0 elseif near then 0.5 elseif shut then 0.9 else 0.76,
 				})
+				ritual.spark(v, have == true, v.a, v.b, tree)
+			end
+			for b, branch in SkillTrees.TREES[form] do
+				local n = 0
+				for _, node in branch.nodes do
+					n += if owned[node.id] then 1 else 0
+				end
+				ritual.moon(b, n, owned[branch.nodes[6].id] == true)
 			end
 		end
 
@@ -205,6 +222,7 @@ return function(Pages: any)
 				paintSpot(old, false)
 			end
 			paintSpot(id, false)
+			ritual.point(spots[id].at, SIZE[spots[id].node.n])
 			tell()
 			if old ~= id then
 				for _, w in { title.frame, text } :: { GuiObject } do
@@ -227,7 +245,6 @@ return function(Pages: any)
 			return "a1"
 		end
 
-		local tree = Kit.box({ Name = "Grown", Size = UDim2.fromScale(1, 1) }, web)
 		Art.sprite("Glow", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(ROOT.X, ROOT.Y), Size = UDim2.fromOffset(220, 200), ImageColor3 = C.Red, ImageTransparency = 0.76, ZIndex = 1 }, web)
 		local core = Kit.slot("SlotMain", "SignMarrow", 84, { Name = "Core", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(ROOT.X, ROOT.Y), ZIndex = 4 }, web)
 		core.mode("mine", TweenInfo.new(0))
@@ -235,7 +252,7 @@ return function(Pages: any)
 		local function vein(from: string?, to: string, a: Vector2, b: Vector2, thick: number, wait: number)
 			local way = b - a
 			local stroke = Kit.stroke("Vein" .. (#veins % 3 + 1), { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset((a.X + b.X) / 2, (a.Y + b.Y) / 2), Size = UDim2.fromOffset(way.Magnitude, thick), Rotation = math.deg(math.atan2(way.Y, way.X)), ZIndex = 1 }, tree)
-			table.insert(veins, { stroke = stroke, from = from, to = to, wait = wait })
+			table.insert(veins, { stroke = stroke, from = from, to = to, wait = wait, a = a, b = b })
 		end
 
 		local run = 0
@@ -244,6 +261,8 @@ return function(Pages: any)
 			run += 1
 			local mine = run
 			core.flash()
+			ritual.open()
+			ritual.point(spots[chosen].at, SIZE[spots[chosen].node.n])
 			for _, v in veins do
 				v.stroke.paint(false, 0)
 				task.delay(0.05 + v.wait, function()
@@ -272,6 +291,7 @@ return function(Pages: any)
 			tree:ClearAllChildren()
 			table.clear(spots)
 			table.clear(veins)
+			ritual.colour(Theme.lightOf(form).accent)
 			core.set("Sign" .. form)
 			if core.picture then
 				core.picture.ImageColor3 = Theme.lightOf(form).accent:Lerp(WHITE, 0.2)
@@ -381,6 +401,7 @@ return function(Pages: any)
 					end
 				end
 				spots[id].slot.flash()
+				ritual.surge(spots[id].at, spots[id].node.n == 6)
 			end
 		end, {
 			sound = "Press",

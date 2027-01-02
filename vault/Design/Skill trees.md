@@ -4,6 +4,18 @@ Every kagune and Ratchet has its own tree. Made on 2027-01-02. The live numbers 
 
 ![[skill_tree_marrow.jpg]]
 
+## How it looks
+
+The tree stands in a ritual. Everything behind it takes the weapon's colour and moves slowly.
+
+- **The moon in each branch counts your skills.** New with none, fuller with each one, and a burning red moon once the last skill is taken.
+- A great wheel of signs turns behind the tree, with a seal round the weapon's own sign.
+- Light runs along the veins you own. Taking a skill makes the wheels spin up.
+
+The pictures are our own, drawn by `tools/ui_art/occult.py` (font: Yuji Syuku, open licence). Uploaded: wheel 76175754928479, parts 93777383705723, mist 105194385318902. The movement is in `Ritual.luau` and stops when the page is closed.
+
+![[skill_tree_stormline.jpg]]
+
 ## How it works
 
 - **One level for the whole character**, up to 50. Each level gives one skill point, and level 1 starts with one.
@@ -336,8 +348,6 @@ Studio has API access off for this game, so nothing is kept there and the page s
 | Last | Not Yet | Under 35% health you take 10% less damage. A parry heals you for 6. |
 
 ### Ratchet
-
-![[skill_tree_ratchet.jpg]]
 
 **The Drum**
 
