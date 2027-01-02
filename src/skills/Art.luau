@@ -36,8 +36,7 @@ local pages = sheet("85654718486313") -- 1024 x 512: the names of the pages in k
 local parts = sheet("101448976012184") -- 1024 x 1024: glows and marks, forge.py
 local heavens = sheet("112469023429979") -- 1024 x 1024: light and glass of the skill trees, heavens.py
 local metal = sheet("113175627043252") -- 1024 x 1024: their frames, heavens.py
-local links = sheet("99276989082972") -- 1024 x 1024: their links, and the edge of a planet, heavens.py
-Art.STARS = "rbxassetid://81424308265429" -- 1024 x 1024, for tiling: it repeats on every side, heavens.py
+local fx = sheet("113080399180929") -- 1024 x 1024: sparks, rings, splinters of the skill trees, fx.py
 
 -- a picture that has a sheet for itself
 local function whole(id: string): Sprite
@@ -195,35 +194,26 @@ local SPRITES: { [string]: Sprite } = {
 	Drip = ink(260, 806, 760, 110),
 
 	-- a skill tree
-	NightSky1 = whole("111596577571002"), -- the left half
-	NightSky2 = whole("133138093336695"),
-	StarMap = whole("130782939527348"),
-	Planet = links(0, 800, 1024, 224), -- the top of its edge is 72 down
+
 	Bloom = heavens(512, 0, 256, 256),
 	Flare = heavens(768, 0, 256, 256),
-	Halo = heavens(0, 256, 512, 512),
-	Meteor = heavens(512, 320, 512, 64), -- its head is at the right
 	Rays = heavens(512, 384, 512, 384),
 	GemDark = heavens(0, 768, 256, 256),
 	GemAwake = heavens(256, 768, 256, 256),
+	FxRing = fx(0, 0, 512, 512),
+	FxSwirl = fx(512, 0, 512, 512), -- runs round with the clock
+	FxGlint = fx(0, 512, 256, 256),
+	FxMote = fx(256, 512, 256, 256),
+	FxStreak = fx(512, 512, 512, 64), -- its head is at the right
+	FxShard1 = fx(512, 640, 128, 128),
+	FxShard2 = fx(640, 640, 128, 128),
+	FxShard3 = fx(768, 640, 128, 128),
+	FxShard4 = fx(896, 640, 128, 128),
+	FxBurst = { image = "rbxassetid://91105891554003", at = Vector2.zero, size = Vector2.new(256, 256) }, -- the first of 16 pictures, fx.py
 	FrameStep = metal(0, 0, 256, 256),
 	FrameFirst = metal(256, 0, 256, 256),
-	FrameLast = metal(512, 0, 512, 512),
-	FrameSign = metal(0, 256, 512, 512),
-	CardCorner = metal(512, 512, 256, 256), -- top left
-	CardLine = metal(0, 768, 512, 64),
 	ButtonFrame = metal(0, 832, 512, 112),
 	ButtonFill = metal(512, 832, 512, 112),
-	-- links, two pixels for a point, from low right to high left; first the wire, then the light in it
-	WireSide = links(0, 0, 624, 300),
-	WireUp = links(628, 0, 64, 300),
-	WireSplit = links(696, 0, 200, 256),
-	WireStep = links(900, 0, 64, 256),
-	LightSide = links(0, 360, 624, 300),
-	LightUp = links(628, 360, 64, 300),
-	LightSplit = links(696, 360, 200, 256),
-	LightStep = links(900, 360, 64, 256),
-	NamePlate = links(256, 720, 256, 64), -- soft and dark
 
 	Glow = parts(392, 572, 256, 256),
 	Vignette = parts(652, 572, 256, 256),

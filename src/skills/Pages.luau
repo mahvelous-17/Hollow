@@ -789,6 +789,7 @@ local CONTROLS = {
 	{ "Turn the camera", "Hold M2", "Right stick" },
 	{ "Free the mouse in shiftlock", "Left Alt", "" },
 	{ "Menu", "M", "D-pad →" },
+	{ "Skill tree", "N", "" },
 }
 
 

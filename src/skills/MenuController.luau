@@ -4,7 +4,8 @@
 	tabs along the top with a pull of the brush behind the open one, the player's own character large
 	in the middle with their kagune, and what a page has to say on either side of it. On Status they
 	stand to the right instead, inside a crimson ring and with the name of the page in kanji.
-	Pages live in Pages.luau; add one by adding a line to PAGES and a builder there.
+	Pages live in Pages.luau; add one by adding a line to PAGES and a builder there. Skills is not a page:
+	its tab leads to the skill tree, a screen of its own (SkillController).
 	The game keeps running behind it, so opening the menu never pauses a fight.
 ]]
 local ContextActionService = game:GetService("ContextActionService")
@@ -25,7 +26,6 @@ local Sound = require(Ui:WaitForChild("Sound"))
 local State = require(Ui:WaitForChild("State"))
 local Theme = require(Ui:WaitForChild("Theme"))
 local Pages = require(script:WaitForChild("Pages"))
-require(script:WaitForChild("SkillPage"))(Pages)
 
 local player = Players.LocalPlayer
 local C, T = Theme.Color, Theme.Text
@@ -33,11 +33,12 @@ local C, T = Theme.Color, Theme.Text
 local MenuController = {}
 
 -- `turn`: how the character stands on this page; without it the page has the screen for itself
-local PAGES: { { name: string, turn: number? } } = {
+-- `screen`: no page, but a screen of its own that the tab leads to
+local PAGES: { { name: string, turn: number?, screen: string? } } = {
 	{ name = "Status", turn = 0 },
 	{ name = "Kagune", turn = 0 },
 	{ name = "Abilities" },
-	{ name = "Skills" }, -- SkillPage
+	{ name = "Skills", screen = "Skills" }, -- SkillController
 	{ name = "Controls" },
 	{ name = "Settings" },
 }
@@ -181,6 +182,9 @@ end
 local function show(index: number, way: number?)
 	local new = (index - 1) % #PAGES + 1
 	local move = way or (if new > current then 1 else -1)
+	while PAGES[new].screen do -- the keys walk past it
+		new = (new - 1 + move) % #PAGES + 1
+	end
 	local old = current
 	current = new
 	for i in tabs do
@@ -275,7 +279,7 @@ local function build()
 		end
 	end)
 	UserInputService.InputChanged:Connect(function(input)
-		if not State.menuOpen or not scene.Visible then
+		if State.screen ~= "Menu" or not scene.Visible then
 			return
 		end
 		if held and (input == held or (held.UserInputType == Enum.UserInputType.MouseButton1 and input.UserInputType == Enum.UserInputType.MouseMovement)) then
@@ -309,6 +313,9 @@ local function build()
 	for i, page in PAGES do
 		local button = Kit.make("TextButton", { Name = page.name, Size = UDim2.fromOffset(100, TAB_H), BackgroundTransparency = 1, Text = "", ZIndex = 3 }, head)
 		tabs[i] = { button = button, word = Kit.letters(page.name, 18, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5) }, Kit.face(button)) }
+		if page.screen then
+			continue
+		end
 		local body = Kit.box({ Name = page.name, Size = UDim2.new(1, 0, 1, -160), Visible = false, ZIndex = 5 }, stage)
 		bodies[i] = body
 		fadeBody[i] = Kit.fader(body, 0.3, 0.14)
@@ -330,7 +337,10 @@ local function build()
 		Kit.button(tab.button, function(on)
 			light(i, on)
 		end, function()
-			if i ~= current then
+			local screen = PAGES[i].screen
+			if screen then
+				State.setScreen(screen)
+			elseif i ~= current then
 				show(i)
 			end
 		end, {
@@ -408,7 +418,9 @@ local function build()
 			tab.button.Size = UDim2.fromOffset(wide, TAB_H)
 			tab.button.Position = UDim2.new(0.5, x, 0, y - TAB_H / 2)
 			x += wide
-			bodies[i].Size = UDim2.new(1, 0, 0, h - top - (if tall then 66 else 16))
+			if bodies[i] then
+				bodies[i].Size = UDim2.new(1, 0, 0, h - top - (if tall then 66 else 16))
+			end
 		end
 		for i, key in ways do
 			key.Position = UDim2.new(0.5, (key:GetAttribute("Side") :: number) * (-left + 22), 0, y)
@@ -455,13 +467,26 @@ local function build()
 			Kit.button(b, Kit.gem(face), function()
 				MenuController.setOpen(true)
 			end, { round = true })
+			-- and the skill tree
+			local s = Kit.make("TextButton", { Name = "Skills", Position = UDim2.fromOffset(56, 0), Size = UDim2.fromOffset(48, 48), BackgroundTransparency = 1, Text = "" }, openButton)
+			local skillFace = Kit.face(s)
+			Icons.new(skillFace, "Tree", C.Paper, 1.8)
+			Kit.button(s, Kit.gem(skillFace), function()
+				State.setScreen("Skills")
+			end, { round = true })
 		else
 			-- on the line under the kagune, after its own keys (CombatController.Hud)
 			openButton.AnchorPoint = Vector2.new(1, 1)
 			openButton.Position = UDim2.new(1, -28, 1, -20)
 			Kit.row(openButton, 6, { HorizontalAlignment = Enum.HorizontalAlignment.Right, VerticalAlignment = Enum.VerticalAlignment.Bottom })
-			Kit.key(if device == "Gamepad" then "D-pad →" else "M", { LayoutOrder = 1 }, openButton)
-			Kit.text("Menu", { LayoutOrder = 2, Size = UDim2.fromOffset(0, 20), AutomaticSize = Enum.AutomaticSize.X, TextSize = T.Small, TextStrokeColor3 = C.Ink, TextStrokeTransparency = 0.4 }, openButton)
+			local function hint(key: string, text: string, order: number)
+				Kit.key(key, { LayoutOrder = order }, openButton)
+				Kit.text(text, { LayoutOrder = order + 1, Size = UDim2.fromOffset(0, 20), AutomaticSize = Enum.AutomaticSize.X, TextSize = T.Small, TextStrokeColor3 = C.Ink, TextStrokeTransparency = 0.4 }, openButton)
+			end
+			if device ~= "Gamepad" then
+				hint("N", "Skill tree", 1)
+			end
+			hint(if device == "Gamepad" then "D-pad →" else "M", "Menu", 3)
 		end
 	end)
 	local fadeHint = Kit.fader(openButton)
@@ -474,7 +499,7 @@ local function build()
 	task.spawn(function()
 		while true do
 			task.wait(0.25)
-			if State.menuOpen and figure.live() ~= wasLive then
+			if State.screen == "Menu" and figure.live() ~= wasLive then
 				dress(preview)
 			end
 		end
@@ -482,7 +507,7 @@ local function build()
 	local first = true
 	State.onForm(function(form)
 		dress(form)
-		if not first and State.menuOpen and scene.Visible then
+		if not first and State.screen == "Menu" and scene.Visible then
 			burst()
 		end
 		first = false
@@ -493,10 +518,14 @@ local SINK = "Hollow_MenuSink"
 
 function MenuController.setOpen(open: boolean)
 	-- never over the wake-up cutscene, which owns the screen
-	if open == State.menuOpen or (open and player:GetAttribute("PrologueStage") == "Intro") then
+	if open == (State.screen == "Menu") or (open and player:GetAttribute("PrologueStage") == "Intro") then
 		return
 	end
-	State.setMenuOpen(open)
+	State.setScreen(if open then "Menu" else "")
+end
+
+--- The menu comes, or goes: to the game or to another screen.
+local function turn(open: boolean, to: string)
 	if open then
 		Sound.play("Open")
 		gui.Enabled = true
@@ -553,8 +582,10 @@ function MenuController.setOpen(open: boolean)
 		end, false, 3000, Enum.KeyCode.One, Enum.KeyCode.Q, Enum.KeyCode.E, Enum.KeyCode.R, Enum.KeyCode.F, Enum.KeyCode.G, Enum.KeyCode.Z, Enum.KeyCode.X, Enum.KeyCode.V, Enum.KeyCode.ButtonX, Enum.KeyCode.ButtonB, Enum.KeyCode.ButtonY, Enum.KeyCode.ButtonL1, Enum.KeyCode.ButtonR1, Enum.KeyCode.ButtonL2, Enum.KeyCode.ButtonR2)
 	else
 		ContextActionService:UnbindAction(SINK)
-		GuiService.SelectedObject = nil
-		Sound.play("Close")
+		if to == "" then
+			GuiService.SelectedObject = nil
+			Sound.play("Close")
+		end
 		-- the game has the mouse again at once; the picture takes a moment to leave
 		stage.Interactable, dim.Active = false, false
 		local out = TweenInfo.new(0.24, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
@@ -562,7 +593,7 @@ function MenuController.setOpen(open: boolean)
 		Kit.tween(blur, out, { Size = 0 })
 		fadeStage(false, nil, function()
 			task.wait(0.08) -- the shade is a little longer
-			if not State.menuOpen then
+			if State.screen ~= "Menu" then
 				gui.Enabled = false
 				blur.Enabled = false
 			end
@@ -572,6 +603,13 @@ end
 
 function MenuController.init()
 	build()
+	State.screenChanged:Connect(function(new, old)
+		if new == "Menu" then
+			turn(true, new)
+		elseif old == "Menu" then
+			turn(false, new)
+		end
+	end)
 end
 
 function MenuController.start()
@@ -582,7 +620,7 @@ function MenuController.start()
 		if input.KeyCode == Enum.KeyCode.DPadRight and State.menuOpen then
 			return Enum.ContextActionResult.Pass -- moves the focus there
 		end
-		MenuController.setOpen(not State.menuOpen)
+		MenuController.setOpen(State.screen ~= "Menu")
 		return Enum.ContextActionResult.Sink
 	end, false, Enum.KeyCode.M, Enum.KeyCode.DPadRight)
 

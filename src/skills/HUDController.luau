@@ -247,7 +247,7 @@ function HUDController.start()
 		lastChange = os.clock()
 		if levels > 0 then
 			riseWord.set(`Level {player:GetAttribute("Level") or ""}`)
-			local key = if Kit.device() == "Touch" then "Open the menu" elseif Kit.device() == "Gamepad" then "D-pad right" else "Press M"
+			local key = if Kit.device() == "Touch" then "Open the menu" elseif Kit.device() == "Gamepad" then "D-pad right" else "Press N"
 			riseText.Text = `{levels} new skill {if levels == 1 then "point" else "points"}. {key} to spend {if levels == 1 then "it" else "them"}.`
 			showRise(true)
 			riseWord.slam(1.5)

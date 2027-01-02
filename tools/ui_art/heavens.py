@@ -445,67 +445,47 @@ def frames():
 
 
 EDGE = 16 # clear points round every link
-# from, two pulls, to; in points of the tree, y down. The page has the same numbers.
-WAYS = {
-    "side": ((280, 118), (150, 122), (120, 0), (0, 0)), # the sign to a first skill at its left
-    "up": ((0, 118), (0, 80), (0, 40), (0, 0)),
-    "split": ((68, 96), (66, 62), (0, 74), (0, 0)), # a first skill to a path at its left
-    "step": ((0, 96), (0, 64), (0, 32), (0, 0)),
-}
+# A link lies on its side here and the page turns it to where it goes: from, two pulls, to; in points of
+# the tree, y down. It bows upwards. The page has the same numbers.
+LONG = 120
+BOW = ((0, 0), (36, -22), (84, -22), (LONG, 0))
 
 
 def links():
-    """Each link twice: the wire it is made of, and the light in it. Two pixels for a point."""
-    rgb, al = np.ones((1024, 1024)), np.zeros((1024, 1024))
-    at = {"side": (0, 0), "up": (628, 0), "split": (696, 0), "step": (900, 0)}
-    for name, way in WAYS.items():
-        w, h = int(max(p[0] for p in way) + EDGE * 2) * 2, int(max(p[1] for p in way) + EDGE * 2) * 2
-        pts = (bend(*way, n=90) + EDGE) * 2
-        m = Metal(w, h, 0, 0)
-        v = np.gradient(pts, axis=0)
-        nrm = np.stack([-v[:, 1], v[:, 0]], 1) / np.linalg.norm(v, axis=1)[:, None]
-        wave = np.sin(np.linspace(0, np.pi, 90))[:, None]
-        k = 9 if name == "side" else 6.5
-        for s in (1, -1): # two thin wires that part and meet again
-            m.wire(pts + nrm * wave * s * k, 1.5)
-        m.wire(pts, 1.7)
-        mid = pts[45]
-        m.stone(mid[0], mid[1], 9, 9, 10)
-        for i in ((22, 68) if name == "side" else ()):
-            m.stone(pts[i][0], pts[i][1], 6, 6, 7)
-        if name == "side":
-            for i, s in ((26, 1), (40, -1), (52, 1), (64, -1)): # leaves
-                d = v[i] / np.linalg.norm(v[i])
-                p = pts[i] + nrm[i] * s * 7
-                m.wire(bend(p, p + d * 14 + nrm[i] * s * 3, p + d * 24 + nrm[i] * s * 12, p + d * 26 + nrm[i] * s * 20), 2.6, 0.4)
-        l, a = m.light()
-        x, y = at[name]
-        over(rgb, al, x, y, l, a, shadow(a, 3, 0.7))
-        g = Metal(w, h, 0, 0)
-        g.wire(pts, 1.6)
-        for s in (1, -1):
-            g.wire(pts + nrm * wave * s * k, 0.7)
-        g.stone(mid[0], mid[1], 8, 8, 5)
-        a = small((g.h > 0.02).astype(float))
-        a = np.clip(a + gaussian_filter(a, 3) * 1.1 + gaussian_filter(a, 9) * 1.5, 0, 1)
-        yy, xx = np.mgrid[0:h, 0:w]
-        rim = np.minimum(np.minimum(xx, w - xx), np.minimum(yy, h - yy))
-        over(rgb, al, x, y + 360, 1.0, a * step(0, 14, rim))
+    """The link twice: the wire it is made of, and the light in it. Two pixels for a point."""
+    rgb, al = np.ones((512, 512)), np.zeros((512, 512))
+    w, h = (LONG + EDGE * 2) * 2, 98
+    pts = (bend(*BOW, n=90) + (EDGE, EDGE + 16.5)) * 2
+    v = np.gradient(pts, axis=0)
+    nrm = np.stack([-v[:, 1], v[:, 0]], 1) / np.linalg.norm(v, axis=1)[:, None]
+    wave = np.sin(np.linspace(0, np.pi, 90))[:, None]
+    mid = pts[45]
+    m = Metal(w, h, 0, 0)
+    for s in (1, -1): # two thin wires that part and meet again
+        m.wire(pts + nrm * wave * s * 7.5, 1.5)
+    m.wire(pts, 1.8)
+    m.stone(mid[0], mid[1], 10, 10, 11)
+    for i in (24, 66):
+        m.stone(pts[i][0], pts[i][1], 5.5, 5.5, 7)
+    for i, s in ((28, -1), (38, 1), (54, -1), (62, 1)): # leaves, all growing outwards
+        d = v[i] / np.linalg.norm(v[i])
+        p = pts[i] + nrm[i] * s * 6
+        m.wire(bend(p, p + d * 12 + nrm[i] * s * 2, p + d * 20 + nrm[i] * s * 9, p + d * 21 + nrm[i] * s * 16), 2.4, 0.4)
+    l, a = m.light()
+    over(rgb, al, 0, 0, l, a, shadow(a, 3, 0.7))
+    g = Metal(w, h, 0, 0)
+    g.wire(pts, 1.6)
+    for s in (1, -1):
+        g.wire(pts + nrm * wave * s * 7.5, 0.7)
+    g.stone(mid[0], mid[1], 9, 9, 5)
+    a = small((g.h > 0.02).astype(float))
+    a = np.clip(a + gaussian_filter(a, 3) * 1.1 + gaussian_filter(a, 9) * 1.5, 0, 1)
+    yy, xx = np.mgrid[0:h, 0:w]
+    rim = np.minimum(np.minimum(xx, w - xx), np.minimum(yy, h - yy))
+    over(rgb, al, 0, 128, 1.0, a * step(0, 14, rim))
     # under a name: a soft dark plate
     x, y = grid(256, 64)
-    over(rgb, al, 256, 720, 0.0, small(np.exp(-(np.abs(x) / 92) ** 3) * np.exp(-(np.abs(y) / 19) ** 2.4)))
-    # the edge of a planet, with its air lit from behind
-    x, y = grid(1024, 224)
-    r = np.hypot(x, y - 1460) - 1500
-    sun = np.exp(-(x / 210) ** 2)
-    body = step(1.0, -1.0, r)
-    air = np.exp(-np.clip(r, 0, None) / (7 + 20 * sun)) * (0.30 + 0.9 * sun) * (r > 0)
-    line = np.exp(-(r / 1.7) ** 2) * (0.35 + 0.75 * sun)
-    inner = np.exp(np.clip(r, None, 0) / 13) * (0.12 + 0.55 * sun) * body
-    l = np.clip(air + line + inner, 0, 1)
-    side_ = step(512, 300, np.abs(x))
-    a = np.clip(l + body * 0.94, 0, 1) * side_ * step(0, 40, y + 112)
-    over(rgb, al, 0, 800, small(l / np.maximum(np.clip(l + body * 0.94, 0, 1), 1e-3)), small(a))
+    over(rgb, al, 0, 256, 0.0, small(np.exp(-(np.abs(x) / 92) ** 3) * np.exp(-(np.abs(y) / 19) ** 2.4)))
     save(np.repeat(rgb[..., None], 3, 2), al, "heavens_links")
 
 
