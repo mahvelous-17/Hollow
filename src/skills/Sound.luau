@@ -35,6 +35,8 @@ local CLIPS: { [string]: { Take } } = {
 	boom = { { 9120769331, 0.12, 850 } }, -- wind, and a low blow
 	tank = { { 9116892199, 0.3, 239 } }, -- a steel tank, deep
 	breath = { { 9120736182, 1.95, 268 } }, -- air drawn in, loudest at the end
+	air = { { 9120057375, 1.2, 60 } }, -- a slow, wide breath of air with a long echo
+	chord = { { 9116419823, 0.9, 45 } }, -- a soft tone that swells
 }
 
 -- a layer: the clip, its volume, its pitch, and when it starts, how long it is heard and how long it takes to go
@@ -59,16 +61,17 @@ local CUES: { [string]: { Layer } } = {
 	Strike = { L("tank", 0.22, 1, 0, 0.5, 0.7), L("beam", 0.34, 0.74, 0, 0.3, 0.2), L("glass", 0.1, 0.84, 0, 0.5, 0.3) },
 	Fail = { L("beam", 0.3, 0.58, 0, 0.25, 0.15), L("beam", 0.2, 0.52, 0.11, 0.25, 0.15) },
 
-	-- the skill tree. It opens with a blow of air, the crystals freeze out of it, and somebody touches the bells
-	TreeOpen = { L("boom", 0.34, 0.84, 0, 1.1, 1.2), L("iceDeep", 0.13, 1, 0.16, 1, 0.8), L("bells", 0.1, 0.84, 0.3, 1.1, 0.9) },
-	TreeClose = { L("breath", 0.2, 1.35, 0, 0.42, 0.06), L("tank", 0.16, 0.9, 0.38, 0.3, 0.5), L("knock", 0.22, 0.7, 0.4, 0.2, 0.1) },
-	Swap = { L("breath", 0.14, 1.9, 0, 0.26, 0.05), L("boom", 0.17, 1.15, 0.22, 0.5, 0.6), L("ice", 0.1, 1.2, 0.26, 0.55, 0.4) },
+	-- the skill tree. It stands in a very large and silent place, so these have a long echo (see FAR)
+	TreeOpen = { L("boom", 0.2, 0.7, 0, 1.1, 1.4), L("air", 0.2, 0.72, 0.05, 3, 1.6), L("chord", 0.16, 0.75, 0.3, 3.4, 2), L("bells", 0.06, 0.8, 0.7, 1.1, 0.9) },
+	TreeClose = { L("breath", 0.16, 1.2, 0, 0.45, 0.06), L("air", 0.12, 1.1, 0.1, 0.8, 1), L("knock", 0.16, 0.6, 0.42, 0.2, 0.1) },
+	Swap = { L("breath", 0.1, 1.9, 0, 0.26, 0.05), L("air", 0.18, 1.15, 0.2, 0.9, 1), L("ice", 0.06, 1.1, 0.26, 0.55, 0.4) },
 	-- the light runs to the skill, and everything near it is drawn in
-	Charge = { L("arc", 0.13, 1.05, 0, 0.7, 0.12), L("breath", 0.2, 1.25, 0, 0.6, 0.05), L("spark", 0.08, 0.9, 0.08, 0.4, 0.1) },
-	Unlock = { L("boom", 0.3, 1.1, 0, 0.6, 0.8), L("glass", 0.15, 0.9, 0, 0.6, 0.4), L("tank", 0.2, 1.05, 0, 0.5, 0.8), L("gong", 0.07, 1.4, 0, 0.8, 1.2), L("clink", 0.12, 0.8, 0.07, 0.6, 0.4) },
-	UnlockLast = { L("boom", 0.48, 0.8, 0, 1.3, 1.3), L("glass", 0.2, 0.74, 0, 0.9, 0.5), L("tank", 0.3, 0.78, 0, 1, 1.2), L("gongBig", 0.14, 0.86, 0, 1.6, 1.6), L("iceDeep", 0.14, 0.9, 0.05, 1, 0.8), L("bells", 0.12, 0.78, 0.35, 1.3, 1) },
+	Charge = { L("arc", 0.06, 0.95, 0, 0.7, 0.12), L("breath", 0.2, 1.15, 0, 0.6, 0.05), L("chord", 0.12, 1.5, 0, 0.9, 0.5) },
+	Unlock = { L("boom", 0.28, 0.95, 0, 0.7, 1), L("glass", 0.09, 0.86, 0, 0.6, 0.4), L("tank", 0.16, 0.95, 0, 0.5, 0.9), L("gong", 0.09, 1.2, 0, 1.2, 1.6), L("chord", 0.2, 1, 0.04, 2.2, 1.6), L("clink", 0.08, 0.8, 0.07, 0.6, 0.4) },
+	UnlockLast = { L("boom", 0.46, 0.72, 0, 1.3, 1.5), L("glass", 0.13, 0.7, 0, 0.9, 0.5), L("tank", 0.26, 0.74, 0, 1, 1.3), L("gongBig", 0.14, 0.8, 0, 2, 2), L("chord", 0.28, 0.75, 0.04, 4, 2.4), L("air", 0.2, 0.8, 0.2, 2.4, 1.6), L("bells", 0.09, 0.74, 0.5, 1.3, 1) },
 	Reset = { L("glass", 0.22, 0.95, 0, 0.9, 0.4), L("bellsDown", 0.1, 0.9, 0.06, 0.9, 0.6), L("boom", 0.16, 1.2, 0, 0.5, 0.6) },
 }
+local FAR: { [string]: boolean } = { TreeOpen = true, TreeClose = true, Swap = true, Charge = true, Unlock = true, UnlockLast = true, Reset = true, Node = true }
 local REST: { [string]: number } = { Hover = 0.05, Prompt = 0.6 } -- running along a list, or a row of doors, must not rattle
 local EVEN = 180 -- every take is brought to this loudness first
 local VOICES = 3 -- of one take at the same time
@@ -101,7 +104,18 @@ do
 	end)
 end
 
-local function start(layer: Layer, loud: number, speed: number)
+-- the echo of a place without walls
+local wide = Instance.new("SoundGroup")
+wide.Name = "HollowUi_Far"
+wide.Volume = 1
+do
+	local echo = Instance.new("ReverbSoundEffect")
+	echo.DecayTime, echo.Density, echo.Diffusion, echo.DryLevel, echo.WetLevel = 5.5, 0.7, 1, 0, -9
+	echo.Parent = wide
+	wide.Parent = SoundService
+end
+
+local function start(layer: Layer, loud: number, speed: number, far: boolean?)
 	local takes = CLIPS[layer.clip]
 	local k = math.random(#takes)
 	if k == before[layer] then -- never the same one twice
@@ -116,6 +130,7 @@ local function start(layer: Layer, loud: number, speed: number)
 	local use = (fades[s] or 0) + 1
 	fades[s] = use
 	s:Stop()
+	s.SoundGroup = if far then wide else nil
 	s.Volume = math.clamp(layer.vol * loud * EVEN / take[3], 0, 2)
 	s.PlaybackSpeed = layer.pitch * speed
 	s.TimePosition = take[2]
@@ -142,10 +157,75 @@ function Sound.play(name: string, loud: number?, speed: number?)
 	local pitch = (speed or 1) * (0.96 + math.random() * 0.08)
 	for _, layer in CUES[name] do
 		if layer.at <= 0 then
-			start(layer, loud or 1, pitch)
+			start(layer, loud or 1, pitch, FAR[name])
 		else
-			task.delay(layer.at, start, layer, loud or 1, pitch)
+			task.delay(layer.at, start, layer, loud or 1, pitch, FAR[name])
 		end
+	end
+end
+
+-- the air of the place where the skill tree stands: an even, low breath that never stops, wind that comes
+-- over the sand and goes again (waves on a beach, played very slowly), and now and then a far, soft tone
+type Bed = { id: number, from: number, long: number, vol: number, pitch: number, gap: number, rise: number }
+local BEDS: { Bed } = {
+	{ id = 9125446278, from = 1.1, long = 5.2, vol = 0.1, pitch = 0.55, gap = -3, rise = 3 },
+	{ id = 9119681719, from = 0.1, long = 4.6, vol = 0.3, pitch = 0.42, gap = -2, rise = 4 },
+	{ id = 9119681878, from = 0.1, long = 3.2, vol = 0.34, pitch = 0.36, gap = 1, rise = 3 },
+	{ id = 9116419823, from = 0.9, long = 4.2, vol = 0.13, pitch = 0.5, gap = 9, rise = 2 },
+}
+local here = 0
+local air: SoundGroup? = nil
+
+--- The air is heard from now on, or no longer.
+function Sound.place(on: boolean)
+	here += 1
+	local mine = here
+	if not air then
+		local g = Instance.new("SoundGroup")
+		g.Name, g.Volume = "HollowUi_Air", 0
+		local dull = Instance.new("EqualizerSoundEffect")
+		dull.HighGain, dull.MidGain, dull.LowGain = -26, -5, 0
+		dull.Parent = g
+		local echo = Instance.new("ReverbSoundEffect")
+		echo.DecayTime, echo.Diffusion, echo.DryLevel, echo.WetLevel = 7, 1, -2, -5
+		echo.Parent = g
+		g.Parent = SoundService
+		air = g
+	end
+	local group = air :: SoundGroup
+	TweenService:Create(group, TweenInfo.new(if on then 2.4 else 0.6, Enum.EasingStyle.Sine), { Volume = if on then 1 else 0 }):Play()
+	if not on then
+		task.delay(0.7, function()
+			if here == mine then
+				for _, s in group:GetChildren() do
+					if s:IsA("Sound") then
+						s:Destroy()
+					end
+				end
+			end
+		end)
+		return
+	end
+	for i, bed in BEDS do
+		task.spawn(function()
+			task.wait((i - 1) * 0.9)
+			while here == mine do
+				local pitch = bed.pitch * (0.94 + math.random() * 0.12)
+				local long = bed.long / pitch
+				local s = Instance.new("Sound")
+				s.Name, s.SoundId, s.Volume, s.PlaybackSpeed, s.SoundGroup = "HollowUi_Air", `rbxassetid://{bed.id}`, 0, pitch, group
+				s.Parent = group
+				s:Play()
+				s.TimePosition = bed.from
+				TweenService:Create(s, TweenInfo.new(bed.rise, Enum.EasingStyle.Sine), { Volume = bed.vol * (0.8 + math.random() * 0.4) }):Play()
+				task.delay(long - bed.rise, function()
+					TweenService:Create(s, TweenInfo.new(bed.rise, Enum.EasingStyle.Sine), { Volume = 0 }):Play()
+					task.wait(bed.rise)
+					s:Destroy()
+				end)
+				task.wait(math.max(long + bed.gap + (if bed.gap > 0 then math.random() * 6 else 0), 1))
+			end
+		end)
 	end
 end
 

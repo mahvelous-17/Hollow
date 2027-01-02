@@ -6,21 +6,32 @@ Every kagune and Ratchet has its own tree. Made on 2027-01-02. The live numbers 
 
 ## How it looks
 
-The tree hangs in the night heavens, like constellations. The mood follows Aaron's reference, the skill tree of Your Bizarre Adventure (a deep violet starry sky, glowing stones, thin lines of light, a colour for each branch). Everything in it is our own drawing.
+Key **N** or the Skills tab of the menu opens it as a screen of its own. The mood follows Aaron's reference: the endless, silent place inside Eren's mind in Attack on Titan, where one giant tree joins everybody. We take the feeling of it only. The tree, the sand and the sky are our own.
 
-- **Each branch has its own colour:** rose, gold and sky blue. The weapon's own colour is the light on the planet's edge under its sign.
-- **Every skill is a crystal in a metal frame, with its picture inside.** The frame shows the rank: plain for a step on a path, with leaves for a first skill, with rays and scrolls for a last skill.
-- **Owned skills are framed in gold and full of light.** One you can take breathes. One on a closed path has gone out.
-- The links are twisted wire. Light fills them once they are owned and runs along them.
-- Behind it all a star map turns slowly, light falls from above, dust drifts, and now and then a star falls. The sky leans a little after the mouse and the chosen skill.
-- Taking a skill pours light down and throws rings and stars off it. A last skill does it bigger.
-- **The card on the left** has the weapon's painting, level, points, the chosen skill and the button.
+- **One tree of light on an endless plain of pale sand.** Its trunk comes out of the ground, goes up into the sign of the weapon, and the crown divides again and again over the whole sky. Every weapon has a crown of its own. The skills hang in it, in every direction from the middle.
+- **The player stands at the foot**, very small, seen from behind.
+- **Nothing is a painted background.** The tree is about 250 moving curves, the dunes are very large discs with light on their edges, and the stars are dots. All of it sways in the same slow wind and leans with the mouse.
+- **Each branch has its own colour:** rose, gold and sky blue. The tree itself stays pale, so that the skills stand out.
+- **The middle is the heart of the tree:** a ball of dark glass in a wreath of strands, in the colour of the weapon. Fibres of light run into it like in an eye, in two layers that turn against each other and breathe, and the sign of the weapon is in the dark between them.
+- **Every skill is a crystal that strands of the tree have grown round**, and the buttons are made the same way. A first or last skill has a whole crown of shoots. Bright strands mean owned, blue ones are asleep, and a path that is closed has gone dark.
+- **Opening:** the night opens from the middle, the trunk rises out of the sand, and the crown grows until it is the sky. Another weapon: the crown goes in and the next one grows.
+- **Taking a skill:** light runs to it from the middle, it bursts, and a wave of light goes up the trunk and out to the ends of the crown and lights the sand. A last skill does it bigger.
+- **Sound:** wind over the sand for as long as it is open, and a long echo on everything. All of it is made of real recordings by Pro Sound Effects from the Creator Store.
 
-The pictures are made by `tools/ui_art/heavens.py` and kept in `assets/ui`. The metal is drawn as a height and then lit, so a new ornament only needs its lines. It is grey, so one picture serves as gold and as steel. Uploaded: sky 111596577571002 and 133138093336695, stars 81424308265429, light and glass 112469023429979, frames 113175627043252, links and planet 99276989082972, star map 130782939527348. The movement is in `Heavens.luau` and stops when the page is closed.
+| Part | Script in `src/skills` |
+|---|---|
+| The place: sand, stars, the great tree | `Realm.luau` |
+| The skills, their links, opening and unlocking | `Growth.luau` |
+| Bursts, sparks and dust | `Light.luau` |
+| The words and buttons round it | `SkillController.luau` |
+| Every sound of the interface | `Sound.luau` |
 
-![[skill_tree_aristocrat.jpg]]
-![[skill_tree_stormline.jpg]]
+The woven frames and the heart are made by `tools/ui_art/strands.py`, the crystals by `tools/ui_art/heavens.py`, the bursts by `tools/ui_art/fx.py`. They keep their pictures in `assets/ui`; the uploaded ids are in `Art.luau`.
+
 ![[skill_tree_unlock.jpg]]
+At phone size:
+
+![[skill_tree_omen_phone.jpg]]
 
 ## How it works
 

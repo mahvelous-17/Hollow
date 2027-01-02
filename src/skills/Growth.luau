@@ -16,19 +16,21 @@ local Ui = script.Parent.Parent.Parent:WaitForChild("Ui")
 local Art = require(Ui:WaitForChild("Art"))
 local Kit = require(Ui:WaitForChild("Kit"))
 local Theme = require(Ui:WaitForChild("Theme"))
+local Realm = require(script.Parent:WaitForChild("Realm"))
 local Light = require(script.Parent:WaitForChild("Light"))
 
 local C = Theme.Color
 local WHITE = Color3.new(1, 1, 1)
-local NIGHT = Color3.fromRGB(5, 5, 11)
-local GOLD = Color3.fromRGB(255, 226, 170)
+local NIGHT = Color3.fromRGB(5, 7, 17)
+local PALE = Color3.fromRGB(214, 230, 255) -- the light of the tree
 local BRANCH = { Color3.fromRGB(255, 104, 176), Color3.fromRGB(255, 196, 84), Color3.fromRGB(88, 190, 255) }
 local DIM = Color3.fromRGB(92, 92, 124) -- a line without light in it
 local MID = Vector2.new(0.5, 0.5)
 local CENTER = UDim2.fromScale(0.5, 0.5)
 local TAU = math.pi * 2
-local STARS = 84
-local CORE = 54 -- from the middle to the ring of the sign
+local STARS = 130
+local CORE = 58 -- from the middle to the wreath of the heart
+local SIGN = 56
 local BOW = 15 -- how far a link bends
 
 export type Skill = { id: string, n: number, branch: number, name: string, art: string, at: Vector2, after: { string } }
@@ -37,14 +39,14 @@ export type Look = { have: boolean, ready: boolean, shut: boolean, on: boolean, 
 -- by the number in a skill's id: what can be pressed, its frame and how big that is, the crystal and the
 -- picture in it, how far from its middle a link ends, the ring round it, and how far under it the name is
 export type Cut = { wide: number, frame: string, size: number, glass: number, art: number, rad: number, ring: number, name: number }
-local STEP: Cut = { wide = 54, frame = "FrameStep", size = 76, glass = 76, art = 36, rad = 25, ring = 84, name = 9 }
+local STEP: Cut = { wide = 54, frame = "FrameStep", size = 78, glass = 76, art = 36, rad = 25, ring = 84, name = 9 }
 local CUTS: { Cut } = {
-	{ wide = 62, frame = "FrameStep", size = 90, glass = 90, art = 43, rad = 30, ring = 98, name = 12 },
+	{ wide = 62, frame = "FrameStep", size = 93, glass = 90, art = 43, rad = 30, ring = 98, name = 12 },
 	STEP, STEP, STEP, STEP,
-	{ wide = 76, frame = "FrameFirst", size = 118, glass = 111, art = 52, rad = 38, ring = 122, name = 22 },
+	{ wide = 76, frame = "FrameFirst", size = 124, glass = 111, art = 52, rad = 38, ring = 122, name = 22 },
 }
-local STEEL = Color3.fromRGB(128, 126, 150) -- metal that is not awake
-local METAL = Color3.fromRGB(226, 196, 144) -- and that is
+local STEEL = Color3.fromRGB(140, 161, 216) -- a strand that is not awake
+local METAL = Color3.fromRGB(228, 238, 255) -- and one that is
 local FADE = TweenInfo.new(0.45, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
 local OUT = TweenInfo.new(0.8, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
 
@@ -85,11 +87,11 @@ local ONE = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenc
 local BOTH = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.24, 0.1), NumberSequenceKeypoint.new(0.34, 1), NumberSequenceKeypoint.new(0.66, 1), NumberSequenceKeypoint.new(0.76, 0.1), NumberSequenceKeypoint.new(1, 0) })
 local SOFT = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(1, 0.62) })
 
-local Growth = { BRANCH = BRANCH, GOLD = GOLD, NIGHT = NIGHT, METAL = METAL, STEEL = STEEL }
+local Growth = { BRANCH = BRANCH, PALE = PALE, NIGHT = NIGHT, METAL = METAL, STEEL = STEEL }
 
---- Light on metal: a brighter band over a picture of it. Turn it, and the light moves.
+--- Light in a frame: a brighter band over a picture of it. Turn it, and the light moves.
 function Growth.shine(metal: ImageLabel): UIGradient
-	return Kit.make("UIGradient", { Rotation = 30, Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, Color3.fromRGB(176, 172, 178)), ColorSequenceKeypoint.new(0.38, Color3.fromRGB(190, 186, 190)), ColorSequenceKeypoint.new(0.5, WHITE), ColorSequenceKeypoint.new(0.62, Color3.fromRGB(190, 186, 190)), ColorSequenceKeypoint.new(1, Color3.fromRGB(150, 146, 156)) }) }, metal)
+	return Kit.make("UIGradient", { Rotation = 30, Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, Color3.fromRGB(226, 231, 244)), ColorSequenceKeypoint.new(0.38, Color3.fromRGB(230, 235, 246)), ColorSequenceKeypoint.new(0.5, WHITE), ColorSequenceKeypoint.new(0.62, Color3.fromRGB(230, 235, 246)), ColorSequenceKeypoint.new(1, Color3.fromRGB(214, 221, 240)) }) }, metal)
 end
 
 export type Stone = { halo: ImageLabel, glass: ImageLabel, fire: ImageLabel, pic: ImageLabel, frame: ImageLabel, shine: UIGradient, paint: Color3, cut: Cut }
@@ -108,10 +110,10 @@ function Growth.stone(n: number, color: Color3, art: string, k: number, parent: 
 	return { halo = halo, glass = glass, fire = fire, pic = pic, frame = frame, shine = Growth.shine(frame), paint = paint, cut = cut }
 end
 
---- A plate in a metal frame, filling `parent`.
+--- A plate of dark glass with strands grown round it, filling `parent`.
 function Growth.plate(parent: Instance, z: number): (ImageLabel, ImageLabel)
 	local function layer(art: string, k: number): ImageLabel
-		return Art.sprite(art, { AnchorPoint = MID, Position = CENTER, Size = UDim2.new(1, 8, 1, 10), ZIndex = z + k }, parent)
+		return Art.sprite(art, { AnchorPoint = MID, Position = CENTER, Size = UDim2.new(1.1, 8, 1.16, 10), ZIndex = z + k }, parent)
 	end
 	return layer("ButtonFill", 0), layer("ButtonFrame", 1)
 end
@@ -122,7 +124,7 @@ function Growth.cut(s: any, color: Color3, have: boolean, ready: boolean, shut: 
 	Kit.tween(s.glass, info, { ImageColor3 = if shut then C.Mute elseif ready or lit then color:Lerp(WHITE, 0.12) else color:Lerp(STEEL, 0.4), ImageTransparency = if shut and not lit then 0.45 else 0 })
 	Kit.tween(s.fire, info, { ImageTransparency = if have then 0.16 elseif ready and lit then 0.7 else 1 })
 	Kit.tween(s.pic, info, { ImageColor3 = if have or ready or lit then s.paint else s.paint:Lerp(NIGHT, 0.4), ImageTransparency = if have then 0 elseif shut and not lit then 0.72 elseif ready or lit then 0.05 else 0.3 })
-	Kit.tween(s.frame, info, { ImageColor3 = if have then METAL elseif shut then STEEL:Lerp(NIGHT, 0.45) elseif ready then STEEL:Lerp(METAL, if lit then 0.9 else 0.5) else STEEL:Lerp(WHITE, if lit then 0.3 else 0), ImageTransparency = if shut and not lit then 0.4 else 0 })
+	Kit.tween(s.frame, info, { ImageColor3 = if have then METAL:Lerp(color, 0.16) elseif shut then STEEL:Lerp(NIGHT, 0.35) elseif ready then STEEL:Lerp(METAL, if lit then 0.9 else 0.5) else STEEL:Lerp(WHITE, if lit then 0.3 else 0), ImageTransparency = if shut and not lit then 0.4 else 0 })
 end
 
 --- `back`: the full screen behind everything. `stage`: what the tree stands in, in the middle. `press(id)`
@@ -131,7 +133,8 @@ function Growth.new(back: Frame, stage: Frame, press: (string) -> (), over: (str
 	-- the night: a disc that opens from the middle until it is the whole screen, with light on its edge
 	local night = Kit.make("Frame", { Name = "Night", AnchorPoint = MID, Position = CENTER, Size = UDim2.new(), BackgroundColor3 = WHITE, ZIndex = 1 }, back)
 	Kit.make("UICorner", { CornerRadius = UDim.new(0.5, 0) }, night)
-	local nightTint = Kit.make("UIGradient", { Rotation = 90 }, night)
+	-- dark above, and a light behind the edge of the sand
+	Kit.make("UIGradient", { Rotation = 90, Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, NIGHT), ColorSequenceKeypoint.new(0.38, Color3.fromRGB(6, 9, 23)), ColorSequenceKeypoint.new(0.53, Color3.fromRGB(13, 21, 48)), ColorSequenceKeypoint.new(0.62, Color3.fromRGB(52, 78, 134)), ColorSequenceKeypoint.new(1, Color3.fromRGB(52, 78, 134)) }) }, night)
 	local rim = Kit.make("UIStroke", { Color = WHITE, Thickness = 3, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, night)
 	local dawn = Art.sprite("Bloom", { Name = "Dawn", AnchorPoint = MID, Position = CENTER, Size = UDim2.fromOffset(1500, 1500), ImageTransparency = 1, ZIndex = 2 }, back)
 	local field = Kit.box({ Name = "Stars", AnchorPoint = MID, Position = CENTER, ZIndex = 3 }, back)
@@ -151,43 +154,35 @@ function Growth.new(back: Frame, stage: Frame, press: (string) -> (), over: (str
 	local function layer(name: string, z: number): Frame
 		return Kit.box({ Name = name, ZIndex = z }, web)
 	end
-	local under, wires, behind, leaves, heart, aloft = layer("Orbits", 1), layer("Links", 2), layer("Glow", 3), layer("Skills", 4), layer("Core", 5), layer("Sparks", 6)
+	local under, wires, behind, leaves, heart, aloft = layer("Realm", 1), layer("Links", 2), layer("Glow", 3), layer("Skills", 4), layer("Core", 5), layer("Sparks", 6)
 	local fx = Light.new(behind, aloft)
 
-	-- the paths that the skills stand on, each with a light that goes round
-	local orbits: { { ring: Frame, scale: UIScale, turn: UIGradient, pace: number, moon: Frame, r: number, a: number, g: number, gv: number } } = {}
-	for i, r in { 118, 178, 256, 318 } do
-		local f, _, turn = ring(r * 2, 1, DIM:Lerp(WHITE, 0.25), { Name = "Orbit", Position = UDim2.new() }, under)
-		turn.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.25), NumberSequenceKeypoint.new(0.3, 0.72), NumberSequenceKeypoint.new(1, 0.9) })
-		local moon = Kit.make("Frame", { Name = "Moon", AnchorPoint = MID, Size = UDim2.fromOffset(4, 4), BackgroundColor3 = WHITE }, under)
-		Kit.make("UICorner", { CornerRadius = UDim.new(0.5, 0) }, moon)
-		orbits[i] = { ring = f, scale = Kit.make("UIScale", { Scale = 0 }, f), turn = turn, pace = (if i % 2 == 0 then -1 else 1) * (16 - i * 2.4), moon = moon, r = r, a = i * 2.1, g = 0, gv = 0 }
-	end
+	-- the sand, and the great tree that the skills hang in
+	local realm = Realm.new(back, under)
 
-	-- the sign in the middle
-	local coreGlow = Art.sprite("Bloom", { AnchorPoint = MID, Size = UDim2.fromOffset(300, 300), ImageTransparency = 0.6, ZIndex = 1 }, heart)
-	local core = Kit.make("Frame", { Name = "Disc", AnchorPoint = MID, Size = UDim2.fromOffset(CORE * 2, CORE * 2), BackgroundColor3 = WHITE, ZIndex = 2 }, heart)
-	Kit.make("UICorner", { CornerRadius = UDim.new(0.5, 0) }, core)
-	local coreTint = Kit.make("UIGradient", { Rotation = 90 }, core)
+	-- the heart of the tree: a ball of dark glass in a wreath of strands. Fibres of light run into it from its
+	-- edge, in two layers that turn against each other, and in the dark that they leave is the sign
+	local coreGlow = Art.sprite("Bloom", { AnchorPoint = MID, Size = UDim2.fromOffset(300, 300), ImageTransparency = 0.5, ZIndex = 1 }, heart)
+	local core = Kit.box({ Name = "Heart", AnchorPoint = MID, Size = UDim2.fromOffset(CORE * 2, CORE * 2), ZIndex = 2 }, heart)
 	local coreScale = Kit.make("UIScale", { Scale = 0 }, core)
-	local coreEdge = Kit.make("UIStroke", { Color = GOLD, Thickness = 2.5, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, core)
-	local coreShine = Kit.make("UIGradient", { Transparency = SOFT }, coreEdge)
-	local _, _, coreArc = ring(CORE * 2 + 16, 1.5, WHITE, { Name = "Arc" }, core)
-	coreArc.Transparency = BOTH
-	local dial = Kit.box({ Name = "Dial", AnchorPoint = MID, Position = CENTER, Size = UDim2.fromOffset(CORE * 2 + 34, CORE * 2 + 34) }, core)
-	for i = 0, 47 do
-		local a, long = i / 48 * TAU, if i % 4 == 0 then 7 else 3
-		local r = CORE + 17
-		Kit.make("Frame", { AnchorPoint = MID, Position = UDim2.new(0.5, math.cos(a) * r, 0.5, math.sin(a) * r), Size = UDim2.fromOffset(long, 1), Rotation = math.deg(a), BackgroundColor3 = GOLD, BackgroundTransparency = if long > 3 then 0.25 else 0.6 }, dial)
+	local function part(name: string, size: number, z: number, clear: number): ImageLabel
+		return Art.sprite(name, { AnchorPoint = MID, Position = CENTER, Size = UDim2.fromOffset(size, size), ImageTransparency = clear, ZIndex = z }, core)
 	end
-	local sign = Art.sprite("SignMarrow", { Name = "Sign", AnchorPoint = MID, Position = CENTER, Size = UDim2.fromOffset(62, 62), ZIndex = 3 }, core)
+	local orb = part("HeartOrb", CORE * 2.1, 2, 0)
+	local deepIris, iris = part("HeartIris", CORE * 2, 3, 0.55), part("HeartIris", CORE * 2.1, 4, 0.08)
+	local dusk = part("Bloom", CORE * 2, 5, 0.25) -- behind the sign, so that it can be read
+	dusk.ImageColor3 = NIGHT
+	local sign = Art.sprite("SignMarrow", { Name = "Sign", AnchorPoint = MID, Position = CENTER, Size = UDim2.fromOffset(SIGN, SIGN), ZIndex = 7 }, core)
+	local signGlow = part("Bloom", SIGN * 1.5, 6, 0.7)
+	local gloss = part("HeartGloss", CORE * 2.1, 8, 0.15)
+	local wreath = part("HeartWreath", CORE * 3.02, 9, 0)
+	local wreathShine = Growth.shine(wreath)
 
 	-- round the chosen skill
 	local mark, _, markArc = ring(80, 1, WHITE, { Name = "Mark", Position = UDim2.new() }, aloft)
 	markArc.Transparency = BOTH
 	local markScale = Kit.make("UIScale", {}, mark)
 	local swirl = Art.sprite("FxSwirl", { AnchorPoint = MID, Position = CENTER, Size = UDim2.fromScale(1.22, 1.22), ImageTransparency = 0.12 }, mark)
-	local coreSwirl = Art.sprite("FxSwirl", { AnchorPoint = MID, Position = CENTER, Size = UDim2.fromOffset(CORE * 2 + 62, CORE * 2 + 62), ImageColor3 = GOLD, ImageTransparency = 0.45, ZIndex = 1 }, core)
 	local bolt = Kit.make("Path2D", { Color3 = WHITE, Thickness = 2.6, ZIndex = 3, Visible = false }, aloft)
 	local fork = Kit.make("Path2D", { Color3 = WHITE, Thickness = 1.5, ZIndex = 3, Visible = false }, aloft)
 	local boltGlow = Kit.make("Path2D", { Color3 = WHITE, Thickness = 12, ZIndex = 2, Visible = false }, aloft)
@@ -203,7 +198,7 @@ function Growth.new(back: Frame, stage: Frame, press: (string) -> (), over: (str
 	local markP, markV, markS, chosen = Vector2.zero, Vector2.zero, 80, nil :: Node?
 	local coreG, coreV, turnS = 0, 0, 1
 	local strike: { chain: { Link }, at: number, jag: number, past: number, done: () -> () }? = nil
-	local nextMote, accent = 0, WHITE
+	local nextMote, accent, pale = 0, WHITE, WHITE -- the colour of the weapon, and of the tree with a little of it
 	local running: RBXScriptConnection? = nil
 	local screen, zoom = Vector2.new(1280, 720), 1
 	local leant = 0 -- where the pointer was a moment ago
@@ -287,7 +282,7 @@ function Growth.new(back: Frame, stage: Frame, press: (string) -> (), over: (str
 			local r = s.r * (0.08 + 0.92 * warp)
 			local x, y = math.cos(s.a), math.sin(s.a)
 			s.dot.Position = UDim2.fromOffset(x * r * 1.15 - lean.X * 60 * s.deep, y * r * 0.72 - lean.Y * 60 * s.deep)
-			local streak = math.min(rush * s.r * s.deep * 0.07, 90)
+			local streak = math.min(rush * s.r * s.deep * 0.035, 50)
 			s.dot.Size = UDim2.fromOffset(s.size + streak, s.size)
 			s.dot.Rotation = if streak > 0.5 then math.deg(math.atan2(y * 0.72, x * 1.15)) else 0
 			s.dot.BackgroundTransparency = 1 - math.clamp(warp * 1.4, 0, 1) * (0.25 + 0.6 * s.deep) * (0.7 + 0.3 * math.sin(clock * (0.5 + s.deep) + s.seed))
@@ -431,8 +426,12 @@ function Growth.new(back: Frame, stage: Frame, press: (string) -> (), over: (str
 		nextMote = clock + 0.1 + math.random() * 0.1
 		local a = math.random() * TAU
 		local d = Vector2.new(math.cos(a), math.sin(a))
+		if math.random() < 0.4 then -- sand that rises in the light of the trunk
+			fx.mote(Vector2.new((math.random() - 0.5) * 190, 130 + 200 * math.random()), Vector2.new(d.X * 8, -34 - 30 * math.random()), Color3.fromRGB(190, 214, 255), 7 + 8 * math.random(), 2.4 + 1.6 * math.random())
+			return
+		end
 		if math.random() < 0.45 and coreG > 0.8 then
-			fx.mote(d * (CORE + 46 + 40 * math.random()), Vector2.new(-d.Y, d.X) * 46, accent:Lerp(GOLD, math.random()), 11 + 7 * math.random(), 1.5, d * CORE * 0.9)
+			fx.mote(d * (CORE + 46 + 40 * math.random()), Vector2.new(-d.Y, d.X) * 46, accent:Lerp(PALE, math.random()), 11 + 7 * math.random(), 1.5, d * CORE * 0.9)
 			return
 		end
 		local n = order[math.random(1, math.max(#order, 1))]
@@ -468,19 +467,9 @@ function Growth.new(back: Frame, stage: Frame, press: (string) -> (), over: (str
 		if up and clock > nextBeat then
 			nextBeat, beat = clock + 4.2, CORE
 			coreV += 1.6
-			fx.ring(Vector2.zero, CORE * 2.2, 700, 2.1, GOLD, 0.84)
+			fx.ring(Vector2.zero, CORE * 2.2, 700, 2.1, pale, 0.84)
 		end
 		stepStars(dt)
-		for i, o in orbits do
-			local g = if up and clock > o.a then 1 else 0
-			o.gv += ((g - o.g) * (if up then 60 else 200) - o.gv * (if up then 13 else 28)) * dt
-			o.g += o.gv * dt
-			o.scale.Scale = math.max(o.g, 0)
-			o.turn.Rotation = (o.turn.Rotation + dt * o.pace) % 360
-			local a = math.rad(o.turn.Rotation) + math.pi + i
-			o.moon.Position = UDim2.fromOffset(math.cos(a) * o.r * o.g, math.sin(a) * o.r * o.g)
-			o.moon.BackgroundTransparency = 1 - 0.8 * math.clamp(o.g, 0, 1)
-		end
 		stepNodes(dt, mouse)
 		local now = webScale.Scale * zoom
 		if math.abs(now - real) > 0.004 then
@@ -489,19 +478,28 @@ function Growth.new(back: Frame, stage: Frame, press: (string) -> (), over: (str
 				path.Thickness = wide * real
 			end
 		end
+		realm.step(dt, clock, lean, Vector2.new(middle.X - lean.X * 22 - drift.X, middle.Y - lean.Y * 22 - drift.Y), webScale.Scale, real)
 		stepLinks(dt)
 		stepStrike(dt)
 		stepAir()
 		fx.step(dt)
 
 		coreScale.Scale = math.max(coreG, 0)
-		coreShine.Rotation = (coreShine.Rotation + dt * 40) % 360
-		coreArc.Rotation = (coreArc.Rotation - dt * 24) % 360
-		coreSwirl.Rotation = (coreSwirl.Rotation + dt * (26 + 300 * math.abs(1 - turnS))) % 360
-		dial.Rotation = (dial.Rotation + dt * 5) % 360
+		local quick = 1 + 26 * math.abs(1 - turnS) + 5 * math.abs(coreG - 1)
+		iris.Rotation = (iris.Rotation + dt * 9 * quick) % 360
+		deepIris.Rotation = (deepIris.Rotation - dt * 14 * quick) % 360
+		wreath.Rotation = (wreath.Rotation - dt * 2.5) % 360
+		wreathShine.Rotation = (wreathShine.Rotation + dt * 32) % 360
+		local breath = 0.5 + 0.5 * math.sin(clock * 1.5)
+		iris.ImageTransparency = 0.22 - 0.2 * breath
+		deepIris.Size = UDim2.fromOffset(CORE * (1.94 + 0.12 * breath), CORE * (1.94 + 0.12 * breath)) -- it opens and closes, as an eye does
+		signGlow.ImageTransparency = 0.78 - 0.16 * breath
+		local look = UDim2.new(0.5, lean.X * 7, 0.5, lean.Y * 7) -- what is deep in the glass leans after the pointer
+		deepIris.Position, dusk.Position = UDim2.new(0.5, lean.X * 4, 0.5, lean.Y * 4), look
+		gloss.Position = UDim2.new(0.5, -lean.X * 3, 0.5, -lean.Y * 3)
 		local glow = (290 + 24 * math.sin(clock * 1.5)) * math.clamp(coreG, 0, 1.3)
 		coreGlow.Size = UDim2.fromOffset(glow, glow)
-		sign.Size = UDim2.fromOffset(62 * math.abs(turnS), 62)
+		sign.Size = UDim2.fromOffset(SIGN * math.abs(turnS), SIGN)
 		turnS = math.min(turnS + dt * 5.5, 1)
 
 		local on = chosen
@@ -521,6 +519,7 @@ function Growth.new(back: Frame, stage: Frame, press: (string) -> (), over: (str
 	--- points, and `zoom_` how many pixels a point has.
 	function tree.layout(at: Vector2, scale: number, screen_: Vector2, zoom_: number)
 		middle, size, screen, zoom = at, scale, screen_, zoom_
+		realm.layout(screen)
 		if up then
 			Kit.tween(night, TweenInfo.new(0.5, Enum.EasingStyle.Cubic, Enum.EasingDirection.InOut), { Size = UDim2.fromOffset(screen.Magnitude + 300, screen.Magnitude + 300) })
 		end
@@ -540,23 +539,22 @@ function Growth.new(back: Frame, stage: Frame, press: (string) -> (), over: (str
 			running = RunService.RenderStepped:Connect(step)
 		end
 		up, warp, beat = true, 0, -1
-		for i, o in orbits do
-			o.a = clock + 0.06 + i * 0.07
-		end
+		realm.open()
 		local all = screen.Magnitude + 300
 		night.Size, rim.Transparency = UDim2.fromOffset(40, 40), 0
 		Kit.tween(night, TweenInfo.new(0.62, Enum.EasingStyle.Cubic, Enum.EasingDirection.InOut), { Size = UDim2.fromOffset(all, all) })
-		Kit.tween(dawn, TweenInfo.new(1.4, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), { ImageTransparency = 0.86 })
+		Kit.tween(dawn, TweenInfo.new(1.4, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), { ImageTransparency = 0.78 })
 		grow(0.12)
-		fx.burst(Vector2.zero, 620, accent, 0.95, 0.35)
-		fx.ring(Vector2.zero, 90, 1150, 1.3, accent:Lerp(WHITE, 0.4), 0.25, 0.05)
-		fx.embers(Vector2.zero, 26, accent, 420, CORE)
+		fx.burst(Vector2.zero, 560, pale, 1.1, 0.55)
+		fx.ring(Vector2.zero, 90, 1150, 1.6, pale, 0.55, 0.05)
+		fx.embers(Vector2.zero, 26, pale, 420, CORE)
 	end
 
 	--- Everything goes back into the middle and the night closes over it. `done`: nothing is left of it.
 	function tree.close(done: () -> ())
 		up = false
 		unstrike()
+		realm.close()
 		fx.gather(Vector2.zero, 24, accent, 300, 0.4)
 		for _, n in order do
 			n.up = false
@@ -592,9 +590,9 @@ function Growth.new(back: Frame, stage: Frame, press: (string) -> (), over: (str
 				coreV += 2.2
 				plant()
 				if up then
-					fx.burst(Vector2.zero, 430, accent, 0.8, 0.4)
-					fx.ring(Vector2.zero, CORE * 2, 520, 0.9, GOLD, 0.25)
-					fx.embers(Vector2.zero, 16, accent, 330, CORE)
+					fx.burst(Vector2.zero, 430, pale, 0.9, 0.5)
+					fx.ring(Vector2.zero, CORE * 2, 520, 1.1, pale, 0.4)
+					fx.embers(Vector2.zero, 16, pale, 330, CORE)
 					grow(0.06)
 				end
 			end
@@ -615,13 +613,18 @@ function Growth.new(back: Frame, stage: Frame, press: (string) -> (), over: (str
 		local h, s = light:ToHSV()
 		local clean = Color3.fromHSV(h, math.min(s, 0.7), 1)
 		Art.set(sign, art)
-		accent = clean
-		sign.ImageColor3 = clean:Lerp(WHITE, 0.72)
-		coreSwirl.ImageColor3 = clean:Lerp(GOLD, 0.6)
-		dawn.ImageColor3, coreGlow.ImageColor3 = clean, clean
+		accent, pale = clean, Color3.fromRGB(190, 214, 255):Lerp(clean, 0.15)
+		sign.ImageColor3 = clean:Lerp(WHITE, 0.8)
+		orb.ImageColor3, signGlow.ImageColor3 = clean, clean
+		iris.ImageColor3, deepIris.ImageColor3 = clean:Lerp(WHITE, 0.55), clean:Lerp(PALE, 0.35)
+		wreath.ImageColor3 = METAL:Lerp(clean, 0.08)
+		dawn.ImageColor3, coreGlow.ImageColor3 = clean:Lerp(Color3.fromRGB(150, 185, 255), 0.75), clean:Lerp(Color3.fromRGB(170, 200, 255), 0.5)
 		rim.Color = clean:Lerp(WHITE, 0.5)
-		coreTint.Color = ColorSequence.new(clean:Lerp(NIGHT, 0.72), NIGHT)
-		nightTint.Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, NIGHT), ColorSequenceKeypoint.new(0.55, NIGHT:Lerp(clean, 0.015)), ColorSequenceKeypoint.new(1, NIGHT:Lerp(clean, 0.06)) })
+		local seed = 0
+		for i = 1, #art do
+			seed = seed * 31 % 65521 + art:byte(i)
+		end
+		realm.swap(seed)
 		for _, skill in skills do
 			local cut, color, last = CUTS[skill.n], BRANCH[skill.branch], skill.n == 6
 			local b = Kit.make("TextButton", { Name = skill.id, AnchorPoint = MID, Size = UDim2.fromOffset(cut.wide, cut.wide), BackgroundTransparency = 1, Text = "", ZIndex = 2, Visible = false }, leaves)
@@ -693,7 +696,7 @@ function Growth.new(back: Frame, stage: Frame, press: (string) -> (), over: (str
 		if not look.ready then
 			Kit.tween(n.orbitEdge, info, { Transparency = if look.have then 0.78 elseif lit and not look.shut then 0.6 else 1 })
 		end
-		Kit.tween(n.name, info, { TextColor3 = if look.have or lit then C.Paper elseif look.ready then C.Bone else C.Mute, TextTransparency = if look.shut and not lit then 0.55 else 0 })
+		Kit.tween(n.name, info, { TextColor3 = if look.have or lit then C.Paper elseif look.ready then C.Bone else C.Mute:Lerp(C.Bone, 0.65), TextTransparency = if look.shut and not lit then 0.45 else 0 })
 		for _, l in links do
 			if l.b == n or l.a == n then
 				local a, b = l.a, l.b
@@ -749,6 +752,7 @@ function Growth.new(back: Frame, stage: Frame, press: (string) -> (), over: (str
 				local last = n.skill.n == 6
 				local power = if last then 1.7 else 1
 				arrive()
+				realm.surge(power)
 				n.sv += 5 * power
 				punchV += 0.5 * power
 				for _, other in order do -- the blow runs through the tree
@@ -772,8 +776,8 @@ function Growth.new(back: Frame, stage: Frame, press: (string) -> (), over: (str
 				fx.embers(n.p, if last then 30 else 16, n.color, 320 * power ^ 0.5, big * 0.5)
 				if last then -- and once more, for the end of a branch
 					fx.glow("Rays", n.p, 300, 520, 2.2, n.color, 0.5, 14)
-					fx.ring(n.p, big, 980, 1.7, GOLD, 0.35, 0.16)
-					fx.burst(Vector2.zero, 380, accent, 0.9, 0.6)
+					fx.ring(n.p, big, 980, 1.7, PALE, 0.35, 0.16)
+					fx.burst(Vector2.zero, 380, pale, 0.9, 0.6)
 				end
 			end,
 		}

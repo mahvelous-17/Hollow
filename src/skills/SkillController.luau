@@ -29,7 +29,7 @@ local tools = require(script.Parent:WaitForChild("MenuController"):WaitForChild(
 local player = Players.LocalPlayer
 local C, T = Theme.Color, Theme.Text
 local WHITE = Color3.new(1, 1, 1)
-local GOLD, NIGHT = Growth.GOLD, Growth.NIGHT
+local PALE, NIGHT = Growth.PALE, Growth.NIGHT
 
 local WIDE, HIGH = 250, 500 -- the words at each side
 local TREE = Vector2.new(676, 634) -- the tree with its names
@@ -156,14 +156,14 @@ local function build()
 	local showLeft, showRight = Kit.fader(left, 0.45, 0.16), Kit.fader(right, 0.45, 0.16)
 	local name = Kit.letters("", 29, { MaxWidth = WIDE }, left)
 	local levelText = Kit.text("", { Position = UDim2.fromOffset(0, 40), TextSize = 15, TextColor3 = C.Mute }, left)
-	local bar = Kit.bar(WIDE - 40, 2, { Name = "Xp", Position = UDim2.fromOffset(0, 66) }, GOLD, C.Paper, left)
-	local points = Kit.letters("", 46, { Position = UDim2.fromOffset(0, 88), Color = GOLD, MaxWidth = 90 }, left)
+	local bar = Kit.bar(WIDE - 40, 2, { Name = "Xp", Position = UDim2.fromOffset(0, 66) }, PALE, C.Paper, left)
+	local points = Kit.letters("", 46, { Position = UDim2.fromOffset(0, 88), Color = PALE, MaxWidth = 90 }, left)
 	local pointText = Kit.text("", { Position = UDim2.fromOffset(40, 110), TextSize = 15, TextColor3 = C.Bone }, left)
-	local leftRule = hairline(154, GOLD, left)
+	local leftRule = hairline(154, PALE, left)
 	local list = Kit.box({ Name = "Weapons", Position = UDim2.fromOffset(0, 170), Size = UDim2.fromOffset(WIDE, 272), ZIndex = 3 }, left)
 	local mark = Kit.make("Frame", { Name = "Mark", Position = UDim2.fromOffset(0, 170), Size = UDim2.fromOffset(WIDE - 20, 32), BackgroundTransparency = 1, ZIndex = 2 }, left)
 	local markPlate, markRim = Growth.plate(mark, 0)
-	markPlate.ImageColor3, markRim.ImageColor3 = Color3.fromRGB(92, 74, 96), Growth.METAL
+	markPlate.ImageColor3, markRim.ImageColor3 = Color3.fromRGB(92, 120, 188), Growth.METAL
 	Kit.tween(Growth.shine(markRim), TweenInfo.new(16, Enum.EasingStyle.Linear, Enum.EasingDirection.In, -1), { Rotation = 390 })
 	type Picker = { form: string, sign: ImageLabel, word: Kit.Word, count: TextLabel, row: TextButton, plate: ImageLabel, rim: ImageLabel, over: boolean }
 	local pickers: { Picker } = {}
@@ -171,9 +171,9 @@ local function build()
 	-- give every point back
 	local undo = Kit.make("TextButton", { Name = "Reset", Position = UDim2.fromOffset(0, 450), Size = UDim2.fromOffset(190, 32), BackgroundTransparency = 1, Text = "" }, left)
 	local undoPlate, undoRim = Growth.plate(Kit.face(undo), 0)
-	undoPlate.ImageColor3, undoRim.ImageColor3 = Color3.fromRGB(40, 38, 54), Growth.STEEL:Lerp(NIGHT, 0.2)
+	undoPlate.ImageColor3, undoRim.ImageColor3 = Color3.fromRGB(34, 44, 78), Growth.STEEL:Lerp(NIGHT, 0.2)
 	local undoWord = Kit.letters("Reset this tree", 13, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Color = C.Bone, ZIndex = 3 }, undoPlate.Parent)
-	local undoNote = Kit.text("", { Position = UDim2.fromOffset(0, 484), Size = UDim2.fromOffset(WIDE, 16), TextSize = T.Small, TextColor3 = C.Mute }, left)
+	local undoNote = Kit.text("", { Position = UDim2.fromOffset(0, 484), Size = UDim2.fromOffset(WIDE, 16), TextSize = T.Small, TextColor3 = C.Bone }, left)
 	local sure = 0 -- a reset asks twice; until when the second press counts
 
 	-- on the right: the chosen skill
@@ -186,8 +186,8 @@ local function build()
 	local pips = Kit.box({ Name = "Cost", Position = UDim2.fromOffset(4, 352), Size = UDim2.fromOffset(WIDE, 12) }, right)
 	local pip: { Frame } = {}
 	for i = 1, 3 do
-		pip[i] = Kit.make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(5 + (i - 1) * 20, 6), Size = UDim2.fromOffset(9, 9), Rotation = 45, BackgroundColor3 = GOLD }, pips)
-		Kit.make("UIStroke", { Color = GOLD, Thickness = 1.2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, pip[i])
+		pip[i] = Kit.make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(5 + (i - 1) * 20, 6), Size = UDim2.fromOffset(9, 9), Rotation = 45, BackgroundColor3 = PALE }, pips)
+		Kit.make("UIStroke", { Color = PALE, Thickness = 1.2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, pip[i])
 	end
 	local costText = Kit.text("", { Position = UDim2.fromOffset(20, -3), TextSize = 15, TextColor3 = C.Bone }, pips)
 	local note = Kit.text("", { Position = UDim2.fromOffset(0, 374), Size = UDim2.fromOffset(WIDE, 38), TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, TextSize = 15, TextColor3 = C.Mute }, right)
@@ -196,7 +196,7 @@ local function build()
 	local button = Kit.make("TextButton", { Name = "Take", Position = UDim2.fromOffset(0, 424), Size = UDim2.fromOffset(WIDE, 54), BackgroundTransparency = 1, Text = "" }, right)
 	local face = Kit.face(button)
 	local function layer(art: string, z: number): ImageLabel
-		return Art.sprite(art, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(WIDE + 12, (WIDE + 12) * 112 / 512), ZIndex = z }, face)
+		return Art.sprite(art, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset((WIDE + 12) * 1.1, (WIDE + 12) * 1.1 * 224 / 1024), ZIndex = z }, face)
 	end
 	local plate, rim = layer("ButtonFill", 1), layer("ButtonFrame", 3)
 	local gleam = layer("ButtonFill", 2) -- a slow light over it while it can be pressed
@@ -266,7 +266,7 @@ local function build()
 		note.TextColor3 = if failed or (not ok and not have) then C.RedSoft else C.Mute
 		word.set(if have or chosen == onItsWay then "Owned" else "Unlock")
 		word.tint(if ok then C.Paper else C.Mute, Theme.Tween.Fast)
-		Kit.tween(plate, Theme.Tween.Fast, { ImageColor3 = if ok then color:Lerp(NIGHT, if overTake then 0.3 else 0.5) else Color3.fromRGB(40, 38, 54), ImageTransparency = if ok then 0 else 0.4 })
+		Kit.tween(plate, Theme.Tween.Fast, { ImageColor3 = if ok then color:Lerp(NIGHT, if overTake then 0.3 else 0.5) else Color3.fromRGB(34, 44, 78), ImageTransparency = if ok then 0 else 0.4 })
 		Kit.tween(rim, Theme.Tween.Fast, { ImageColor3 = if ok then Growth.METAL elseif have then Growth.METAL:Lerp(NIGHT, 0.4) else Growth.STEEL:Lerp(NIGHT, 0.35) })
 		gleam.Visible = ok
 		local any = next(owned) ~= nil
@@ -292,8 +292,8 @@ local function build()
 			end
 			p.count.Text = if n > 0 then tostring(n) else ""
 			local quiet = C.Mute:Lerp(C.Bone, 0.3)
-			Kit.tween(p.plate, SLIDE, { ImageTransparency = if on then 1 else 0.35 }) -- the gold one is under it
-			Kit.tween(p.rim, SLIDE, { ImageTransparency = if on then 1 else 0.25 })
+			Kit.tween(p.plate, SLIDE, { ImageTransparency = if on then 1 else 0.35 }) -- the bright one is under it
+			Kit.tween(p.rim, SLIDE, { ImageTransparency = if on then 1 else 0.5 })
 			Kit.tween(p.sign, Theme.Tween.Fade, { ImageColor3 = if on then Theme.lightOf(p.form).accent:Lerp(WHITE, 0.6) elseif p.over then C.Paper else quiet })
 			p.word.tint(if on or p.over then C.Paper else quiet, Theme.Tween.Fast)
 			Kit.tween(p.word.frame, SLIDE, { Position = UDim2.new(0, if on then 50 else 46, 0.5, 0) })
@@ -398,8 +398,8 @@ local function build()
 			local row = Kit.make("TextButton", { Name = f, Position = UDim2.fromOffset(0, (i - 1) * each), Size = UDim2.fromOffset(WIDE - 20, each - 2), BackgroundTransparency = 1, Text = "" }, list)
 			local inner = Kit.face(row)
 			local rowPlate, rowRim = Growth.plate(inner, -2)
-			rowPlate.ImageColor3, rowPlate.ImageTransparency = Color3.fromRGB(34, 32, 48), 1
-			rowRim.ImageColor3, rowRim.ImageTransparency = Growth.STEEL:Lerp(NIGHT, 0.45), 1
+			rowPlate.ImageColor3, rowPlate.ImageTransparency = Color3.fromRGB(30, 38, 70), 1
+			rowRim.ImageColor3, rowRim.ImageTransparency = Growth.STEEL:Lerp(NIGHT, 0.15), 1
 			local p: Picker = {
 				form = f,
 				row = row,
@@ -408,7 +408,7 @@ local function build()
 				over = false,
 				sign = Art.sprite("Sign" .. f, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, 28, 0.5, 0), Size = UDim2.fromOffset(23, 23) }, inner),
 				word = Kit.letters(tools.nameOf(f), 16, { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 46, 0.5, 0), MaxWidth = 136 }, inner),
-				count = Kit.text("", { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -20, 0.5, 0), TextSize = 15, TextColor3 = GOLD }, inner),
+				count = Kit.text("", { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -20, 0.5, 0), TextSize = 15, TextColor3 = PALE }, inner),
 			}
 			table.insert(pickers, p)
 			Kit.button(row, function(on)
@@ -416,7 +416,7 @@ local function build()
 				if p.form ~= form then
 					local c = if on then C.Paper else C.Mute:Lerp(C.Bone, 0.3)
 					Kit.tween(p.sign, Theme.Tween.Fast, { ImageColor3 = c })
-					Kit.tween(p.rim, Theme.Tween.Fast, { ImageColor3 = if on then Growth.METAL:Lerp(NIGHT, 0.2) else Growth.STEEL:Lerp(NIGHT, 0.45) })
+					Kit.tween(p.rim, Theme.Tween.Fast, { ImageColor3 = if on then Growth.METAL:Lerp(NIGHT, 0.2) else Growth.STEEL:Lerp(NIGHT, 0.15) })
 					p.word.tint(c, Theme.Tween.Fast)
 					Kit.tween(p.word.frame, SLIDE, { Position = UDim2.new(0, if on then 50 else 46, 0.5, 0) })
 				end
@@ -618,6 +618,7 @@ local function build()
 		back = from
 		came = os.clock()
 		Sound.play("TreeOpen")
+		Sound.place(true)
 		gui.Enabled = true
 		stage.Interactable, behind.Active = true, true
 		paintFoot()
@@ -637,6 +638,7 @@ local function build()
 			GuiService.SelectedObject = nil
 			Sound.play("TreeClose")
 		end
+		Sound.place(false)
 		stage.Interactable, behind.Active = false, false
 		showLeft(false)
 		showRight(false)

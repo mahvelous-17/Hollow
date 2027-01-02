@@ -35,7 +35,8 @@ local signs = sheet("126003004479873") -- 1024 x 1024: kanji, letters.py
 local pages = sheet("85654718486313") -- 1024 x 512: the names of the pages in kanji, letters.py
 local parts = sheet("101448976012184") -- 1024 x 1024: glows and marks, forge.py
 local heavens = sheet("112469023429979") -- 1024 x 1024: light and glass of the skill trees, heavens.py
-local metal = sheet("113175627043252") -- 1024 x 1024: their frames, heavens.py
+local strands = sheet("109237940703902") -- 1024 x 1024: their frames, strands.py
+local heart = sheet("114101674508761") -- 1024 x 1024: the orb in the middle of them, in layers, strands.py
 local fx = sheet("113080399180929") -- 1024 x 1024: sparks, rings, splinters of the skill trees, fx.py
 
 -- a picture that has a sheet for itself
@@ -210,10 +211,14 @@ local SPRITES: { [string]: Sprite } = {
 	FxShard3 = fx(768, 640, 128, 128),
 	FxShard4 = fx(896, 640, 128, 128),
 	FxBurst = { image = "rbxassetid://91105891554003", at = Vector2.zero, size = Vector2.new(256, 256) }, -- the first of 16 pictures, fx.py
-	FrameStep = metal(0, 0, 256, 256),
-	FrameFirst = metal(256, 0, 256, 256),
-	ButtonFrame = metal(0, 832, 512, 112),
-	ButtonFill = metal(512, 832, 512, 112),
+	HeartWreath = heart(0, 0, 512, 512),
+	HeartIris = heart(512, 0, 512, 512),
+	HeartOrb = heart(0, 512, 512, 512),
+	HeartGloss = heart(512, 512, 512, 512),
+	FrameStep = strands(0, 64, 384, 384),
+	FrameFirst = strands(448, 0, 512, 512),
+	ButtonFrame = strands(0, 528, 1024, 224),
+	ButtonFill = strands(0, 776, 1024, 224),
 
 	Glow = parts(392, 572, 256, 256),
 	Vignette = parts(652, 572, 256, 256),
